@@ -8,7 +8,7 @@
 // terser main.js --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true -c pure_funcs=["console.log"] --output mainn.js
 
 const version = 'Beta 1.90'; // App version — трябва да съвпада с CACHE_NAME в sw.js (multinotes-b1.90)
-let debug = true; // Глобален флаг за дебъг режим
+let debug = false; // Глобален флаг за дебъг режим
 window.isAppErrorState = false; // Флаг за грешки (изтекъл сертификат и др.)
 
 const SUPPORTED_LANGUAGES = [
@@ -11737,7 +11737,7 @@ function hydrateInlineImages(rootEl) {
                 // който не рисува в откачена карта.
                 const info = await resolveNoteImageSrc(fileName, mode, box.dataset.nmFileId || '',
                     isRetry ? { size: INLINE_IMAGE_INLINE_SIZE, skipThumb: true }
-                            : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true });
+                        : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true });
                 if (info.status !== 'ok') {
                     if (!isRetry && info.status === 'unavailable') {
                         setTimeout(() => attempt(true), 1200);

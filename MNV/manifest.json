@@ -1,6 +1,6 @@
 {
     "name": "CX MultiNotes Viewer",
-    "short_name": "MultiNotes",
+    "short_name": "MNViewer",
     "description": "Вашите бележки, на всяко устройство.",
     "start_url": "./index-2.html",
     "scope": "./",
@@ -15,18 +15,9 @@
         },
         {
             "src": "MNVLogo.png",
-            "sizes": "192x192",
+            "sizes": "60x60",
             "type": "image/png",
             "purpose": "any maskable"
         }
-    ],
-    "share_target": {
-        "action": "./index-2.html",
-        "method": "GET",
-        "params": {
-            "title": "shared_title",
-            "text": "shared_text",
-            "url": "shared_url"
-        }
-    }
+    ]
 }
