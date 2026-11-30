@@ -1,4 +1,4 @@
-const CACHE_NAME = 'multinotes-b1.11';
+const CACHE_NAME = 'multinotes-b1.13';
 const ASSETS_TO_CACHE = [
   './',
   './index-2.html',
@@ -112,7 +112,7 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => { });
           }
           return response;
         })

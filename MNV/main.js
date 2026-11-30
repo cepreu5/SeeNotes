@@ -7,7 +7,7 @@
 
 // terser main.js --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true -c pure_funcs=["console.log"] --output mainn.js
 
-const version = 'Beta 1.91'; // App version — трябва да съвпада с CACHE_NAME в sw.js (multinotes-b1.90)
+const version = 'Beta 1.93'; // App version — трябва да съвпада с CACHE_NAME в sw.js (multinotes-b1.90)
 let debug = true; // Глобален флаг за дебъг режим
 window.isAppErrorState = false; // Флаг за грешки (изтекъл сертификат и др.)
 
@@ -11867,11 +11867,12 @@ function formatText(text, formatString, isForModal = false) {
     if (formatString.endsWith('|')) {
         formatString = formatString.slice(0, -1);
     }
-    const formats = formatString.split('|').map(f => {
+    if (!formatString) return processNoteContent(text, isForModal);
+    const formats = formatString.split('|').filter(f => f !== '').map((f, idx) => {
         try {
             return JSON.parse(f);
         } catch (e) {
-            console.log('Invalid JSON in format string:', f);
+            console.log('Invalid JSON in format string:', { part: JSON.stringify(f), partLength: f.length, partIndex: idx, error: e.message, formatStringPreview: formatString.slice(0, 120), textPreview: (text || '').slice(0, 80) });
             return null;
         }
     }).filter(f => f !== null);
