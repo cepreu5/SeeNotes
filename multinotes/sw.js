@@ -1,4 +1,4 @@
-const CACHE_NAME = 'multinotes-b1.10';
+const CACHE_NAME = 'multinotes-b1.11';
 const ASSETS_TO_CACHE = [
   './',
   './index-2.html',
@@ -8,8 +8,8 @@ const ASSETS_TO_CACHE = [
   './lang/i18n-ru.json',
   './msmstyle.css',
   './kb-assistant.css',
-  './kb-assistant.js',
-  './msmrt.js',
+  './kb-assistantt.js',
+  './msmrtt.js',
   './mainn.js',
   './lang/kb-core.json',
   './lang/kb-bg.json',
@@ -18,6 +18,7 @@ const ASSETS_TO_CACHE = [
   './lang/index-bg.json',
   './lang/index-en.json',
   './lang/index-ru.json',
+  './MNVLogo-192.png',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',

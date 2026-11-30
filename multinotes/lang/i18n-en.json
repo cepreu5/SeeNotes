@@ -21,6 +21,8 @@
   "searchPlaceholder": "Type text",
   "reloadButtonTooltip": "Reload",
   "signoutButtonTooltip": "Sign Out",
+  "installAppTooltip": "Install App",
+  "installPromptPlaceholder": "Install the application",
   "modeButtonTooltip": "Mode",
   "settingsButtonTooltip": "Settings",
   "copyTooltip": "Copy content",
