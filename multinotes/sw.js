@@ -1,16 +1,23 @@
-const CACHE_NAME = 'multinotes-b1.8';
+const CACHE_NAME = 'multinotes-b1.10';
 const ASSETS_TO_CACHE = [
   './',
   './index-2.html',
   './style.css',
+  './lang/i18n-bg.json',
+  './lang/i18n-en.json',
+  './lang/i18n-ru.json',
   './msmstyle.css',
   './kb-assistant.css',
-  './kb-assistantt.js',
-  './msmrtt.js',
+  './kb-assistant.js',
+  './msmrt.js',
   './mainn.js',
-  './kb-core.json',
-  './kb-bg.json',
-  './kb-en.json',
+  './lang/kb-core.json',
+  './lang/kb-bg.json',
+  './lang/kb-en.json',
+  './lang/kb-ru.json',
+  './lang/index-bg.json',
+  './lang/index-en.json',
+  './lang/index-ru.json',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',
@@ -52,15 +59,15 @@ const ASSETS_TO_CACHE = [
   './msm-ex/1764554407319.jpg',
   './msm-ex/1764554540104.jpg',
 ];
-
 self.addEventListener('install', (event) => {
-  // Don't call skipWaiting() here - wait for user confirmation via SKIP_WAITING message
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      // Cache assets individually for better error reporting and resilience
       return Promise.allSettled(
         ASSETS_TO_CACHE.map(url =>
-          cache.add(url).catch(err => console.warn(`Failed to cache ${url}:`, err))
+          fetch(url, { cache: 'reload' }).then(response => {
+            if (!response.ok) throw new Error(`Network response was not ok for ${url}`);
+            return cache.put(url, response);
+          }).catch(err => console.warn(`Failed to cache ${url}:`, err))
         )
       );
     })
@@ -92,14 +99,44 @@ self.addEventListener('fetch', (event) => {
   if (!event.request.url.startsWith(self.location.origin)) {
     return;
   }
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
+  // КОРЕКЦИЯ (b1.58): отварянето на приложението върви към мрежата първо, за да стигне
+  // новият index-2.html веднага, а кешът остава само за офлайн.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(event.request).then((cached) => cached || caches.match('./index-2.html'))
+        )
+    );
+    return;
+  }
 
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      // Return cached response if found, otherwise fetch from network
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      return fetch(event.request);
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.match(event.request).then((cachedResponse) => {
+        // Return cached response if found, otherwise fetch from network
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        return fetch(event.request);
+      });
     })
   );
 });
+
+
+// 1. Изтрийте съществуващия sw.js
+// 2. Създайте изцяло нов файл sw.js (като този от прикачената команда) в папката uni
+// 3. Стартирайте build.bat, за да генерирате нов mainn.js с версия "Beta 1.23"
+// 4. Проверете в инструмента developer tools дали в Applications > Storage > Cache Storage присъства "multinotes-b1.23"

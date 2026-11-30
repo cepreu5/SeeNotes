@@ -1,4 +1,8 @@
 :root {
+    /* Колко е висока лентата на отворените бележки. Стои 0px, докато лентата не се покаже: всичко,
+       закачено за долния ръб на екрана (асистентът, стрелката нагоре, съобщенията), се мести с тази
+       стойност и се връща на мястото си, щом лентата изчезне - без остатък. */
+    --open-notes-bar-h: 0px;
     --note-font-size: 16px;
     /* Default font size for notes */
     --note-bg-0: #FBFF86;
@@ -19,6 +23,44 @@
     --board-bg-4: #00FFFF;
     --board-bg-5: #FF00FF;
     --board-bg-6: #3355FF;
+}
+
+/* --- Избутване на плаващите бутони над лентата (порт от cx-notes b2.70) -------------------------
+   Докато лентата е на екрана, всичко закачено за долния ръб се качва над нея, вместо да остане зад
+   нея. Правилото важи САМО под body.open-notes-bar-visible, значи щом лентата изчезне, елементите
+   се връщат на точното си място (променливата също се връща на 0px). Бутоните с инлайн позиция
+   (от makeElementDraggable) не могат да се вдигнат оттук - тях ги вдига applyOpenNotesBarLift.
+   Преносът е само за елементите, които съществуват в main: #scrollTopBtn, .toast-notification,
+   .board-filter-popup и асистентския бутон .kb-fab. cx-ските #selection-bar, #add-note-fab и
+   #kb-loading-panel тук ги няма, значи и правила за тях няма. */
+body.open-notes-bar-visible .board-filter-popup {
+    bottom: calc(20px + var(--open-notes-bar-h) + 8px);
+}
+body.open-notes-bar-visible #scrollTopBtn {
+    bottom: calc(20px + var(--open-notes-bar-h) + 8px);
+}
+/* Съобщенията („Прикачено: ...") излизат точно на долния ръб - иначе лентата ги закрива. */
+body.open-notes-bar-visible .toast-notification {
+    bottom: calc(0px + var(--open-notes-bar-h) + 8px);
+}
+body.open-notes-bar-visible .kb-fab {
+    bottom: calc(10px + var(--open-notes-bar-h) + 8px);
+}
+/* Разпънатата бележка при видима лента (порт от cx-notes b2.75). Собственикът (24.10.2026):
+   „extended mode на бележката трябва да се съобразява с наличието на лента, защото бутоните на
+   бележката се скриват зад нея (когато я има)".
+   Разпънатият прозорец иначе е висок 100% от екрана (applyExpandedModalSize), а лентата се рисува
+   ВЪРХУ прозорците - значи долната част на бележката (редът с датата във футъра) оставаше зад нея.
+   Тук кутията свършва над лентата, с 8px пролука: височината е екранът минус измерената височина
+   на лентата. !important е нужен, защото инлайн стилът от applyExpandedModalSize носи height: 100%
+   - битката се решава на едно място, тук, а не и в JS.
+   Правилото важи САМО докато лентата е на екрана (body.open-notes-bar-visible) И само за РАЗПЪНАТ
+   прозорец (.note-window.note-window-expanded - main държи режима на прозореца, не на body): щом
+   лентата изчезне (2 или по-малко отворени бележки, „скрий всички"), бележката се връща на цялата
+   височина без остатъчна пролука, защото променливата също се връща на 0px. Свитите прозорци не се
+   пипат - те си имат собствен размер. */
+body.open-notes-bar-visible .note-window.note-window-expanded .modal-content-box {
+    height: calc(100% - var(--open-notes-bar-h) - 8px) !important;
 }
 
 body {
@@ -61,6 +103,67 @@ header h1 {
     color: darkorange;
     font-size: 2.2rem;
 }
+
+/* --- Пълноекранен режим на приложението (порт от cx-notes) ---
+   Хедърът се скрива, остават само полето за търсене и етикетът с името на борда вляво. Режимът се
+   помни в localStorage['extendedMode'] и се възстановява от initHeaderFullscreen(). */
+header.header-fullscreen {
+    padding: 2px 5px;
+    border-bottom: none;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    justify-content: center;
+}
+
+header.header-fullscreen>*:not(#search-wrapper) {
+    display: none !important;
+}
+
+/* Плаващият бутон за бордове остава достъпен и в пълноекранен режим. В cx-notes той живее в body и
+   затова не се скрива; в main е в хедъра, а без него от режима няма видим изход - менюто с бордове
+   (и квадратът „Цял екран" в него) не може да се отвори. Затова тук се показва само той: всички
+   останали бутони на хедъра си остават скрити. */
+body header.header-fullscreen>#header-buttons {
+    display: block !important;
+}
+
+header.header-fullscreen>#header-buttons>*:not(#boards-menu-container) {
+    display: none !important;
+}
+
+body header.header-fullscreen #boards-menu-container {
+    display: block !important;
+}
+
+header.header-fullscreen #search-wrapper {
+    max-width: 600px;
+}
+
+/* Етикетът с името на борда: вижда се само в пълноекранен режим, вляво от полето за търсене. */
+#fullscreen-board-label {
+    display: none;
+}
+
+header.header-fullscreen #fullscreen-board-label {
+    display: block;
+    position: absolute;
+    left: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12px;
+    font-weight: bold;
+    color: #555;
+    background: rgba(255, 255, 255, 0.6);
+    padding: 2px 8px;
+    border-radius: 10px;
+    white-space: nowrap;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+
 
 #search-container {
     position: relative;
@@ -417,7 +520,6 @@ main {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    background-image: url('Board.png');
 }
 
 .note {
@@ -505,6 +607,290 @@ main {
     cursor: pointer;
 }
 
+/* Вградена картинка в бележката (text_span type=8).
+   Картинката застава точно на мястото на маркера (звездичката) в изречението, затова е
+   inline-block, а не блок: думите преди и след нея остават на същия ред.
+   Ширината идва от paramint (10..100%) и е процент от САМАТА СНИМКА: щом тя се зареди, рамката
+   получава ширина в пиксели (виж putImage в main.js). max-width:100% тук е таванът - на 250px карта
+   по-широко изчисление се показва с ширината на картата.
+   Докато файлът се търси в Drive, рамката пази мястото (aspect-ratio), за да не подскача картата. */
+.note-content .nm-inline-img,
+:is(#modal-body, .nw-modal-body) .nm-inline-img {
+    display: inline-block;
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: 2px 0;
+    vertical-align: middle;
+    cursor: pointer;
+    overflow: hidden;
+    white-space: normal;
+}
+
+.note-content .nm-inline-img.is-loading,
+:is(#modal-body, .nw-modal-body) .nm-inline-img.is-loading {
+    aspect-ratio: 4 / 3;
+    background: rgba(127, 127, 127, .16);
+    border: 1px solid rgba(127, 127, 127, .28);
+}
+
+.note-content .nm-inline-img.is-ready,
+:is(#modal-body, .nw-modal-body) .nm-inline-img.is-ready {
+    aspect-ratio: auto;
+}
+
+.note-content .nm-inline-img img,
+:is(#modal-body, .nw-modal-body) .nm-inline-img img {
+    display: block;
+    width: 100%;
+    height: auto;
+    box-sizing: border-box;
+    border: 0;
+}
+
+/* Липсващ или недостъпен файл: рамката казва, че там е имало снимка, и коя.
+   Иначе текстът изглежда счупен без причина. */
+.note-content .nm-inline-img.is-missing,
+.note-content .nm-inline-img.is-unavailable,
+:is(#modal-body, .nw-modal-body) .nm-inline-img.is-missing,
+:is(#modal-body, .nw-modal-body) .nm-inline-img.is-unavailable {
+    aspect-ratio: auto;
+    border: 1px dashed #b4534a;
+    border-radius: 7px;
+    background: rgba(180, 83, 74, .08);
+    color: #9d3f37;
+    padding: 4px 6px;
+    font-size: 78%;
+    line-height: 1.35;
+    white-space: normal;
+}
+
+.note-content .nm-inline-img-note,
+:is(#modal-body, .nw-modal-body) .nm-inline-img-note {
+    display: block;
+    font-weight: 600;
+    word-break: break-all;
+}
+
+.note-content .nm-inline-img-why,
+:is(#modal-body, .nw-modal-body) .nm-inline-img-why {
+    display: block;
+    opacity: .85;
+}
+
+/* Футър с миниатюри на прикачените файлове във viewer-а (:is(#modal-body, .nw-modal-body)).
+   Плочка 40x40, междина 8, заобляне 6 - точно колкото е плочката в оригинала на телефон 360px
+   (процент от ширината в модал на десктоп дава различен размер всеки път).
+   Лентата се плъзга настрани с пръст, колелце и стрелки, а скролбарът е скрит - видим скролбар
+   под футъра изглежда като чужд елемент върху бележката, както при лентата с икони в хедъра. */
+:is(#modal-body, .nw-modal-body) .nm-attach-strip {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0 3px;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    white-space: normal;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-strip::-webkit-scrollbar {
+    display: none;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-slot {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+}
+
+/* Редът, който футърът строеше досега (икона + линк към файла), остава в страницата, защото
+   плочката натиска точно него - така отварянето на файла не се пренаписва, сменя се само
+   изгледът. Видим е само ако строенето на плочката се счупи. */
+:is(#modal-body, .nw-modal-body) .nm-attach-source {
+    display: none;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: rgba(127, 127, 127, .16);
+    color: #22262b;
+    overflow: hidden;
+    cursor: pointer;
+    font: inherit;
+    -webkit-appearance: none;
+    appearance: none;
+    scroll-snap-align: start;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile:hover {
+    background: rgba(127, 127, 127, .26);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile:active {
+    background: rgba(127, 127, 127, .34);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile:focus-visible {
+    outline: 2px solid #3a6ff0;
+    outline-offset: 1px;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-icon {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-icon svg {
+    width: 22px;
+    height: 22px;
+    max-width: 100%;
+    max-height: 100%;
+}
+
+/* Звукът свири от плочката: иконата пулсира, защото самата тя е и бутонът за спиране. Състоянието
+   трябва да се вижда и без анимация, затова плочката е и по-тъмна. */
+@keyframes nm-attach-audio-pulse {
+
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    50% {
+        opacity: .55;
+        transform: scale(1.12);
+    }
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-playing {
+    background: rgba(127, 127, 127, .3);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-playing .nm-attach-tile-icon {
+    animation: nm-attach-audio-pulse .9s ease-in-out infinite;
+}
+
+/* Докато файлът се тегли, трябва да се вижда, че НЕЩО СЕ СЛУЧВА: голям файл се тегли секунди и без
+   индикатор плочката изглежда сякаш кликът не е хванат. Затова върху нея се върти тънък кръг, а
+   иконата на типа притъмнява под него. Кръгът е ::after, за да не се пипа строежът на плочката. */
+@keyframes nm-attach-tile-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-loading {
+    background: rgba(127, 127, 127, .1);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 15px;
+    height: 15px;
+    box-sizing: border-box;
+    border: 2px solid rgba(34, 38, 43, .22);
+    border-top-color: rgba(34, 38, 43, .85);
+    border-radius: 50%;
+    animation: nm-attach-tile-spin .7s linear infinite;
+}
+
+/* Иконата остава под кръга, но почти изчезва - иначе двете се бият за едно и също място. */
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-loading .nm-attach-tile-icon {
+    opacity: .18;
+}
+
+/* Без движение: пулсът пада, но „свири" остава ясно - по-тъмна плочка и тъмна рамка отвътре,
+   за да се разбира, че втори клик спира звука. Спинърът остава като видим кръг, но не се върти. */
+@media (prefers-reduced-motion: reduce) {
+    :is(#modal-body, .nw-modal-body) .nm-attach-tile.is-playing .nm-attach-tile-icon {
+        animation: none;
+        opacity: 1;
+    }
+
+    :is(#modal-body, .nw-modal-body) .nm-attach-tile.is-loading::after {
+        animation: none;
+        border-top-color: rgba(34, 38, 43, .22);
+        border-right-color: rgba(34, 38, 43, .85);
+    }
+
+    :is(#modal-body, .nw-modal-body) .nm-attach-tile.is-playing {
+        background: rgba(127, 127, 127, .42);
+        box-shadow: inset 0 0 0 1.5px rgba(34, 38, 43, .45);
+    }
+}
+
+/* Снимката е самата снимка, без рамка и без заобляне на ъглите вътре в плочката: пълни я цялата. */
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-photo {
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-photo.is-loading {
+    background: rgba(127, 127, 127, .16);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    object-fit: cover;
+}
+
+/* Докато има снимка, иконата на типа не се показва - иначе би надничала под нея. */
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.has-photo .nm-attach-tile-icon {
+    display: none;
+}
+
+/* PDF: червена плочка с "PDF", както е в оригиналното приложение. */
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-pdf {
+    background: #d5453b;
+    color: #fff;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-pdf .nm-attach-tile-icon {
+    display: none;
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile-tag {
+    font-family: inherit;
+    font-weight: 700;
+    font-size: 9px;
+    line-height: 1;
+    letter-spacing: .02em;
+}
+
+/* Липсващ или недостъпен файл: плочката пази мястото и показва иконата на типа с пунктир, за да
+   не изглежда футърът счупен. */
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-missing,
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-unavailable {
+    border: 1px dashed #b4534a;
+    background: rgba(180, 83, 74, .08);
+}
+
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-missing .nm-attach-tile-icon,
+:is(#modal-body, .nw-modal-body) .nm-attach-tile.is-unavailable .nm-attach-tile-icon {
+    opacity: .55;
+}
+
 pre,
 code {
     font-size: 100%;
@@ -533,7 +919,7 @@ code {
 }
 
 .note-content a,
-#modal-body a {
+:is(#modal-body, .nw-modal-body) a {
     color: #007bff;
     text-decoration: none;
     display: inline-block;
@@ -654,8 +1040,8 @@ code {
     width: 100%;
     display: flex;
     justify-content: space-between;
-    padding: 0 40px 0 20px;
-    /* Horizontal padding */
+    padding: 0 25px 0 20px;
+    /* Horizontal padding; 25px отдясно държи пин-бутона на 15px по-близо до ръба, отколкото при 40px */
     box-sizing: border-box;
     pointer-events: none;
     /* Make it non-interactive */
@@ -693,6 +1079,31 @@ code {
     display: none;
 }
 
+/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се само ТЕКСТЪТ.
+   Отляво остава иконата на календара, която отваря мини календара, а отдясно остават
+   иконата на часовника и пин-бутонът - един до друг. */
+.hide-datemod .note-header-date-text,
+.hide-datemod .note-header-time-text {
+    display: none;
+}
+
+/* Икона, която в нормалния хедър не се показва (няма час за показване или датата е само
+   дата на създаване), но при скрита дата трябва да е налична. */
+.note-header-calendar-icon.icon-only-when-hidden,
+.note-header-clock-icon.icon-only-when-hidden {
+    display: none;
+}
+
+.hide-datemod .note-header-calendar-icon.has-header-value,
+.hide-datemod .note-header-clock-icon {
+    display: inline-flex;
+}
+
+/* Малка междина между часовника и пин-бутона, за да не се допират. */
+.hide-datemod .note .note-header-clock-icon {
+    margin-right: 4px;
+}
+
 /* New unified style for all checkboxes in the settings modal */
 .settings-checkbox {
     width: 20px;
@@ -700,6 +1111,68 @@ code {
     cursor: pointer;
     vertical-align: middle;
     /* Better alignment with the label text */
+}
+
+/* Малко бутонче в реда на Настройки, където съседните редове имат чекбокс („Ресет на
+   позиции/размери"). Носи си собствен фон и рамка, за да се чете и на светъл, и на тъмен фон. */
+.settings-small-btn {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 1;
+    font-family: inherit;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.35);
+    background: #f4f4f4;
+    color: #222;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.settings-small-btn:hover {
+    background: #e6e6e6;
+}
+
+.settings-small-btn:active {
+    background: #dcdcdc;
+}
+
+.settings-small-btn:focus-visible {
+    outline: 2px solid rgba(58, 111, 240, 0.8);
+    outline-offset: 1px;
+}
+
+/* „Ресет на позиции/размери" (b1.11): без надпис - квадратно бутонче с цвета на (+) и (−) от зума.
+   Името от превода живее в title и aria-label (data-key-title / data-key-aria-label), а вътре има
+   малка кръгла стрелка, за да не е празен квадрат. */
+.reset-geometry-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #4285F4;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.reset-geometry-btn:hover {
+    background: #357ae8;
+}
+
+.reset-geometry-btn:active {
+    background: #357ae8;
+}
+
+.reset-geometry-btn svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    pointer-events: none;
 }
 
 
@@ -817,8 +1290,8 @@ code {
 }
 
 /* Гарантираме, че съдържанието е над псевдо-елемента */
-#modal-body,
-#modal-board-name,
+:is(#modal-body, .nw-modal-body),
+:is(#modal-board-name, .nw-modal-board-name),
 .modal-header-btn,
 .modal-resize-handle {
     position: relative;
@@ -846,7 +1319,7 @@ code {
     /* Let content define width */
 }
 
-#modal-body {
+:is(#modal-body, .nw-modal-body) {
     padding-top: 1px;
     padding-right: 10px;
     overflow-y: auto;
@@ -855,27 +1328,27 @@ code {
     flex-grow: 1;
 }
 
-#modal-body.no-bg-image {
+:is(#modal-body, .nw-modal-body).no-bg-image {
     padding: 0 0;
 }
 
 /* Custom scrollbar for modal content */
-#modal-body::-webkit-scrollbar {
+:is(#modal-body, .nw-modal-body)::-webkit-scrollbar {
     width: 10px;
 }
 
-#modal-body::-webkit-scrollbar-track {
+:is(#modal-body, .nw-modal-body)::-webkit-scrollbar-track {
     background: #c8a64b;
     /* Dark yellow background for the track */
 }
 
-#modal-body::-webkit-scrollbar-thumb {
+:is(#modal-body, .nw-modal-body)::-webkit-scrollbar-thumb {
     background: #555;
     /* Darker handle for contrast */
     border-radius: 5px;
 }
 
-#modal-body::-webkit-scrollbar-thumb:hover {
+:is(#modal-body, .nw-modal-body)::-webkit-scrollbar-thumb:hover {
     background: #333;
     /* Even darker on hover */
 }
@@ -896,7 +1369,7 @@ code {
 }
 
 /* New style for board name in modal header */
-#modal-board-name {
+:is(#modal-board-name, .nw-modal-board-name) {
     position: absolute;
     top: 15px;
     /* Moved 5px up */
@@ -923,7 +1396,7 @@ code {
     box-sizing: border-box;
 }
 
-#copy-modal-btn svg {
+:is(#copy-modal-btn, .nw-copy-modal-btn) svg {
     width: 16px;
     height: 16px;
     stroke: #333;
@@ -938,11 +1411,11 @@ code {
 /* Позиционираме бутоните за навигация вдясно, преди бутона за затваряне */
 /* Бутон за затваряне (X) е на right: 15px */
 /* Бутон < (предишен) ще е на 15px + 32px ширина + 10px отстояние = 57px */
-#prev-note-btn {
+:is(#prev-note-btn, .nw-prev-note-btn) {
     right: 235px;
 }
 
-#next-note-btn {
+:is(#next-note-btn, .nw-next-note-btn) {
     right: 193px;
 }
 
@@ -954,22 +1427,22 @@ code {
     }
 }
 
-#delete-modal-btn {
+:is(#delete-modal-btn, .nw-delete-modal-btn) {
     right: 57px;
     /* 57px (delete) + 32px (width) + 10px (gap) */
 }
 
-#copy-modal-btn {
+:is(#copy-modal-btn, .nw-copy-modal-btn) {
     right: 99px;
 }
 
-#calculate-modal-btn {
+:is(#calculate-modal-btn, .nw-calculate-modal-btn) {
     right: 151px;
     /* 151px (calculate) + 32px (width) + 10px (gap) */
 }
 
 /* --- КОРЕКЦИЯ: Гарантираме, че курсорът се показва --- */
-#calculate-modal-btn svg {
+:is(#calculate-modal-btn, .nw-calculate-modal-btn) svg {
     pointer-events: none;
     /* Иконата не "поглъща" клика */
 }
@@ -1024,13 +1497,16 @@ code {
     opacity: 1;
 }
 
-/* Floating button for popup menu in boards-menu-container */
+/* Single consolidated board menu button - always floating and draggable */
 .popup-menu-btn-floating {
-    display: none;
+    display: flex;
     position: fixed;
-    top: 20px;
-    right: 10px;
-    z-index: 99;
+    /* Always fixed as requested */
+    top: 65px;
+    /* Default desktop position (matches old stationary spot) */
+    left: 15px;
+    z-index: 10000;
+    /* High z-index to fly above everything */
     border: 2px solid #dddddd;
     outline: none;
     background-color: yellow;
@@ -1044,7 +1520,24 @@ code {
     height: 46px;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 0.2s, box-shadow 0.2s;
 }
+
+.popup-menu-btn-floating:hover {
+    background-color: #ffd700;
+    box-shadow: 4px 6px 10px rgba(0, 0, 0, 0.3);
+}
+
+/* On narrow screens, default to top-right if not moved */
+@media (max-width: 1220px) {
+    .popup-menu-btn-floating {
+        top: 20px;
+        left: auto;
+        right: 15px;
+    }
+}
+
 
 @media (hover: hover) {
     .popup-menu-btn-floating:hover {
@@ -1064,12 +1557,7 @@ code {
     cursor: grabbing;
 }
 
-/* Show floating button on narrow screens */
-@media (max-width: 1220px) {
-    .popup-menu-btn-floating {
-        display: flex;
-    }
-}
+
 
 #loader-container {
     text-align: center;
@@ -1550,7 +2038,10 @@ code {
         max-width: 100% !important;
         max-height: 100% !important;
         border-radius: 0 !important;
-        margin: 10px 0 0px 0 !important;
+        margin: 10px 0 0 0 !important;
+        box-sizing: border-box !important;
+        padding: 5px 10px 20px 10px !important;
+        overflow-x: hidden !important;
     }
 
     /* Гарантира, че иконите, етикетите и бутоните за управление на данни остават на един ред */
@@ -1566,14 +2057,21 @@ code {
     #note-count,
     #one-tap-link,
     #hide-assistant,
+    #auto-protect,
+    #idle-lock,
     #show-photos-board,
     #show-videos-board,
     #show-sounds-board,
     #show-other-board,
+    #show-new-board,
     #all-board,
     #remind-board,
     #weekly-calendar,
     #use-indexeddb-wrapper,
+    #single-note-mode,
+    #reset-window-geometry,
+    #additional-boards-header,
+    #settings-file-buttons-wrapper,
     #db-buttons-wrapper,
     #local-db-wrapper,
     #arh-db-wrapper {
@@ -1686,7 +2184,9 @@ code {
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    /* b1.11: потвърждението (изтриване и др.) трябва да е НАД отворените бележки. Слоят на прозорците
+       е 1000, а самите прозорци вътре в него - 10050+, тоест със 1000 потвърждението излизаше под тях. */
+    z-index: 20000;
     visibility: hidden;
     /* Hidden by default */
     opacity: 0;
@@ -1712,6 +2212,8 @@ code {
     margin-bottom: 20px;
     font-size: 1.1em;
     color: #333;
+    /* Съобщението за изтриване на базата идва на две части с празен ред (\n\n от JS, b1.72). */
+    white-space: pre-line;
 }
 
 .folder-id-prompt-popup input {
@@ -1737,8 +2239,6 @@ code {
     background-color: #357ae8;
 }
 
-
-
 .boards-note-footer {
     padding-top: 5px;
     margin-top: auto;
@@ -1759,7 +2259,7 @@ code {
     align-items: center;
     width: 100%;
     padding: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 0px;
     /* Add some padding */
     margin-top: 10px;
     /* Add some padding */
@@ -1842,7 +2342,8 @@ code {
     background-color: #cfe6f8;
     width: 70%;
     max-width: 480px;
-    padding: 10px;
+    padding: 15px 20px;
+    box-sizing: border-box;
     height: auto;
     max-height: 90vh;
     display: flex;
@@ -1870,6 +2371,8 @@ code {
 #settings-modal-body {
     flex-grow: 1;
     overflow-y: auto;
+    padding-left: 5px;
+    padding-right: 5px;
 }
 
 .zoom-btn {
@@ -2004,7 +2507,7 @@ code {
     display: flex;
     justify-content: center;
     margin-top: 5px;
-    margin-bottom: 10px;
+    margin-bottom: 0px;
     /* Increased margin `for better separation */
     width: 100%;
     /* Ensure the wrapper takes full width to allow alignment */
@@ -2588,7 +3091,7 @@ code {
 
 /* Default state: Hide the header button container, show the scrolling wrapper */
 #boards-menu-container {
-    display: none;
+    display: block;
 }
 
 .scrolling-menu-wrapper {
@@ -2681,30 +3184,22 @@ code {
     margin-bottom: 15px;
 }
 
-.lang-btn {
+.lang-select {
     background: none;
     border: 1px solid #747474;
     color: #333;
-    padding: 5px 10px;
+    padding: 2px 5px;
+    border-radius: 4px;
     cursor: pointer;
-    font-size: 0.9em;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.2s;
+    outline: none;
 }
 
-.lang-btn:first-child {
-    border-top-left-radius: 4px;
-    border-bottom-left-radius: 4px;
-}
-
-.lang-btn:last-child {
-    border-top-right-radius: 4px;
-    border-bottom-right-radius: 4px;
-    border-left: none;
-}
-
-.lang-btn.active {
-    background-color: #4285F4;
-    color: white;
+.lang-select:hover {
     border-color: #4285F4;
+    color: #4285F4;
 }
 
 #trialBtn {
@@ -2805,7 +3300,7 @@ body.selection-locked .note.active-selection-note .note-content {
     font-size: 0.9em;
 }
 
-#modal-body {
+:is(#modal-body, .nw-modal-body) {
     flex-grow: 1;
     overflow-y: auto;
 }
@@ -2892,13 +3387,1095 @@ body.selection-locked .note.active-selection-note .note-content {
     transform: scale(1.1);
 }
 
-.floatingchat-container-mobi {
-    width: 60px !important;
+/* ---------------------------------------------------------------------------
+   Ko-fi: плаващата иконка за подкрепа (порт от cx-notes b2.71/b2.73)
+   ---------------------------------------------------------------------------
+   Widget-ът се тегли от overlay-widget.js и сам слага .floatingchat-container-wrap с
+   <iframe class="floatingchat-container"> вътре (и -mobi вариантите за телефон). По подразбиране
+   контейнерът е 180x65, а iframe-ът 195x65, докато видимото лого е само 39x31 - значи голяма
+   прозрачна площ приема кликове и краде натисканията от това, което е под нея. Тук контейнерът се
+   свива до самия бутон, за да не застъпва нищо излишно, а логото остава цяло и кликаемо.
+   Мерено на живо (24.10.2026): бутонът вътре в iframe-а е точно 87x46 (лого 39 шир. + 8px отстъп +
+   20+20 padding). Затова прозорчето е 88x48 - с една идея по-голямо от бутона. При 62 ширина
+   съдържанието излизаше навън: вътре се появяваше хоризонтален скролбар, а отгоре се режеше логото.
+   НЕ свивай прозорчето под 88x48 - Ko-fi не се побира и пак се получава скролбар и отрязан връх.
+   Правилата започват с body, за да бият стиловете на Ko-fi: те се зареждат СЛЕД нашия style.css и
+   иначе при равна специфичност печелят те.
+   Докато лентата с отворените бележки е на екрана, иконката се качва над нея - със същата
+   променлива --open-notes-bar-h, с която се качват и останалите плаващи бутони. */
+body .floatingchat-container-wrap,
+body .floatingchat-container-wrap-mobi {
+    position: fixed;
+    left: 10px;
+    right: auto;
+    bottom: 12px;
+    width: 88px;
+    max-width: 88px;
+    height: 48px;
+    overflow: hidden;
 }
 
-.floatingchat-container-wrap-mobi {
-    width: 60px !important;
-    bottom: -8px !important;
-    left: -15px !important;
-    right: auto !important;
+body iframe.floatingchat-container,
+body iframe.floatingchat-container-mobi {
+    position: absolute;
+    top: auto;
+    left: 0;
+    right: auto;
+    bottom: 0;
+    width: 88px;
+    height: 48px;
+    border: 0;
+}
+
+body.open-notes-bar-visible .floatingchat-container-wrap,
+body.open-notes-bar-visible .floatingchat-container-wrap-mobi {
+    bottom: calc(12px + var(--open-notes-bar-h) + 8px);
+}
+
+/* Прозорчето на Ko-fi се отваря над иконката: и то се качва, за да не застъпи лентата. */
+body.open-notes-bar-visible .floating-chat-kofi-popup-iframe,
+body.open-notes-bar-visible .floating-chat-kofi-popup-iframe-mobi {
+    bottom: calc(75px + var(--open-notes-bar-h));
+}
+
+/* --- Няколко отворени бележки (порт от cx-notes b1.82 / b1.83) ---
+   Всеки прозорец е клонинг на #content-modal-template в #note-windows-layer. Слоят е един stacking
+   context на нивото на стария модал, значи z-index-ът на прозорците (10050 и нагоре, последно
+   натиснатият отпред) никога не стига до останалата страница. Прозорците НЕ блокират страницата:
+   списъкът и бордовете остават използваеми, за да се отвори втора бележка от същите места. */
+#note-windows-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    pointer-events: none;
+}
+
+/* Скрита бележка (порт от cx-notes b2.70): прозорецът остава отворен, но не се вижда и не прихваща
+   кликове. Класът 'visible' значи „отворена" и затова скриването НЕ го маха - то не е затваряне. */
+.note-window.note-window-hidden {
+    display: none !important;
+}
+
+#note-windows-layer:empty {
+    display: none;
+}
+
+.note-window.modal-overlay,
+.note-window.modal-overlay.visible {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    pointer-events: none;
+    display: block;
+}
+
+.note-window.modal-overlay .modal-content-box {
+    position: absolute;
+    pointer-events: none;
+    transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1), opacity 0.3s ease;
+}
+
+.note-window.modal-overlay.visible .modal-content-box {
+    pointer-events: auto;
+}
+
+/* Активният прозорец НЯМА рамка: той и без това е най-отгоре (решение на собственика, 21.10). */
+
+.note-window.note-window-moving .modal-content-box {
+    transition: none;
+    user-select: none;
+}
+
+/* --- Лентата на прозореца (b1.09) ---
+   Три клетки: име на борда, ред с бутоните и хиксче. Редът с бутоните е едно гъвкаво парче: при тясна
+   бележка се свива, а каквото не се събира, се плъзга настрани в него, вместо да излезе извън
+   прозореца. Хиксчето е извън реда, значи се вижда и се улучва при всякаква ширина. Всичко това важи
+   само за прозореца на бележка (.note-window): настройките, бордовете и зуумът продължават да слагат
+   бутоните си абсолютно, както досега. */
+.note-window .note-header-toolbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: grid;
+    /* minmax(0, ...) и на двете свиващи се клетки: обикновено max-content не слиза под ширината на
+       бутоните и цялата решетка излиза извън кутията. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) max-content;
+    column-gap: 8px;
+    align-items: flex-start;
+    /* 10px отгоре остават празни: това е ивицата, за която се хваща прозорецът, за да се мести. */
+    padding: 10px 10px 0 10px;
+    box-sizing: border-box;
+    height: 50px;
+    z-index: 3;
+}
+
+/* Лентата на прозореца НЕ се маркира (b1.48): нито с плъзгане с мишката, нито с двоен клик, нито
+   със задържане на пръст (на мобилен тогава излиза менюто за копиране на iOS/Android). Правилото
+   важи за цялата лента и за всяко нейно дете - името на борда, датата, часа, кръглите бутони, така
+   че и текст, добавен в лентата по-късно, е покрит. Селектируемостта на тялото НЕ се пипа: текстът
+   в бележката (.modal-content-box, редакторът) се маркира както досега. Затова тук няма
+   pointer-events (лентата е и дръжка за местене) и няма touch-action: none - то би спряло и
+   плъзгането на реда с бутоните. */
+.note-window .note-header-toolbar,
+.note-window .note-header-toolbar * {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* Името на борда дава мястото първо: свива се, реже се с многоточие и никога не минава под бутоните.
+   :is(...) тук е нарочно: основното правило горе също е :is(#id, .nw-...), тоест носи специфичността
+   на #id и по-слаб селектор не би го надвил за неактивните прозорци (там id-то е прибрано). */
+.note-window .note-header-toolbar> :is(#modal-board-name, .nw-modal-board-name) {
+    position: static;
+    top: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 5px 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Редът с бутоните: без ширина max-content, за да се свива с кутията; каквото не се събира, се плъзга
+   настрани. Скролбарът е скрит — яде 4-8px от височината на реда, а нищо тук не е за него. */
+.note-window .note-header-buttons {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.note-window .note-header-buttons::-webkit-scrollbar {
+    display: none;
+}
+
+/* Бутоните в реда не са абсолютно позиционирани (абсолютното важи извън прозореца на бележка) и са
+   точно 32x32: без border-box рамката би добавила 2px и редът би излязъл от кутията при тясна бележка. */
+.note-window .note-header-buttons>* {
+    position: static;
+    top: auto;
+    right: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+/* Дясната клетка (b1.11): хиксчето, извън плъзгащия се ред. Собствена клетка с ширина по
+   съдържанието, тоест при тясна бележка то първо си взима мястото, а редът с бутоните се свива и се
+   плъзга. От b1.47 в групата е САМО хиксчето - „Затвори всички" от хедъра е махнат (затварянето на
+   всички остава в долната лента). */
+.note-window .note-header-toolbar>.note-header-close-group {
+    position: static;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    justify-self: end;
+    flex: none;
+}
+
+/* Единственото кръгче в групата (хиксчето): без абсолютното позициониране на .modal-header-btn (то
+   важи извън прозореца на бележка) и точно 32x32, за да не расте клетката от рамката. */
+.note-window .note-header-toolbar>.note-header-close-group>* {
+    position: static;
+    top: auto;
+    right: auto;
+    flex: none;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+/* „Затвори всички" (от три и повече отворени бележки): кръгъл бутон като останалите в реда, в дясната
+   клетка на лентата, веднага вляво от хиксчето. Иконата е същата като в cx-notes; името ѝ идва от
+   превода (closeAllNotes) като title и aria-label, защото текст вече няма. */
+.note-window-bar-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    color: #333;
+    background: none;
+    border: 1px solid #aaa;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.note-window-bar-btn svg {
+    width: 18px;
+    height: 18px;
+    pointer-events: none;
+}
+
+.note-window-bar-btn[hidden] {
+    display: none !important;
+}
+
+/* Разпъната бележка: дръжката за размер не се показва (режимът се излиза, за да се пипне размерът). */
+.note-window.note-window-expanded .modal-resize-handle {
+    display: none;
+}
+
+/* Разпънатата бележка е с border-box: main.js дава width/height 100%, а кутията по подразбиране е
+   content-box (padding 10px отляво/отдясно и 50px+10px отгоре/отдолу). Тогава 100% значи 100% от
+   екрана ПЛЮС padding-а, тоест бележката излиза 20px надясно и 60px надолу извън екрана и хиксчето
+   се оказва отвън, отрязано на ръба. С border-box 100% е точно екранът и лентата с хиксчето остава
+   вътре. Важи само за разпънатия режим: при свиване кутията пак е content-box, както преди. */
+.note-window.note-window-expanded .modal-content-box {
+    box-sizing: border-box;
+}
+
+/* --- Лента на отворените бележки (порт от cx-notes b2.70/b2.72/b2.74) ---------------------------
+   Показва се при две и повече отворени бележки (собственикът, 29.10.2026), най-отдолу на екрана: плочка 40px на всяка бележка
+   (миниатюра или буквен квадрат в неин цвят) и бутони за скриване и за затваряне на всички, които
+   стоят ИЗВЪН приплъзващия се ред. Редът се приплъзва настрани, когато плочките не се побират;
+   скролбарът е скрит, а плочките не се свиват (flex: 0 0 40px). */
+#open-notes-bar {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    height: 52px;
+    padding: 6px 8px;
+    align-items: center;
+    gap: 8px;
+    /* Полупрозрачен (b2.74, собственикът): лентата е 50% прозрачна, за да не закрива плътно
+       съдържанието под себе си. Плочките и бутоните в нея остават плътни. */
+    background: rgba(55, 71, 79, 0.5);
+    border-top: 2px solid #546E7A;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35);
+    /* Слоят на прозорците не приема кликове; лентата приема своите. */
+    pointer-events: auto;
+}
+#open-notes-bar.is-visible {
+    display: flex;
+}
+.open-notes-bar-strip {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.open-notes-bar-strip::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+.open-notes-bar-tile {
+    position: relative;
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* Фонът идва в стойността на елемента - точният цвят на бележката. */
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+    /* Задържане на плочка затваря бележката (b1.49): без това задържането маркира текста на плочката
+       или вади менюто на iOS, вместо да стигне до приложението. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    /* Плъзгането с пръст върху плочка СКРОЛВА лентата, а не мести плочките (собственикът, 25.10.2026:
+       „Плъзгането на лентата при препълване не се получава, местят се плочките"). Затова е pan-x като на
+       самата лента, а местенето с пръст тръгва само след задържане (wireOpenNotesBarTileLongPress).
+       Жестът не бива нито да тегли картинката на плочката, нито да маркира буквите ѝ. */
+    touch-action: pan-x;
+    -webkit-user-drag: none;
+    /* Сивото подсветване при докосване оставаше върху плочката след вдигането (b1.55) - местенето
+       започва с дълго натискане, а то не е клик. */
+    -webkit-tap-highlight-color: transparent;
+    /* Разместването на останалите плочки върви с преход, за да не скача редът под показалеца. */
+    transition: transform 0.15s ease;
+}
+/* Плъзганата плочка: леко повдигната над останалите, за да се вижда коя се мести. Сянката е през
+   filter, а не през box-shadow: плочката е с overflow: hidden (миниатюрата се реже по ъглите), значи
+   външна сянка на самата кутия не се вижда. */
+.open-notes-bar-tile.is-dragging {
+    opacity: 0.9;
+    transform: scale(1.06);
+    z-index: 3;
+    cursor: grabbing;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
+}
+/* Кантът и контурът се рисуват на ::after, а НЕ като box-shadow на самата плочка: когато плочката
+   има миниатюра, <img> покрива цялата ѝ площ и сянката на елемента остава ПОД картинката - точно
+   там, където контурът трябва да се вижда, той изчезва. ::after е последната нарисувана кутия в
+   плочката (z-index над картинката), значи контурът винаги е отгоре.
+   Нарисуван е ОТВЪТРЕ (inset), за да е изцяло видим: редът на лентата е висок точно колкото
+   плочката и е с overflow-y: hidden, тоест външен контур се реже отгоре и отдолу. */
+.open-notes-bar-tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 8px;
+    pointer-events: none;
+    z-index: 2;
+    /* Неактивната плочка: тънък тъмен кант, за да не се слива светла бележка с тъмната лента. */
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+    transition: box-shadow 0.15s ease;
+}
+/* Активната бележка: жълт контур 2px, изцяло върху плочката. Под жълтото има тънка тъмна линия -
+   иначе жълтото изчезва върху бледа жълта бележка (#FBFF86 е цвят по подразбиране). */
+.open-notes-bar-tile.is-active::after {
+    box-shadow: inset 0 0 0 2px #FFD400, inset 0 0 0 3px rgba(0, 0, 0, 0.45);
+}
+.open-notes-bar-letters {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* Цветът на текста се слага в стойността на елемента според фона на бележката (тъмен или бял). */
+    color: #fff;
+    /* Собственикът, 29.10.2026: в плочката стоят по 3 букви от първата и от втората дума на два реда
+       (виж openNotesBarLetters). Затова шрифтът е по-малък: 12px е достатъчно малък, че три главни
+       букви да се побират в 40px дори широки като „Ш", и достатъчно едър, за да се чете. Редовете
+       идват като \n от JS - затова white-space: pre-line. */
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    line-height: 1.1;
+    white-space: pre-line;
+    text-align: center;
+    padding: 0 1px;
+    user-select: none;
+}
+.open-notes-bar-thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: none;
+    /* Картинката е под контура (::after е с по-висок z-index), за да не закрива жълтото. */
+    z-index: 1;
+}
+/* Съдържанието на плочката не приема показалеца (b1.55): жестът винаги попада върху САМАТА плочка, а
+   не върху <img>. Иначе дълъг натиск върху плочка със снимка отваряше родното меню на картинката -
+   собственикът (25.10.2026): „ако на плочката има снимка ... се показва стандартното меню за копиране,
+   споделяне и така нататък на снимката". Затова и родният callout се забранява, а тегленето и
+   маркирането - също. */
+.open-notes-bar-thumb,
+.open-notes-bar-letters {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+    pointer-events: none;
+}
+.open-notes-bar-tile.has-thumb .open-notes-bar-thumb {
+    display: block;
+}
+.open-notes-bar-tile.has-thumb .open-notes-bar-letters {
+    display: none;
+}
+/* Скрита бележка: плочката е приглушена - клик на нея я връща на екрана. */
+.open-notes-bar-tile.is-hidden {
+    opacity: 0.55;
+}
+.open-notes-bar-tile.is-hidden:hover {
+    opacity: 0.8;
+}
+.open-notes-bar-hide,
+.open-notes-bar-close {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #546E7A;
+    color: #fff;
+    cursor: pointer;
+}
+.open-notes-bar-hide {
+    background: #455A64;
+    color: #fff;
+    cursor: pointer;
+}
+.open-notes-bar-hide:hover,
+.open-notes-bar-close:hover {
+    background: #607D8B;
+}
+/* Блурът, вдигнат от самата лента (дълго натискане / Ctrl+клик на бутона за затваряне), се вижда
+   на бутона: жълтият контур е същият цвят като контура на активната плочка, значи се разчита без
+   обяснение. По-тъмният фон пази бутона различен и когато мишката не е върху него. */
+.open-notes-bar-close.is-shade-on,
+.open-notes-bar-close.is-shade-on:hover {
+    background: #37474F;
+    box-shadow: inset 0 0 0 2px #FFD400, inset 0 0 0 3px rgba(0, 0, 0, 0.45);
+}
+.open-notes-bar-hide svg,
+.open-notes-bar-close svg {
+    width: 22px;
+    height: 22px;
+}
+
+/* Тесни стрелки за скрол в двата края на лентата. Показват се само при препълване (иначе ги няма) и
+   стоят ИЗВЪН приплъзващия се ред, за да не се скролват с плочките. Тъмни са като останалите бутони на
+   лентата, но по-тесни - 18px, за да отнемат възможно най-малко от мястото на плочките. */
+.open-notes-bar-scroll {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 36px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.28);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+/* В края на лентата стрелката нататък е неактивна, но остава на мястото си - иначе плочките подскачат. */
+.open-notes-bar-scroll:disabled {
+    opacity: .35;
+    cursor: default;
+}
+.open-notes-bar-scroll[hidden] {
+    display: none;
+}
+.open-notes-bar-scroll svg {
+    width: 10px;
+    height: 10px;
+}
+
+@media (hover: hover) {
+    .note-window-bar-btn:hover {
+        background-color: rgba(0, 0, 0, 0.1);
+    }
+}
+
+/* Единична бележка (b1.83): затъмнението под горния прозорец, както го имаше единственият модал
+   преди b1.82. Стои в #note-windows-layer точно под горния прозорец (main.js го поставя), тоест
+   поема всяко натискане, което е било за списъка, бордовете или друг прозорец; натиск върху него
+   затваря бележката като хиксчето. */
+#single-note-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: auto;
+    background: rgba(0, 0, 0, 0.4);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+}
+
+#single-note-overlay.visible {
+    display: block;
+}
+
+/* =====================================================================================
+   Часовник, седмичен мини календар и закачане на бележка (порт от клон cx-notes).
+   Часовникът е ограничен до .note, за да не пипа едноименни класове из страницата.
+   ===================================================================================== */
+/* Часовникът на защитния овърлей (порт от uni): същите правила, за да изглежда като часовника на
+   бележка. Вторият селектор е добавен към съществуващите, вместо правилата да се дублират - така
+   една промяна във вида на часовника важи и за двете места. */
+.note .clock, .privacy-clock {
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #444, #111);
+    position: relative;
+    box-shadow: inset 0 0 10px #000, 0 0 20px #000;
+    box-sizing: border-box;
+}
+
+.note .clock .center, .privacy-clock .center {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background: #1df52f;
+    border-radius: 50%;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+}
+
+.note .clock .hand, .privacy-clock .hand {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: bottom center;
+}
+
+.note .clock .hour, .privacy-clock .hour {
+    width: 6px;
+    height: 50px;
+    background: #fff;
+    border-radius: 3px;
+}
+
+.note .clock .minute, .privacy-clock .minute {
+    width: 4px;
+    height: 70px;
+    background: #1df52f;
+    border-radius: 2px;
+}
+
+.note .clock .second, .privacy-clock .second {
+    width: 2px;
+    height: 80px;
+    background: #ff3b3b;
+    border-radius: 1px;
+    box-shadow: 0 0 6px #ff3b3b;
+}
+
+.note .clock .mark, .privacy-clock .mark {
+    position: absolute;
+    width: 4px;
+    height: 12px;
+    background: #eee;
+    top: 4px;
+    left: 50%;
+    transform-origin: center 96px;
+}
+
+.note .clock .number, .privacy-clock .number {
+    position: absolute;
+    color: #fff;
+    font-size: 16px;
+    font-weight: bold;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.note .clock .n12, .privacy-clock .n12 {
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.note .clock .n3, .privacy-clock .n3 {
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.note .clock .n6, .privacy-clock .n6 {
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.note .clock .n9, .privacy-clock .n9 {
+    left: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+/* Седмичен мини календар: ляга върху бележката, плътно до ръбовете ѝ. */
+.note-week-calendar {
+    position: absolute;
+    inset: 5px 10px 10px 5px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    padding: 7px;
+    border-radius: inherit;
+    background: rgba(255, 255, 255, 0.88) url('Board1.png') center / cover;
+    box-sizing: border-box;
+    cursor: default;
+}
+
+.note-week-calendar-header {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) 22px 16px 22px;
+    align-items: center;
+    gap: 2px;
+    min-height: 27px;
+    padding-bottom: 2px;
+    border-radius: 4px;
+    background: rgba(185, 221, 246, 0.92);
+    cursor: pointer;
+}
+
+.note-week-nav {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: rgba(0, 0, 0, 0.68);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.note-week-nav:hover,
+.note-week-nav:focus-visible {
+    background: rgba(0, 0, 0, 0.1);
+    outline: none;
+}
+
+.note-week-today {
+    width: 24px;
+    height: 24px;
+    padding: 3px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: rgba(0, 0, 0, 0.68);
+    cursor: pointer;
+}
+
+.note-week-today svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+}
+
+.note-week-today:hover,
+.note-week-today:focus-visible {
+    background: rgba(0, 0, 0, 0.1);
+    outline: none;
+}
+
+.note-week-close-hint {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(0, 0, 0, 0.55);
+    border-radius: 50%;
+    color: rgba(0, 0, 0, 0.7);
+    box-sizing: border-box;
+}
+
+/* Хиксчето е вектор и заема точно средата на кръгчето, независимо от шрифта. */
+.note-week-close-hint svg {
+    display: block;
+    width: 10px;
+    height: 10px;
+}
+
+.note-week-title {
+    overflow: hidden;
+    color: rgba(0, 0, 0, 0.68);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-week-days {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+    padding-top: 3px;
+}
+
+.note-week-day {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 1px 4px;
+    border: 1px solid rgba(0, 0, 0, 0.24);
+    border-radius: 2px;
+    box-sizing: border-box;
+}
+
+.note-week-day.is-today {
+    background: #bfc523;
+}
+
+.note-week-date-label {
+    width: 34px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.note-week-markers {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-content: center;
+    gap: 2px;
+    min-height: 16px;
+}
+
+.note-week-marker {
+    display: block;
+    width: 16px;
+    min-width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(0, 0, 0, 0.28);
+    border-radius: 2px;
+    box-sizing: border-box;
+    appearance: none;
+    opacity: 1;
+    visibility: visible;
+    cursor: pointer;
+}
+
+.note-week-marker:hover,
+.note-week-marker:focus-visible {
+    outline: 2px solid rgba(0, 0, 0, 0.65);
+    outline-offset: 1px;
+    transform: scale(1.25);
+}
+
+/* Хедърът: дата, час и бутонче за закачане един до друг, притиснати вдясно. */
+.note .note-header-time {
+    margin-left: auto;
+}
+
+.note-pin-btn {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    padding: 2px;
+    color: rgba(0, 0, 0, 0.42);
+    background: rgba(255, 255, 255, 0.35);
+    cursor: pointer;
+    pointer-events: auto;
+    flex: 0 0 auto;
+    transition: color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.note-pin-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.note-pin-btn .pin-dot {
+    fill: transparent;
+}
+
+.note-pin-btn:hover {
+    color: rgba(0, 0, 0, 0.75);
+    background: rgba(255, 255, 255, 0.62);
+    transform: translateY(-1px);
+}
+
+.note-pin-btn.pinned {
+    color: #c22d1f;
+    background: rgba(255, 255, 255, 0.72);
+}
+
+.note-pin-btn.pinned .pin-dot {
+    fill: currentColor;
+}
+
+.note-pinned {
+    box-shadow: 0 0 0 2px rgba(194, 45, 31, 0.28), 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23);
+}
+/* --- Телефон в завъртян екран (landscape): хедърът в ЕДИН ред (Beta 1.67) ----------------------------
+   Причината е същата като в cx-notes: @media (max-width:1220px) дава колона на всеки телефон, значи и в
+   landscape. Тук хедърът е на един ред, логото се скрива, а заглавието остава, докато се побира —
+   .title-hidden слага syncHeaderTitleFit() в main.js, когато заглавието изяде мястото на полето. */
+@media (orientation: landscape) and (max-height: 500px) {
+    header {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-start;
+    }
+
+    .header-logo {
+        display: none;
+    }
+
+    /* Заглавието пази естествената си ширина и НЕ се свива — иначе остава накъсано до 100px.
+       Когато не се побира, syncHeaderTitleFit() го скрива с .title-hidden. */
+    header > div:first-child {
+        order: 1;
+        flex: 0 0 auto;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    header > div:first-child h1 {
+        font-size: 1.5rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+    }
+
+    /* 307px = точно 20 видими знака в полето */
+    #search-wrapper {
+        order: 2;
+        flex: 1 1 309px;
+        width: auto;
+        min-width: 309px;
+        max-width: none;
+        margin-left: 8px;
+        margin-right: 8px;
+    }
+
+    #header-buttons {
+        order: 3;
+        flex-shrink: 0;
+    }
+
+    .boards-note {
+        order: 4;
+        flex: 1 1 100%;
+    }
+}
+
+header.title-hidden > div:first-child {
+    /* !important, защото блокът на заглавието носи inline style="display:flex" в HTML-а */
+    display: none !important;
+}
+
+/* ===== Месец в нисък (завъртян) екран: кутия със скрол (порт от uni b3.29 / PR #146) ============
+   В 844x390 месецът не се побира по височина, а авто-зумът (AUTO ZOOM в renderCalendarView) го
+   смаляваше целия до миниатюра. Затова в нисък екран месецът минава в кутия: залепеният хедър
+   (стрелки, днес, седмица/месец, затваряне, името на месеца) и редът с имената на дните остават
+   горе, а мрежата се скролира в собствена кутия под тях. Клетките си остават квадратни - не се
+   пипат. Класът се слага от main.js (toggleCalendarScrollBox) само когато екранът е нисък, значи
+   портретът и компютърът не се менят. */
+#calendar-container.calendar-scroll-box {
+    /* display: flex се слага инлайн от main.js (виж toggleCalendarScrollBox): инлайн block/none от
+       рендера и от седмичния изглед трябва да може да надделява. */
+    flex-direction: column;
+    /* Височината се дава инлайн (истинският остатък от екрана): 100vh/dvh тук е само резерва. */
+    height: 100vh !important;
+    height: 100dvh !important;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: 5px;
+}
+
+/* Хедърът и имената на дните не се свиват и не се скролват - те са постоянната рамка. */
+#calendar-container.calendar-scroll-box > div:first-child {
+    flex: 0 0 auto;
+}
+
+/* Мрежата се скролира в собствената си кутия и не се свива: обвивката е обикновен блок в портрет. */
+.calendar-grid-scroll {
+    display: block;
+}
+
+#calendar-container.calendar-scroll-box > .calendar-grid-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 5px;
+}
+
+/* ===== Екран за поверителност (blur overlay при излизане от приложението) =====
+   Порт от uni/style.css. Овърлеят е собствена тъмна повърхност (не хартията на борда), затова
+   цветовете тук са негови, както са в uni - същата визия и в двете приложения. */
+.privacy-overlay {
+    position: fixed;
+    inset: 0;
+    /* MNV: най-високият слой в style.css е 20000 (настройки) - 2147483000 е над всичко. */
+    z-index: 2147483000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 10, 14, 0.55);
+    -webkit-backdrop-filter: blur(20px) saturate(120%);
+    backdrop-filter: blur(20px) saturate(120%);
+    overscroll-behavior: contain;
+    touch-action: none;
+}
+
+.privacy-overlay.is-visible {
+    display: flex;
+}
+
+.privacy-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    transform-origin: center center;
+}
+
+.privacy-tile {
+    width: 300px;
+    height: 300px;
+    box-sizing: border-box;
+    border-radius: 22px;
+    background: linear-gradient(160deg, rgba(30, 34, 42, 0.86), rgba(13, 15, 19, 0.92));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.privacy-tile-clock .privacy-clock {
+    flex: 0 0 auto;
+    transform: scale(1.35);
+}
+
+.privacy-tile-calendar {
+    padding: 14px 14px 12px;
+    color: #e9edf2;
+}
+
+.privacy-cal {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.privacy-cal-month {
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+    margin-bottom: 8px;
+    text-transform: capitalize;
+    letter-spacing: 0.2px;
+    color: #f2f6fa;
+}
+
+.privacy-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+}
+
+.privacy-cal-head span {
+    font-size: 11px;
+    text-align: center;
+    padding-bottom: 6px;
+    opacity: 0.55;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.privacy-cal-days {
+    flex: 1 1 auto;
+    grid-auto-rows: 1fr;
+    row-gap: 2px;
+}
+
+.privacy-cal-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 13px;
+    line-height: 1;
+    height: 100%;
+    /* Точките са процент от ширината на деня, затова денят е контейнер. */
+    container-type: inline-size;
+}
+
+.privacy-cal-num {
+    display: grid;
+    place-items: center;
+    width: 1.5em;
+    height: 1.5em;
+    border-radius: 50%;
+    font-style: normal;
+}
+
+.privacy-cal-day.is-today .privacy-cal-num {
+    background: #1df52f;
+    color: #07130a;
+    font-weight: 700;
+    box-shadow: 0 0 12px rgba(29, 245, 47, 0.45);
+}
+
+/* Две точки на един ред, цели: 28% от ширината на деня. Мястото им е запазено и в
+   дните без бележки, за да не мърдат числата нагоре-надолу в редицата. */
+.privacy-cal-dots {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    height: 28cqw;
+}
+
+.privacy-cal-dots i {
+    width: 28cqw;
+    height: 28cqw;
+    border-radius: 50%;
+}
+
+.privacy-close {
+    position: absolute;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 2;
+    padding: 8px 16px;
+    min-height: 36px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    cursor: pointer;
+}
+
+.privacy-close:active {
+    background: rgba(255, 255, 255, 0.24);
 }
