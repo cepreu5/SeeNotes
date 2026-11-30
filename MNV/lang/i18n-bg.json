@@ -21,6 +21,8 @@
   "searchPlaceholder": "Въведете текст",
   "reloadButtonTooltip": "Презареди",
   "signoutButtonTooltip": "Изход",
+  "installAppTooltip": "Инсталирайте приложението",
+  "installPromptPlaceholder": "Инсталирайте приложението",
   "modeButtonTooltip": "Режим",
   "settingsButtonTooltip": "Настройки",
   "copyTooltip": "Копирай съдържанието",

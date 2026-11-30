@@ -83,6 +83,17 @@
             <button id="signout_button" class="header-btn" data-key-title="signoutButtonTooltip" title="Sign Out">
                 <img src="Logout.png" alt="Logout" style="width:24px; height:24px;">
             </button>
+            <button id="install_button" class="header-btn" data-key-title="installAppTooltip" title="Install App"
+                style="display: none;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7"></rect>
+                    <rect x="3" y="14" width="7" height="7"></rect>
+                    <rect x="14" y="14" width="7" height="7"></rect>
+                    <line x1="17.5" y1="3" x2="17.5" y2="10"></line>
+                    <line x1="14" y1="6.5" x2="21" y2="6.5"></line>
+                </svg>
+            </button>
             <div id="boards-menu-container"></div>
         </div>
     </header>
@@ -1021,6 +1032,80 @@
             }
             validateForm();
         });
+    </script>
+    <script>
+        // PWA Install Prompt
+        let deferredPrompt;
+        const installBtn = document.getElementById('install_button');
+        const reloadBtn = document.getElementById('search-box');
+
+        const hideInstallBtn = () => {
+            if (installBtn) installBtn.style.display = 'none';
+            if (reloadBtn) reloadBtn.placeholder = (typeof _ === 'function' ? _('searchPlaceholder') : 'Type text');
+        };
+
+        window.showInstallButton = () => {
+            if (deferredPrompt && installBtn && reloadBtn) {
+                let rect = reloadBtn.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return;
+                installBtn.style.position = 'fixed';
+                installBtn.style.left = rect.left + rect.width - rect.height + 'px';
+                installBtn.style.top = rect.top + 'px';
+                installBtn.style.width = rect.height + 'px';
+                installBtn.style.height = rect.height + 'px';
+                installBtn.style.zIndex = '10001';
+                installBtn.style.margin = '0';
+                installBtn.style.display = 'flex';
+                installBtn.style.backgroundColor = '#ff0000';
+                installBtn.style.animation = 'installPulse 1.5s ease-in-out infinite';
+                reloadBtn.placeholder = (typeof _ === 'function' ? _('installPromptPlaceholder') : 'Install the application');
+                setTimeout(hideInstallBtn, 15000);
+            }
+        };
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            window.showInstallButton();
+        });
+
+        if (!document.getElementById('install-btn-style')) {
+            const s = document.createElement('style');
+            s.id = 'install-btn-style';
+            s.textContent = `
+                @keyframes installPulse {
+                    0%   { transform: scale(1);    background-color: #ff0000; box-shadow: 0 0 0 0 rgba(255,0,0,0.7); }
+                    50%  { transform: scale(1.15); background-color: #ff4444; box-shadow: 0 0 16px 6px rgba(255,0,0,0.4); }
+                    100% { transform: scale(1);    background-color: #ff0000; box-shadow: 0 0 0 0 rgba(255,0,0,0.7); }
+                }
+            `;
+            document.head.appendChild(s);
+        }
+
+        if (installBtn) {
+            installBtn.addEventListener('click', () => {
+                hideInstallBtn();
+                if (!deferredPrompt) return;
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        console.log('User accepted the A2HS prompt');
+                    } else {
+                        console.log('User dismissed the A2HS prompt');
+                    }
+                    deferredPrompt = null;
+                });
+            });
+        }
+
+        window.addEventListener('appinstalled', () => {
+            console.log('App installed!');
+            if (installBtn) installBtn.style.display = 'none';
+        });
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW registration failed:', err));
+        }
     </script>
 </body>
 

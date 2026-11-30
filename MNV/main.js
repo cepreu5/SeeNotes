@@ -7912,6 +7912,7 @@ function applyNoteWindowGeometry(win, options, fresh) {
     box.style.height = typeof h === 'number' ? h + 'px' : h;
     box.style.maxWidth = 'none';
     box.style.maxHeight = 'none';
+    fitNoteWindowToScreen(win);
     // Пре-рисуване на вече поставен прозорец: разпънатият остава разпънат (стиловете са му цял екран).
     if (!fresh && win.placed) {
         if (win.expanded) setNoteWindowExpanded(win, true);

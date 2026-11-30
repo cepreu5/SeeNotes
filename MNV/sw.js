@@ -18,6 +18,7 @@ const ASSETS_TO_CACHE = [
   './lang/index-bg.json',
   './lang/index-en.json',
   './lang/index-ru.json',
+  './MNVLogo-192.png',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',
