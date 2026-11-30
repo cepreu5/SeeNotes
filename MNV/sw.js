@@ -1,4 +1,4 @@
-const CACHE_NAME = 'multinotes-b1.90';
+const CACHE_NAME = 'multinotes-b1.91';
 const ASSETS_TO_CACHE = [
   './',
   './index-2.html',
@@ -10,7 +10,7 @@ const ASSETS_TO_CACHE = [
   './kb-assistant.css',
   './kb-assistant.js',
   './msmrt.js',
-  './mainn.js',
+  './main.js',
   './lang/kb-core.json',
   './lang/kb-bg.json',
   './lang/kb-en.json',
@@ -112,7 +112,7 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => { });
           }
           return response;
         })
