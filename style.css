@@ -67,9 +67,8 @@ body.open-notes-bar-visible #selection-bar {
 body.open-notes-bar-visible .toast-notification {
     bottom: calc(0px + var(--open-notes-bar-h) + 8px);
 }
-body.open-notes-bar-visible #kb-fab {
-    bottom: calc(10px + var(--open-notes-bar-h) + 8px);
-}
+/* Иконата на асистента не се вдига от лентата (b5.70): тя се вижда само когато няма отворена бележка,
+   а лентата се показва само при отворена бележка - значи двете никога не са на екрана заедно. */
 body.open-notes-bar-visible #add-note-fab {
     bottom: calc(10px + var(--open-notes-bar-h) + 8px);
 }
@@ -102,15 +101,14 @@ body:has(#login-page:not([hidden])) #kb-fab {
     display: none !important;
 }
 
-/* Иконата на асистента се вдига, когато има разпъната бележка, за да не застава върху реда ѝ с кръглите
-   бутони. От 3.11.2026 отстъпът не е твърд: смята се в main.js (syncExpandedFabLift) от ДОЛНИЯ РЪБ на
-   бележката - иконата спира 50px над него, колкото е и редът с бутоните на бележката.
-   Собственикът (3.11.2026): „при максимизиране да се взима долния край на бележката и бутонът на асистента
-   да се мести 50px по-нагоре“. Смята се и когато иконата е местена (позицията ѝ се пази като инлайн
-   top/right) - иначе оставаше плътно на долния ръб, точно върху бутоните. Икона, която вече е по-високо от
-   целта, не се дърпа надолу. */
-body.modal-note-expanded-fab-lift #kb-fab {
-    translate: 0 calc(-1 * var(--expanded-fab-lift, 50px));
+/* Иконата на асистента се вижда САМО когато няма отворена бележка (b5.70).
+   Собственикът (25.11.2026): „За да опростим нещата иконата на асистента да е видима само когато няма
+   отворена бележка. Махни всички други проверки и настройки които правихме и автоматично местене на
+   асистента.“ Затова условието е просто: щом има отворена бележка - в прозорец, разпъната на цял екран
+   или скрита с „скрий всички“ - иконата я няма. Няма смятане на отстъп и няма местене: нито заради
+   лентата с отворените бележки, нито заради бутоните на бележката. */
+body:has(.note-window.visible) #kb-fab {
+    display: none !important;
 }
 
 /* KB Assistant FAB - статичен в index.html; kb-assistant.css се зарежда при първо отваряне */
@@ -1257,6 +1255,75 @@ code {
     vertical-align: text-bottom;
 }
 
+/* Линк към картинка на самостоятелен ред: показва се като снимка в ширината на бележката, а целият
+   блок е линкът - кликът отваря оригинала (вж. nmImagePreviewHtml в main.js). Така пристига
+   споделена снимка от сайт: Chrome праща само линка, не файла. Таванът по височина пази картата
+   в борда да не се разтегне на цял екран. */
+:is(.note-content, #modal-body, .nw-modal-body) .nm-img-card {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin: 4px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.04);
+    line-height: 0;
+    text-decoration: none;
+}
+:is(.note-content, #modal-body, .nw-modal-body) .nm-img-shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 45vh;
+    object-fit: contain;
+    object-position: left center;
+}
+
+/* YouTube линк в бележката: карта с thumbnail на видеото и триъгълник „play“ в средата, а самата
+   карта е линкът - кликът отваря видеото в YouTube (вж. nmYoutubePreviewHtml в main.js).
+   Ширината е до 320px, за да се побира и на картата в борда, и в модала на телефон. */
+:is(.note-content, #modal-body, .nw-modal-body) .nm-yt-card {
+    display: inline-block;
+    position: relative;
+    width: 100%;
+    max-width: 320px;
+    margin: 4px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #000;
+    line-height: 0;
+    text-decoration: none;
+    vertical-align: top;
+}
+:is(.note-content, #modal-body, .nw-modal-body) .nm-yt-card .nm-yt-thumb {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}
+:is(.note-content, #modal-body, .nw-modal-body) .nm-yt-play {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 46px;
+    height: 46px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    border: 2px solid rgba(255, 255, 255, 0.9);
+}
+:is(.note-content, #modal-body, .nw-modal-body) .nm-yt-play::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-35%, -50%);
+    border-left: 14px solid #fff;
+    border-top: 9px solid transparent;
+    border-bottom: 9px solid transparent;
+}
+
 /* Хоризонтална линия в бележка: ред, който е само „/-“ (виж insertMdHrLines в main.js).
    Линията е блок, затова <br>-овете около нея се махат - иначе остава празен ред.
    Цветът следва текста, за да се вижда и на картата, и в модала. */
@@ -2031,6 +2098,27 @@ code {
     font-size: 24px;
     /*font-weight: bold;*/
 }
+
+/* Катинарчето във footer-а (b5.63): състоянието се вижда по картинката — отключено или заключено
+   катинарче (unlockIconSvg / lockIconSvg в main.js), а не по фон на бутона. */
+
+/* Заключена бележка, чието тяло още не е показано (b5.56): подсказка на мястото на текста. */
+.nm-enc-locked-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.06);
+    font-size: 0.95em;
+    opacity: 0.85;
+}
+
+.nm-enc-locked-hint svg {
+    flex: 0 0 auto;
+}
+
 
 /* Позиционираме бутоните за навигация вдясно, преди бутона за затваряне */
 /* Бутон за затваряне (X) е на right: 15px */
@@ -2834,6 +2922,65 @@ code {
 
 .folder-id-prompt-popup button:hover {
     background-color: #357ae8;
+}
+
+/* Око до полето за парола (b5.66). Собственикът: „полето да е тип password“ (без подсказки),
+   после „сега паролата не се вижда като пишеш“ — затова маскираното поле има бутон, който
+   показва написаното, без да връща подсказките на Chrome. */
+.folder-id-prompt-popup .prompt-input-row {
+    position: relative;
+    width: 100%;
+}
+
+.folder-id-prompt-popup #folderIdInput {
+    box-sizing: border-box;
+    width: calc(100% - 20px);
+    padding-right: 44px;
+}
+
+/* b5.71: собственикът, 25 Nov 2026 (снимка от телефон) — окото стърчеше извън полето и се
+   виждаха ДВЕ икони една до друга (отворено и задраскано око). Причина: `hidden` не важи за
+   <svg>, значи задрасканото око не се криеше; а бутонът беше на 14px отдясно на реда, докато
+   полето е с 20px по-тясно от реда, и висеше 10px по-високо от средата на полето.
+   Сега: иконата се крие с CSS, бутонът е ВЪТРЕ в полето и е центриран по височина. */
+.folder-id-prompt-popup #prompt-eye-btn {
+    position: absolute;
+    /* полето е с 20px по-тясно от реда (calc(100% - 20px)) — 26px = 20 + 6px отстъп от ръба */
+    right: 26px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: #333;
+    border: none;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.folder-id-prompt-popup #prompt-eye-btn[hidden] {
+    display: none;
+}
+
+.folder-id-prompt-popup .prompt-eye-icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+}
+
+/* b5.71: това е поправката за двете икони — `hidden` върху <svg> не го крие. */
+.folder-id-prompt-popup .prompt-eye-icon[hidden] {
+    display: none;
+}
+
+.folder-id-prompt-popup #prompt-eye-btn:hover {
+    background: rgba(0, 0, 0, 0.08);
 }
 
 
@@ -4717,8 +4864,33 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 #delete-folder-wrapper,
-#arh-db-wrapper {
+#arh-db-wrapper,
+#lock-pass-wrapper {
     padding-right: var(--settings-btn-inset);
+}
+
+/* „Парола за бележките“ (b5.65): собственикът поиска етикетът да е на един ред, а „Нулиране“
+   да застане вдясно като другите бутони. Етикетът беше с inline flex-basis 122px и се чупеше
+   на три реда, а бутонът стоеше по средата. Сега етикетът не се чупи, заема само колкото му
+   трябва, а бутонът го избутва до дясната колона (margin-left:auto) — същата, в която са
+   „Изтрий“ и „Зареждане от архив“. */
+#lock-pass-label {
+    flex: 0 0 auto;
+    font-size: 15px;
+    margin-right: 0;
+    white-space: nowrap;
+}
+
+#lock-pass-reset-btn {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    white-space: nowrap;
 }
 
 /* Под 360px редът на архива не се побира: бутонът минава на втори ред и пак остава
@@ -4730,7 +4902,8 @@ body.selection-locked .note.active-selection-note .note-content {
     }
 
     #delete-folder-wrapper,
-    #arh-db-wrapper {
+    #arh-db-wrapper,
+    #lock-pass-wrapper {
         flex-wrap: wrap;
         row-gap: 6px;
     }
@@ -6575,4 +6748,50 @@ header.title-hidden > div:first-child {
     #expired-hint .expired-hint-line {
         white-space: normal;
     }
+}
+
+/* b5.39 (23.11.2026, по указание на собственика: „Направи същото подравняване на заглавния ред
+   (5px нагоре, календар по левия ръб на текста, ПИН по десния) и в nomn за бележка без графичен
+   фон“).
+   При изключен графичен фон картата е обикновена .note: border 1px, padding 10px 10px 5px.
+   Заглавният ред е absolute и се позиционира спрямо .note (нейния padding box), затова стоеше
+   на 26px от горния ръб (25 + 1px рамка), а собственото му padding 0 30px 0 20px местеше иконата
+   на календара на 21px и ПИН бутона на 31px от дясно. Текстът и заглавието започват на 11px от
+   ръба (10px padding + 1px рамка) и свършват на 11px от дясно.
+   Тук редът се вдига с 5px (20 + 1px рамка = 21px от ръба) и padding-ът се свива до текстовата
+   колона (10 + 1px = 11px), така че иконата да застане на левия ръб на текста, а ПИН бутонът -
+   на десния. Картата с графичен фон (.note-item) не се пипа: там редът остава на 25px, иконата
+   на 20px и ПИН бутонът на 30px. */
+#notes-container .note:not(.boards-note):not(.note-item) .note-header-info {
+    top: 20px;
+    padding: 0 10px;
+}
+
+#notes-container .note:not(.boards-note):not(.note-item) .note-header-info :is(.note-header-date, .note-header-time, .note-pin-btn) {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+/* b5.40 (23.11.2026, собственик: „При изключен графичен фон винаги се слага футър, независимо дали
+   има приложения и разстоянието между хедъра и за главния ред е излишно голямо“).
+   1) Място за футъра. Основното правило (.note) пази 35px отдолу за лентата с икони на
+   прикачените файлове независимо дали такива има; футърът се строи само при
+   attachments.length > 0 (createNoteElement), значи мястото се дава само на картата, в която
+   наистина стои .note-footer. Без футър долният отстъп е 5px — същият, който носи основното
+   правило преди добавените 35px.
+   2) Разстояние ред → заглавие. При изключен графичен фон заглавието стои на 50px от content
+   box-а, тоест на 61px от ръба на картата, а редът (21px, висок 22px) свършва на 43px — 18px
+   празнина. При графичен фон редът е на 25px, заглавието на 50px, тоест 3px. Тук маржът пада на
+   35px (11px padding + рамка, плюс 35 = 46px от ръба), така че празнината е същата 3px.
+   .boards-note и .note-item (графичен фон) не се пипат — те имат собствена геометрия. */
+#notes-container .note:not(.boards-note):not(.note-item) {
+    padding-bottom: 5px;
+}
+
+#notes-container .note:not(.boards-note):not(.note-item):has(.note-footer) {
+    padding-bottom: 35px;
+}
+
+#notes-container .note:not(.boards-note):not(.note-item) .note-title-truncated {
+    margin-top: 35px;
 }

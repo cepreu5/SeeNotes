@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cx-notes-b1.06';
+const CACHE_NAME = 'nomn-b1.07';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -11,6 +11,8 @@ const ASSETS_TO_CACHE = [
   './set.html',
   './manifest.webmanifest',
   './style.css',
+  './msmstyle.css',
+  './msmrtt.js',
   './mainn.js',
   './fs.js',
   './languages.json',
@@ -46,8 +48,6 @@ const ASSETS_TO_CACHE = [
   './wb1_1.png',
   './wg1_1.png',
   './wr1_1.png',
-  './msmstyle.css',
-  './msmrtt.js',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',
@@ -89,7 +89,7 @@ const ASSETS_TO_CACHE = [
   './msm-ex/1764554407319.jpg',
   './msm-ex/1764554540104.jpg',
 ];
-// Асистентът се зарежда при първо отваряне (ensureKBAssistantt в main.js), затова
+// Асистентът се зарежда при първо отваряне (ensureKBAssistant в main.js), затова
 // файловете му не са в предкеша, а влизат в кеша при първото ползване.
 const LAZY_ASSETS = [
   './kb-assistantt.js',
@@ -118,6 +118,71 @@ function swLog(...args) {
     bc.close();
   } catch (e) {
     console.error('swLog failed:', e);
+  }
+}
+
+// --- Дебъг на споделянето ---
+// На телефон няма конзола, затова всяко споделяне оставя кратък запис в кеша
+// (какво е пристигнало, кои файлове, какво е паднало). Приложението го показва на екран.
+const SHARE_DEBUG_CACHE = 'share-target-image';
+const SHARE_DEBUG_KEY = 'share-debug';
+const SHARE_DEBUG_MAX = 8;
+
+// Чакащите споделяния се пазят по едно на споделяне, всяко под ключ със своя sid.
+// Така ново споделяне не трие предишното, което приложението още не е взело (иначе снимка,
+// споделена преди приложението да се отвори, изчезва при следващо споделяне).
+const SHARE_PAYLOAD_PREFIX = 'share-payload-';
+const SHARE_FILE_PREFIX = 'shared-file-';
+const SHARE_PAYLOAD_MAX_AGE_MS = 10 * 60 * 1000;
+
+async function removeStaleShares(cache) {
+  try {
+    const keys = await cache.keys();
+    const liveSids = {};
+    for (const key of keys) {
+      const name = (new URL(key.url).pathname.split('/').pop() || '');
+      if (!name.startsWith(SHARE_PAYLOAD_PREFIX)) continue;
+      try {
+        const res = await cache.match(key);
+        const payload = res ? await res.json() : null;
+        if (!payload || !payload.ts || (Date.now() - payload.ts) > SHARE_PAYLOAD_MAX_AGE_MS) {
+          await cache.delete(key);
+        } else {
+          liveSids[payload.sid] = 1;
+        }
+      } catch (e) {
+        await cache.delete(key);
+      }
+    }
+    // Файл без чакащо споделяне е боклук (взет, изтекъл или от стария формат).
+    for (const key of keys) {
+      const name = (new URL(key.url).pathname.split('/').pop() || '');
+      if (!name.startsWith(SHARE_FILE_PREFIX)) continue;
+      const rest = name.slice(SHARE_FILE_PREFIX.length);
+      const sid = rest.slice(0, rest.lastIndexOf('-'));
+      if (!sid || !liveSids[sid]) await cache.delete(key);
+    }
+  } catch (e) {
+    swLog('[SW] Share cleanup failed:', e && e.message);
+  }
+}
+
+async function recordShareDebug(entry) {
+  try {
+    const cache = await caches.open(SHARE_DEBUG_CACHE);
+    const res = await cache.match(SHARE_DEBUG_KEY);
+    let list = [];
+    if (res) {
+      try { list = await res.json(); } catch (e) { list = []; }
+    }
+    if (!Array.isArray(list)) list = [];
+    list.unshift(Object.assign({ ts: Date.now() }, entry));
+    if (list.length > SHARE_DEBUG_MAX) list = list.slice(0, SHARE_DEBUG_MAX);
+    await cache.put(SHARE_DEBUG_KEY, new Response(JSON.stringify(list), {
+      headers: { 'Content-Type': 'application/json' }
+    }));
+  } catch (e) {
+    swLog('[SW] share debug write failed:', e && e.message);
   }
 }
 
@@ -192,35 +257,101 @@ self.addEventListener('fetch', (event) => {
         const redirectToApp = (sid) => {
           const target = new URL(url.pathname || './index.html', self.location.origin);
           if (sid) target.searchParams.set('share_id', sid);
+          // Дебъг панелът НЕ се включва сам: отваря се само когато човек поиска - ?share_debug=1
+          // в адреса или докосване на реда с версията в Настройки (собственик, 24.11.2026).
           return Response.redirect(target.toString(), 303);
         };
         try {
+          // Панелът трябва да покаже и какво точно е дошло в тялото, не само какво е
+          // успял да прочете парсерът. При снимка от Chrome тялото пристига с граница
+          // в content-type, но с нула части — без дължината и началото на тялото не се
+          // знае дали Chrome не е пратил нищо, или парсерът не е разпознал нещо.
+          let rawLen = '?';
+          let rawHead = '';
+          try {
+            const raw = await event.request.clone().arrayBuffer();
+            rawLen = raw.byteLength;
+            rawHead = new TextDecoder('utf-8', { fatal: false })
+              .decode(raw.slice(0, 260))
+              .replace(/\s+/g, ' ')
+              .trim();
+          } catch (bodyErr) {
+            rawHead = 'тялото не се прочете: ' + ((bodyErr && bodyErr.name) || '');
+          }
+
+          await recordShareDebug({
+            stage: 'post',
+            note: 'POST пристигна',
+            path: url.pathname,
+            bytes: event.request.headers.get('content-length') || '?',
+            real: rawLen,
+            head: rawHead,
+            ctype: event.request.headers.get('content-type') || '?'
+          });
           const formData = await event.request.formData();
           const title = (formData.get('shared_title') || '').toString();
           const text = (formData.get('shared_text') || '').toString();
           const sharedUrl = (formData.get('shared_url') || '').toString();
-          const imageFiles = formData.getAll('shared_image').filter(f => f && f.size > 0);
+          const allImageParts = formData.getAll('shared_image');
+          const imageFiles = allImageParts.filter(f => f && f.size > 0);
           const sid = 'sh-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 
+          // Всички части, както са дошли — преди филтъра по размер. Част с размер 0
+          // значи, че Chrome е дал файла, но приложението не може да го прочете.
+          const partNames = [];
+          for (const [name, value] of formData.entries()) {
+            if (value && typeof value === 'object' && 'size' in value) {
+              partNames.push(name + ' [' + (value.type || '?') + ', ' + value.size + 'B]');
+            } else {
+              partNames.push(name + '=' + String(value).slice(0, 40));
+            }
+          }
+
+          await recordShareDebug({
+            stage: 'fields',
+            note: 'полета',
+            sid: sid,
+            title: title.slice(0, 100),
+            text: text.slice(0, 200),
+            url: sharedUrl.slice(0, 200),
+            files: allImageParts.length,
+            parts: partNames.join(' | ').slice(0, 240) || '(нито една част)'
+          });
+
           const cache = await caches.open('share-target-image');
-          const staleKeys = await cache.keys();
-          await Promise.all(staleKeys.map(k => cache.delete(k)));
+          // Ново споделяне НЕ трие предишното, което още не е взето — махат се само изтеклите.
+          await removeStaleShares(cache);
 
           const files = [];
           for (let i = 0; i < imageFiles.length; i++) {
             const f = imageFiles[i];
-            const key = 'shared-file-' + i;
+            const key = SHARE_FILE_PREFIX + sid + '-' + i;
             const name = f.name || ('shared_' + Date.now() + '_' + i);
+            const type = f.type || 'application/octet-stream';
             const headers = new Headers({
-              'Content-Type': f.type || 'application/octet-stream',
+              'Content-Type': type,
               'X-Filename': encodeURIComponent(name)
             });
-            await cache.put(key, new Response(f, { headers }));
-            files.push({ key: key, name: name, type: f.type || 'application/octet-stream' });
+            // Файл, който не се събере в кеша, не бива да отменя цялото споделяне:
+            // записваме грешката и продължаваме, за да стигне поне текстът/линкът.
+            try {
+              await cache.put(key, new Response(f, { headers }));
+              files.push({ key: key, name: name, type: type, size: f.size });
+              await recordShareDebug({ stage: 'file', note: 'файл записан', name: name, type: type, size: f.size });
+            } catch (fileErr) {
+              await recordShareDebug({
+                stage: 'file-error',
+                note: 'файлът не се записа',
+                name: name,
+                type: type,
+                size: f.size,
+                error: (fileErr && fileErr.name ? fileErr.name + ': ' : '') + (fileErr && fileErr.message)
+              });
+            }
           }
 
           const payload = { sid: sid, title: title, text: text, url: sharedUrl, files: files, ts: Date.now() };
-          await cache.put('share-payload', new Response(JSON.stringify(payload), {
+          await cache.put(SHARE_PAYLOAD_PREFIX + sid, new Response(JSON.stringify(payload), {
             headers: { 'Content-Type': 'application/json' }
           }));
           swLog('[SW] Share stored:', sid, files.length, 'file(s)');
@@ -258,6 +389,7 @@ self.addEventListener('fetch', (event) => {
             });
 
             if (acked) {
+              await recordShareDebug({ stage: 'delivered', note: 'отворен прозорец прие споделянето' });
               try {
                 await existingClient.focus();
               } catch (focusErr) {
@@ -272,11 +404,22 @@ self.addEventListener('fetch', (event) => {
               );
             }
             swLog('[SW] No confirmation from the open window - opening the app instead.');
+          } else {
+            swLog('[SW] No open window to hand the share to.');
           }
 
+          await recordShareDebug({
+            stage: 'redirect',
+            note: existingClient ? 'няма потвърждение от отворения прозорец, отварям приложението' : 'няма отворен прозорец, отварям приложението'
+          });
           return redirectToApp(sid);
         } catch (err) {
           swLog('[SW] CRITICAL ERROR in Share Target:', err.message);
+          await recordShareDebug({
+            stage: 'error',
+            note: 'грешка при споделянето',
+            error: (err && err.name ? err.name + ': ' : '') + (err && err.message)
+          });
           return redirectToApp(null);
         }
       })());
