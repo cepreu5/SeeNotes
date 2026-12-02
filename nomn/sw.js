@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.81';
+const CACHE_NAME = 'nomn-b5.82';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -11,6 +11,8 @@ const ASSETS_TO_CACHE = [
   './set.html',
   './manifest.webmanifest',
   './style.css',
+  './msmstyle.css',
+  './msm.js',
   './main.js',
   './fs.js',
   './languages.json',
@@ -46,8 +48,6 @@ const ASSETS_TO_CACHE = [
   './wb1_1.png',
   './wg1_1.png',
   './wr1_1.png',
-  './msmstyle.css',
-  './msm.js',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',

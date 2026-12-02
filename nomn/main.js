@@ -10944,7 +10944,7 @@ async function validateArhFolderContent(directoryHandle) {
  * @param {Array} items
  * @returns {Promise<number>} брой записани файлове
  */
-async function writeItemsToFolder(dirHandle, baseName, items) {
+/* async function writeItemsToFolder(dirHandle, baseName, items) {
     if (!dirHandle || !Array.isArray(items)) return 0;
     let written = 0;
     for (let i = 0; i < items.length; i++) {
@@ -10959,14 +10959,14 @@ async function writeItemsToFolder(dirHandle, baseName, items) {
         written++;
     }
     return written;
-}
+} */
 
 /**
  * Записва вече прочетения архив (boardsData, allNotesData, mediaData) в папката.
  * @param {FileSystemDirectoryHandle} dirHandle
  * @returns {Promise<boolean>}
  */
-async function writeLoadedArhToFolder(dirHandle) {
+/* async function writeLoadedArhToFolder(dirHandle) {
     if (!dirHandle) return false;
     try {
         await writeItemsToFolder(dirHandle, 'board', boardsData);
@@ -10980,7 +10980,8 @@ async function writeLoadedArhToFolder(dirHandle) {
         showToast(_('arhLoadWriteError'), 10000);
         return false;
     }
-}
+} */
+
 /**
  * Взима handle на директория - от паметта, от IndexedDB или чрез избор от потребителя.
  * @param {boolean} promptUser - Дали да се покаже диалог за избор, ако няма запазен handle.
@@ -23713,7 +23714,7 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
     return insertImageCards(insertYoutubeCards(insertMdHrLines(insertLinkSlots(processedLines.join('<br>'), mdLinkSlots)), ytCardSlots), imgCardSlots);
 }
 
-function renderNoteContent(text) {
+/* function renderNoteContent(text) {
     if (!text) return '';
     const codeBlocks = [];
     const codeTagRegex = /\{\{([\s\S]*?)\}\}|```([\s\S]*?)```/g;
@@ -23743,7 +23744,7 @@ function renderNoteContent(text) {
     html = insertCodeBlocks(html, codeBlocks);
 
     return insertImageCards(insertYoutubeCards(html, ytCardSlots), imgCardSlots);
-}
+} */
 
 // Next mdClear marker (default --) at or after 'from', skipping the dashes of a Markdown table
 // separator row (| ----- | --- |): those are the table, not a marker. -1 when there is none.
@@ -30228,7 +30229,7 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     let correctedBodyIndex = -1;
 
     let titleText = "";
-    let bodyText = currentModalContent || "";    let currentBodyFormats = parseFormatsString(modalBodyElem.dataset.format);
+    let bodyText = currentModalContent || ""; let currentBodyFormats = parseFormatsString(modalBodyElem.dataset.format);
     let currentTitleFormats = parseFormatsString(modalBodyElem.dataset.titleFormat);
 
     const hasPipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(bodyText) !== -1 : bodyText.includes('|');
@@ -31776,9 +31777,9 @@ function toggleMarkdownTablesAlignment(text, tables = collectAlignableMarkdownTa
     return { text: result, edits, tableCount: tables.length, aligned: !allAligned };
 }
 
-function areAllMarkdownTablesAligned(text, tables = collectAlignableMarkdownTables(text)) {
+/* function areAllMarkdownTablesAligned(text, tables = collectAlignableMarkdownTables(text)) {
     return tables.length > 0 && tables.every(table => getMarkdownTableEdits(text, table, 'aligned').length === 0);
-}
+} */
 
 // Maps an offset through edits sorted from last to first (as returned above).
 function mapOffsetThroughEdits(pos, edits) {

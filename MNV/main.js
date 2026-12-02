@@ -10894,7 +10894,7 @@ function processNoteContent(text, isForModal = false) { // isForModal is now use
     return html.replace(/\n/g, '<br>');
 }
 
-function renderNoteContent(text) {
+/* function renderNoteContent(text) {
     if (!text) return '';
     const codeBlocks = [];
     const codeTagRegex = /\{\{([\s\S]*?)\}\}/g;
@@ -10913,7 +10913,7 @@ function renderNoteContent(text) {
     });
 
     return html;
-}
+} */
 
 // --- Вградени картинки в бележката (text_span type=8) ------------------------------------
 // Android записва в text_span {"start":34,"end":35,"type":8,"paramstring":".../Wallet.jpg",
