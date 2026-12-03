@@ -543,7 +543,7 @@ let folderIds = {}; // Съхранява ID-тата на папките за �
 let currentBoardFilter = 'all';
 let boardBeforeSearch = 'all';
 let searchInBoardOnly = localStorage.getItem('searchInBoardOnly') === 'true';
-let currentBackground = 'Board.png';
+let currentBackground = 'skin/Board.png';
 let currentCalendarDate = new Date();
 let currentWeeklyViewDate = new Date(); // За новия седмичен изглед
 let authToken = null;
@@ -976,18 +976,18 @@ let appTranslations = {};
 let translationsFallback = {}; // езици, за които езиковият файл не се зареди и appTranslations[lang] е само резервата от loadTranslations
 
 const noteBackgrounds = [
-    'wg1_1.png', // 0
-    'wr1_1.png', // 1
-    'wb1_1.png', // 2
-    'wr1_1.png', // 3
-    'wg1_1.png', // 4
-    'wy1_1.png', // 5
-    'wb1_1.png', // 6
-    'wr1_1.png', // 7
-    'wy1_1.png', // 8
-    'stl1_1.png', // 9
-    'stl2_1.png', // 10
-    'stl3_1.png'  // 11
+    'skin/note1.png', // 0
+    'skin/note2.png', // 1
+    'skin/note3.png', // 2
+    'skin/note2.png', // 3
+    'skin/note1.png', // 4
+    'skin/note4.png', // 5
+    'skin/note3.png', // 6
+    'skin/note2.png', // 7
+    'skin/note4.png', // 8
+    'skin/note5.png', // 9
+    'skin/note6.png', // 10
+    'skin/note7.png'  // 11
 ];
 
 const noteColorMap = [
@@ -2819,7 +2819,7 @@ async function migrateDataToNewFolder(targetFolderId, archiveHandle = null) {
         window.onbeforeunload = function () { return _('migrationInProgressWarn') || "Migration in progress, please wait..."; };
         if (reloadBtn) {
             reloadBtn.style.pointerEvents = 'none';
-            reloadBtn.innerHTML = `<img src="Refresh.png" style="width:24px; height:24px; animation: spin 0.8s linear infinite;">`;
+            reloadBtn.innerHTML = `<img src="skin/Refresh.png" style="width:24px; height:24px; animation: spin 0.8s linear infinite;">`;
         }
         if (typeof showToast === 'function') showToast(_('migratingData') + " (Parallel)");
         console.time("Migration_Parallel");
@@ -4550,7 +4550,7 @@ function renderCalendarView() {
                 <button id="next-month-btn" title="${_('nextMonthTooltip')}">&raquo;</button><button id="weekly-view-btn" title="${_('weeklyViewTooltip')}">${calendarIconSvg}</button>
                 <button id="close-month-calendar-btn" class="close-calendar-btn">
                     <span class="close-symbol">&times;</span>
-                    <img src="Refresh.png" class="close-loading-icon" style="display: none;">
+                    <img src="skin/Refresh.png" class="close-loading-icon" style="display: none;">
                 </button>
             </div>
             <h2 style="cursor: default;">${titleText}</h2>
@@ -4688,7 +4688,7 @@ function renderCalendarView() {
                 const calendarBtn = document.getElementById('note-calendar-btn');
                 if (calendarBtn) {
                     calendarBtn.style.pointerEvents = 'none';
-                    calendarBtn.innerHTML = `<img src="Refresh.png" style="width:22px; height:22px; animation: spin 0.8s linear infinite;">`;
+                    calendarBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; animation: spin 0.8s linear infinite;">`;
                     await syncPromise;
                     const finalCalendarBtn = document.getElementById('note-calendar-btn');
                     if (finalCalendarBtn) {
@@ -4852,7 +4852,7 @@ function renderWeeklyCalendarView(dateForWeek) {
         <button id="next-week-btn">&raquo;</button>
         <button id="month-view-btn" title="${_('monthlyViewTooltip')}" style="display: flex; align-items: center; justify-content: center;">${calendarIconSvg}</button>
         <button id="close-week-calendar-btn" class="close-calendar-btn"><span class="close-symbol">&times;</span>
-        <img src="Refresh.png" class="close-loading-icon" style="display: none;"></button>
+        <img src="skin/Refresh.png" class="close-loading-icon" style="display: none;"></button>
         </div><h2 style="cursor: default;">${titleText}</h2>`;
     weeklyContainer.appendChild(header);
     // Добавяме клик събитие за преход към месечен изглед ---
@@ -6048,7 +6048,7 @@ async function createColoredNoteBackground(color, src, width, height) {
         const image = new Image();
         image.src = (src >= 0 && src < noteBackgrounds.length)
             ? noteBackgrounds[src]
-            : 'stl1_1.png';
+            : 'skin/note5.png';
         image.onload = () => {
             const canvas = document.createElement('canvas');
             const w = canvas.width = width;
@@ -9937,37 +9937,37 @@ function updateModeButton() {
 
     if (!modeButton.querySelector('#mode-button-loading-icon')) {
         const loadingIcon = document.createElement('img');
-        loadingIcon.src = 'Refresh.png';
+        loadingIcon.src = 'skin/Refresh.png';
         loadingIcon.id = 'mode-button-loading-icon';
         modeButton.appendChild(loadingIcon);
     }
 
     if (isOffline) {
-        iconSrc = 'Database.png';
+        iconSrc = 'skin/Database.png';
         title = _('offlineMode') || "Offline Mode";
         // Ensure overlay is hidden in offline mode unless we want to show it's disabled?
         // For now, let's keep it simple or maybe show a 'OFF' overlay?
     } else if (isCombinedWithDb) {
         // Когато имаме комбинация, базата е основна
-        iconSrc = 'Database.png';
+        iconSrc = 'skin/Database.png';
         if (currentUseGoogleDb) title = _('modeDbAndDrive');
         else if (currentUseLocalFolder) title = _('modeDbAndLocal');
         else if (currentUseArhDb) title = _('modeDbAndArchive');
     } else if (currentUseArhDb) {
-        iconSrc = 'Zip.png';
+        iconSrc = 'skin/Zip.png';
         title = _('modeArchiveTitle');
     } else if (currentUseLocalFolder) {
-        iconSrc = 'Folder.png';
+        iconSrc = 'skin/Folder.png';
         title = _('modeLocalTitle');
     } else if (currentUseGoogleDb) {
-        iconSrc = 'GDrive.png';
+        iconSrc = 'skin/GDrive.png';
         title = _('modeDrive');
     } else if (currentUseIndexedDb) {
-        iconSrc = 'Database.png';
+        iconSrc = 'skin/Database.png';
         title = _('modeDb');
     } else {
         // Fallback: Ако няма избран източник
-        iconSrc = 'Database.png';
+        iconSrc = 'skin/Database.png';
         title = _('noData');
     }
     iconWrapper.innerHTML = '';
@@ -9981,15 +9981,15 @@ function updateModeButton() {
     let overlaySrc = '';
     let overlayAlt = '';
     if (isOffline) {
-        // overlaySrc = 'Offline.png'; overlayAlt = 'Offline Mode';
+        // overlaySrc = 'skin/Offline.png'; overlayAlt = 'Offline Mode';
         overlaySrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAACXBIWXMAAAsTAAALEwEAmpwYAAAERElEQVR4nO2YW2hcVRSGT1pFBS/4JGqb2WsSSGIlFWvO6IMo1JkMSuYkMTU++OKlVIvYh0LVGIngrdpWDZ21xlFRES8Y6YsXUoIKal8KovggUvGCivUWSmatSYXmsmWfSew0c+bMmWQymYH5YcPMnL33Wd/Ze/9rnbGshhpaHdmxvs1WvSoSSzxpxxKzkXjPHVY9Bh/pdrRpdQfRFXWucoNeAHAhup2ZSMwZtOpFdjyxzQ06H6LeVsJuQNQRxMaD05cplEEg2atIDinib4BkEkiyQKIXmvk8aa6ZPkDyTIjk9g2p6cvXCMKZu3LXq+MK5Ye8IJfbfgTiF0KUudbSuql6EPE+3TE0vtLg9ZL2E5Dsbh2dvLBiwV+R/Ot8QHm8/ZGJbCTer6sAoRVJRqE8HU6fuGj5kWvdBCTbFPIvixO3D3+sqwUBuTapUHZZY3p9WbE3p7OXKuQJr0mLQWza/c5RQH7YQANOdzXTVNjMAy/LJe7ng9mrw8j9CnmPIn5bEf9Wxop8oZInQ4GCD2PmFkXyt9+EBsKO982v1GJb01MtBnrBufwhUKaM2/lOqEgeAOK5EhMdAcz0dN3ce1sl80QLTW8B5DcU8YwvDPKop1sByrMlAj8aejFz3WonO5XKbgbiT0tAvF5wLlSKdwDyvMeArLlWzKO9LbZXdzz0YRaQZ91GckKhfA/E40C8TyXZaaapi/1ATKIz47wB5LEi9EsgkL9SlGnz7Dym10OSBxTJ+21DEzPlupNCPqWQPzL7+oYRfZbXLVrw5EYg+SxQ8IsC5Lvdc4B8uO2Vfy4o6DCi16kkb89l0NLuFMRilbFq5J1eIOY3IEnn3IhHrCAKpeRGL+819gjEX/u504ryBMq3QHx9QUBaN4WTstVatkb0OiAeMsteKoiVQ/CsInmq2LYqW62j+hxAfjfAjf81e9qAdm7fv9eOOWe+2cWcuc776E1F8p7x9ADzHfbcwuXKOEYRd1rIkiYJZe5aWoD5Waz7UIhvVSif+54N436VkJfFKuJfjdX5lcB2NDFQKk9ASqK5vR/QKisBoZDfClopBoEIvabPBeTnVy34fAhF/GCx6znf5nvcYg3liEleiuRYx54PvrPjvSVrpzBm7lTEj1rVFqB0AsmY31lpH/6k0J1ia/yO7S49yUt+gdcsxIYD+jxF/GUgb69VCFgsO+oZQhVYLP9hSvNQMhtvScqmEHIHkNykSJ4AlJ/zIezu3rmagAgh3+tWl8TDZmsV67clrc+GlNxvsrbJ2HYAi62azB9cy+lr1xLEcmXXGsTpzGrOAx9XxM+Z3+oGAvLLgtO104FS4+xagXCffOFb159Bxtq1AOEFAMS/Bx1vrzWE2S4eAPvKmSMScwaXQkS6E6eu2doftlZb5sC6EMjH3UOMvN+8xJQ7j33mSsxH4s5Oq95kRxMD5snXZfCLsqM98P+XhhqyKqr/AEJezD2/ik84AAAAAElFTkSuQmCC'; overlayAlt = 'Offline Mode';
     } else if (isCombinedWithDb) {
         if (currentUseGoogleDb) {
-            overlaySrc = 'GDrive.png'; overlayAlt = 'Google Drive Sync';
+            overlaySrc = 'skin/GDrive.png'; overlayAlt = 'Google Drive Sync';
         } else if (currentUseLocalFolder) {
-            overlaySrc = 'Folder.png'; overlayAlt = 'Local Folder Sync';
+            overlaySrc = 'skin/Folder.png'; overlayAlt = 'Local Folder Sync';
         } else if (currentUseArhDb) {
-            overlaySrc = 'Zip.png'; overlayAlt = 'Archive Source';
+            overlaySrc = 'skin/Zip.png'; overlayAlt = 'Archive Source';
         }
     }
     if (overlaySrc) {
@@ -10657,7 +10657,7 @@ async function mainLogic(forceFullSync = false) {
             if (loaderFolderInfo) loaderFolderInfo.textContent = '';
             loaderText.textContent = ''; // Изчистваме текста за прогреса
             updateSearchPlaceholder();
-            document.body.style.backgroundImage = `url('Board.png')`; // Reset background
+            document.body.style.backgroundImage = `url('skin/Board.png')`; // Reset background
             // renderUI() uses two frames before revealing the prepared note cards.
             // Keep the loader over the board until that reveal has happened.
             await new Promise(resolve => requestAnimationFrame(() => {
@@ -16003,7 +16003,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             const isAssigned = currentCalendarDateVal && currentCalendarDateVal !== '0';
             if (isAssigned) {
                 calendarBtn.style.pointerEvents = 'none';
-                calendarBtn.innerHTML = `<img src="Refresh.png" style="width:22px; height:22px; animation: spin 0.8s linear infinite;">`;
+                calendarBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; animation: spin 0.8s linear infinite;">`;
                 await updateNoteCalendarDate({ id: noteId, gdid: noteGdid }, { getTime: () => 0 });
                 calendarBtn.style.pointerEvents = 'auto';
                 calendarBtn.innerHTML = calendarIconSvg;
@@ -17749,12 +17749,12 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
     }
     // --- Сменяме фона на body ПРЕДИ филтрирането ---
     if (boardId === 'all') {
-        if (currentBackground !== 'Board.png') {
+        if (currentBackground !== 'skin/Board.png') {
             document.body.style.backgroundImage = '';
         }
-        currentBackground = 'Board.png';
+        currentBackground = 'skin/Board.png';
     } else {
-        let newBackground = 'Board.png';
+        let newBackground = 'skin/Board.png';
         const board = boardsData.find(b => b.gdid === boardId || b.id == boardId);
 
         if (board && board.backpath && !board.backpath.includes('/')) {
@@ -17774,10 +17774,10 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
                             if (response.ok) {
                                 cache.put(url, response.clone());
                             } else {
-                                console.warn("Failed to fetch custom bg, reverting to default");
+                                console.warn(`Failed to fetch custom bg, reverting to default (board: "${board.title || ''}", gdid: ${board.gdid || board.id || ''}, backpath: ${board.backpath})`);
                                 board.backpath = "";
                                 board.backnum = 0;
-                                document.body.style.backgroundImage = `url('Board.png')`;
+                                document.body.style.backgroundImage = `url('skin/Board.png')`;
                                 return;
                             }
                         }
@@ -17787,16 +17787,16 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
                         document.body.style.backgroundImage = `url('${objectUrl}')`;
                     } catch (e) {
                         console.warn("Error loading custom bg:", e);
-                        document.body.style.backgroundImage = `url('Board.png')`;
+                        document.body.style.backgroundImage = `url('skin/Board.png')`;
                     }
                 };
                 loadCustomBg();
             }
         } else if (board && board.backnum) {
             switch (board.backnum) {
-                case 1: newBackground = 'Board1.png'; break;
-                case 2: newBackground = 'Board2.png'; break;
-                case 3: newBackground = 'Board3.png'; break;
+                case 1: newBackground = 'skin/Board1.png'; break;
+                case 2: newBackground = 'skin/Board2.png'; break;
+                case 3: newBackground = 'skin/Board3.png'; break;
             }
             document.body.style.backgroundImage = `url('${newBackground}')`;
         } else {
@@ -33255,7 +33255,7 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
                 bgColor = note.color;
             }
             card.style.backgroundColor = bgColor;
-            if (localStorage.getItem('imgBgrd') === 'true') card.style.backgroundImage = "url('Note.jpg')";
+            if (localStorage.getItem('imgBgrd') === 'true') card.style.backgroundImage = "url('skin/notebg.jpg')";
 
             // Header: Date only (standard look)
             const labelEl = document.createElement('div');
@@ -34909,7 +34909,7 @@ function showBoardReorderPopup() {
     overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
     const box = document.createElement('div');
     box.className = 'modal-content-box';
-    box.style.cssText = `background-image:url('Frame.jpg');background-size:cover;border-radius:12px;padding:50px 20px 20px 20px;width:auto;min-width:300px;max-width:95vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.5);position:relative;`;
+    box.style.cssText = `background-image:url('skin/Frame.jpg');background-size:cover;border-radius:12px;padding:50px 20px 20px 20px;width:auto;min-width:300px;max-width:95vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.5);position:relative;`;
     const closeBtn = document.createElement('button');
     closeBtn.innerHTML = '&times;';
     closeBtn.className = 'modal-close';
@@ -35142,7 +35142,7 @@ async function showNewBoardModal() {
     }
     populateEditSelect();
 
-    const bgNames = ['Board.png', 'Board1.png', 'Board2.png', 'Board3.png'];
+    const bgNames = ['skin/Board.png', 'skin/Board1.png', 'skin/Board2.png', 'skin/Board3.png'];
     const fontColors = ['#000000', '#FFFFFF', '#FF0000', '#0000FF'];
 
     function updatePreview() {
@@ -35912,7 +35912,7 @@ function showFolderDeletePopup() {
 
     const box = document.createElement('div');
     box.className = 'modal-content-box';
-    box.style.cssText = `background-color:#2c2c2c;background-image:url('Frame.jpg');background-size:cover;border-radius:12px;padding:50px 20px 20px 20px;width:320px;max-width:95vw;max-height:80vh;display:flex !important;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.6);position:relative;border:1px solid rgba(255,255,255,0.3);opacity:1 !important;visibility:visible !important;transform:none !important;`;
+    box.style.cssText = `background-color:#2c2c2c;background-image:url('skin/Frame.jpg');background-size:cover;border-radius:12px;padding:50px 20px 20px 20px;width:320px;max-width:95vw;max-height:80vh;display:flex !important;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.6);position:relative;border:1px solid rgba(255,255,255,0.3);opacity:1 !important;visibility:visible !important;transform:none !important;`;
 
     const closeBtn = document.createElement('button');
     closeBtn.innerHTML = '&times;';
@@ -36119,7 +36119,7 @@ async function syncDirtyNotes() {
         if (btn) {
             originalHtml = btn.innerHTML;
             btn.disabled = true;
-            btn.innerHTML = `<img src="Refresh.png" style="width:20px; height:20px; animation: spin 0.8s linear infinite;"> ` + (_('syncing') || 'Syncing...');
+            btn.innerHTML = `<img src="skin/Refresh.png" style="width:20px; height:20px; animation: spin 0.8s linear infinite;"> ` + (_('syncing') || 'Syncing...');
         }
 
         let successCount = 0;

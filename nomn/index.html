@@ -24,7 +24,7 @@
             window.__cxDemoMode = on;
         })();
     </script>
-    <link rel="shortcut icon" type="image/png" href="NoteFav.png" />
+    <link rel="shortcut icon" type="image/png" href="skin/NoteFav.png" />
     <link rel="stylesheet" href="style.css">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="CXNotes180.png">
@@ -35,7 +35,7 @@
         body {
             margin: 0;
             background-color: #5c3a21;
-            background-image: url('Board.png');
+            background-image: url('skin/Board.png');
             font-family: sans-serif;
         }
 
@@ -96,7 +96,7 @@
     </script>
 </head>
 
-<body style="background-image: url('Board.png'); background-color: #5c3a21;">
+<body style="background-image: url('skin/Board.png'); background-color: #5c3a21;">
     <!-- Вертикална реклама 120х728>
     <ins class="adsbygoogle" style="display:block; width:120px; height:728px; position:fixed; top:80px; right:10px;"
         data-ad-client="ca-pub-5695216104083645" data-ad-slot="3998280324">
@@ -118,14 +118,14 @@
             <button id="mode_button" class="header-btn" title="Mode" data-key-title="modeButtonTooltip">
                 <!-- Иконата се вмъква от JS -->
                 <div class="mode-icon-wrapper">
-                    <img id="mode-main-icon" src="NoteFav.png" alt="" style="width:24px; height:24px;">
+                    <img id="mode-main-icon" src="skin/NoteFav.png" alt="" style="width:24px; height:24px;">
                     <div class="mode-db-overlay" hidden>
                         <img id="mode-overlay-icon" src="" alt="">
                     </div>
                 </div>
             </button>
             <button id="reload_button" class="header-btn" data-key-title="reloadButtonTooltip" title="Reload">
-                <img src="Refresh.png" alt="Reload" style="width:24px; height:24px;">
+                <img src="skin/Refresh.png" alt="Reload" style="width:24px; height:24px;">
             </button>
             <button id="calendar_button" class="header-btn" data-key-title="calendarButtonTooltip" title="Calendar">
                 <svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2"
@@ -157,7 +157,7 @@
                 </svg>
             </a> -->
             <button id="signout_button" class="header-btn" data-key-title="signoutButtonTooltip" title="Sign out">
-                <img src="Logout.png" alt="Logout" style="width:24px; height:24px;">
+                <img src="skin/Logout.png" alt="Logout" style="width:24px; height:24px;">
             </button>
             <button id="install_button" class="header-btn" data-key-title="installAppTooltip" title="Install app"
                 style="display: none;">
@@ -459,7 +459,7 @@
     <!-- Модал за добавяне на нов борд -->
     <div id="new-board-modal" class="modal-overlay">
         <div class="modal-content-box"
-            style="width: 100%; max-width: 380px; max-height: 98vh; overflow-y: auto; padding: 20px; border-radius: 15px; background: url('Frame.jpg') center/cover no-repeat; box-shadow: 0 10px 25px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.2); box-sizing: border-box; position: relative;">
+            style="width: 100%; max-width: 380px; max-height: 98vh; overflow-y: auto; padding: 20px; border-radius: 15px; background: url('skin/Frame.jpg') center/cover no-repeat; box-shadow: 0 10px 25px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.2); box-sizing: border-box; position: relative;">
             <button class="modal-close" data-key-title="closeButton" title="Close"
                 style="position: absolute; top: 10px; right: 10px; font-size: 28px; background: none; border: none; cursor: pointer; color: white; z-index: 2;">&times;</button>
             <div
@@ -907,8 +907,8 @@
                         data-key="dataManagementTitle">Data Loading</label>
                     <div class="settings-mobile-row zoom-control-wrapper" style="margin-top: 0px;"
                         id="google-db-wrapper">
-                        <img src="Snail.png" alt="Snail" style="width:20px; height:20px; margin-right: 2px;">
-                        <img src="GDrive.png" alt="Google Drive" style="width:24px; height:24px; margin-right: 10px;">
+                        <img src="skin/Snail.png" alt="Snail" style="width:20px; height:20px; margin-right: 2px;">
+                        <img src="skin/GDrive.png" alt="Google Drive" style="width:24px; height:24px; margin-right: 10px;">
                         <label for="use-google-db-checkbox" class="settings-icon-label" data-key="useGoogleDbLabel"
                             id="use-google-db-label" style="flex-basis: 107px; flex-shrink: 0;">
                             Google Drive:
@@ -918,8 +918,8 @@
 
                     <div class="settings-mobile-row zoom-control-wrapper" id="use-indexeddb-wrapper"
                         style="margin-top: 10px; flex-wrap: wrap;">
-                        <img src="Rabbit.png" alt="Rabbit" style="width:20px; height:20px; margin-right: 2px;">
-                        <img src="Database.png" alt="Database" style="width:24px; height:24px; margin-right: 10px;">
+                        <img src="skin/Rabbit.png" alt="Rabbit" style="width:20px; height:20px; margin-right: 2px;">
+                        <img src="skin/Database.png" alt="Database" style="width:24px; height:24px; margin-right: 10px;">
 
                         <label for="use-indexeddb-checkbox" class="settings-icon-label" data-key="useIndexedDbLabel"
                             style="flex-basis: 108px; flex-shrink: 0;">
@@ -958,14 +958,14 @@
                         <label for="delete-folder-btn" style="margin-right: 10px; white-space: nowrap;"
                             data-key="deleteFolderLabel">Delete folder:</label>
                         <button id="delete-folder-btn" class="zoom-btn">
-                            <img src="Folder.png" alt="Folder" style="width:24px; height:24px;">
+                            <img src="skin/Folder.png" alt="Folder" style="width:24px; height:24px;">
                             <span data-key="deleteFolderBtn">Delete</span>
                         </button>
                     </div>
 
                     <div class="settings-mobile-row zoom-control-wrapper" id="arh-db-wrapper"
                         style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #404040;">
-                        <img src="Zip.png" alt="Zip" style="width:24px; height:24px; margin-right: 10px;">
+                        <img src="skin/Zip.png" alt="Zip" style="width:24px; height:24px; margin-right: 10px;">
                         <span class="settings-icon-label" data-key="useArhDbLabel" id="use-arh-db-label"
                             style="flex-basis: 122px; flex-shrink: 0;">Archive:</span>
                         <input type="checkbox" id="use-arh-db-checkbox" class="settings-checkbox"
@@ -1019,7 +1019,7 @@
                         <div class="accordion-content">
                             <div class="settings-mobile-row zoom-control-wrapper" style="margin-top: 10px;"
                                 id="local-db-wrapper">
-                                <img src="Folder.png" alt="Folder" style="width:24px; height:24px; margin-right: 10px;">
+                                <img src="skin/Folder.png" alt="Folder" style="width:24px; height:24px; margin-right: 10px;">
                                 <label for="use-local-db-checkbox" class="settings-icon-label"
                                     data-key="useLocalDbLabel" id="use-local-db-label"
                                     style="flex-basis: 122px; flex-shrink: 0;">Local folder:</label>
@@ -1031,7 +1031,7 @@
                             </div>
                             <div class="settings-mobile-row zoom-control-wrapper" id="update-local-folder"
                                 style="margin-top: 0px;">
-                                <img src="Folder.png" alt="Folder" style="width:24px; height:24px; margin-right: 10px;">
+                                <img src="skin/Folder.png" alt="Folder" style="width:24px; height:24px; margin-right: 10px;">
                                 <label for="update-local-folder-checkbox"
                                     style="margin-right: 10px; flex-basis: 122px; flex-shrink: 0; text-align: left;"
                                     data-key="updateLocalFolderLabel">Update:</label>

@@ -26487,7 +26487,9 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
         // Бордовете със status 1 са в кошчето: броят им вдига брояча и показва връзката „Кошче"
         // в менюто, дори когато в кошчето няма нито една бележка.
         extraCounts.trashCount += getTrashedBoards().length;
+        console.log('[renderUI-diag] 1. before createBoardsUI');
         boardsNoteElement = await createBoardsUI(boardsData, boardParseError, extraCounts);
+        console.log('[renderUI-diag] 2. after createBoardsUI');
     }
     // Винаги премахваме старото меню, за да го заменим с новото
     // b3.19: пресглобяването на менюто не бива да мести лентата. Пазим позицията на старата лента
@@ -26547,9 +26549,11 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
     await new Promise(resolve => setTimeout(resolve, 50));
 
     // 2.1 Optimization: Preload backgrounds before creating elements to avoid staggered loading
+    console.log('[renderUI-diag] 3. before preloadNoteBackgrounds');
     await preloadNoteBackgrounds(allNotesData);
-
+    console.log('[renderUI-diag] 4. after preloadNoteBackgrounds, before createNoteElement');
     const noteElementsResults = await Promise.all(allNotesData.map(noteData => createNoteElement(noteData)));
+    console.log('[renderUI-diag] 5. after createNoteElement, count:', noteElementsResults.length);
     // Create fragment and populate it with new elements
     const fragment = document.createDocumentFragment();
     let notesCount = 0;
