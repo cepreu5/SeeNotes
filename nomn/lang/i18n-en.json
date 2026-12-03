@@ -525,6 +525,10 @@
             "text": "/7  or  /ex — Enter expanded mode"
         },
         {
+            "cmd": "/8",
+            "text": "/8  or  /paste — Paste copied notes"
+        },
+        {
             "cmd": "/%",
             "text": "/%number — Zoom (e.g. /%50)"
         },
@@ -558,6 +562,15 @@
     "removeFromCalendar": "Remove the date",
     "selectionCount": "Selected: {count}",
     "selectionMove": "Move",
+    "selectionCopy": "Copy",
+    "selectionCopied": "Copied {count} notes for pasting.",
+    "selectionCopyNoGdid": "Selected notes have no Google Drive ID (not synced).",
+    "pasteNoCopiedNotes": "No copied notes in memory.",
+    "pasteOfflineError": "Internet connection is required to paste copied notes.",
+    "pasteSelectBoard": "Please select a specific board and repeat the operation.",
+    "pasteSameBoardNotAllowed": "Copying into the same board is not allowed — use the button in the note modal.",
+    "pasteSuccess": "Pasted {count} notes.",
+    "pastePartialError": "Pasted: {ok}, failed: {fail}. Failed items remain in memory.",
     "selectionDelete": "Delete {count}",
     "selectionDeletePermanent": "Delete permanently",
     "selectionClear": "Clear selection",

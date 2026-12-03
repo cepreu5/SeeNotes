@@ -525,6 +525,10 @@
             "text": "/7  или  /ex — Включване на пълноекранен режим"
         },
         {
+            "cmd": "/8",
+            "text": "/8  или  /paste — Поставяне на копираните бележки"
+        },
+        {
             "cmd": "/%",
             "text": "/%число — Мащабиране (Zoom напр. /%50)"
         },
@@ -558,6 +562,15 @@
     "removeFromCalendar": "Махни датата",
     "selectionCount": "Избрани: {count}",
     "selectionMove": "Премести",
+    "selectionCopy": "Копирай",
+    "selectionCopied": "Копирани за поставяне: {count} бележки.",
+    "selectionCopyNoGdid": "Избраните бележки нямат Google Drive ID (не са синхронизирани).",
+    "pasteNoCopiedNotes": "Няма копирани бележки в паметта.",
+    "pasteOfflineError": "Нужна е интернет връзка, за да поставите копираните бележки.",
+    "pasteSelectBoard": "Изберете конкретен борд и повторете операцията.",
+    "pasteSameBoardNotAllowed": "Копиране в същия борд не се допуска — използвайте бутона в модала на бележката.",
+    "pasteSuccess": "Поставени са {count} бележки.",
+    "pastePartialError": "Поставени: {ok}, неуспешни: {fail}. Неуспешните остават в паметта.",
     "selectionDelete": "Изтрий {count}",
     "selectionDeletePermanent": "Изтрий окончателно",
     "selectionClear": "Изчисти избора",

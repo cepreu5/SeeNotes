@@ -14,7 +14,7 @@ let version = null;
 // при true обикновен клик в празното на горната ивица на картата показва JSON-а на бележката
 // (handleHeaderClick / showNoteDebugJson), а иконите на прикачените файлове показват своя JSON.
 // Заедно с това идват и записите в конзолата и бутонът „System Data” в Настройки.
-const debug = false;
+const debug = true;
 
 // Името на кеша носи версията: 'cx-notes-b5.01' или 'nomn-b5.01' -> 'Beta 5.01'.
 // В nomn префиксът е nomn-, затова и двата се приемат — иначе надписът в Настройки
@@ -16513,6 +16513,7 @@ function renderCommandsHelpPopup() {
         { cmd: '/5', text: '/5  or  /out — Sign out' },
         { cmd: '/6', text: '/6  or  /norm — Exit expanded mode' },
         { cmd: '/7', text: '/7  or  /ex — Enter expanded mode' },
+        { cmd: '/8', text: '/8  or  /paste — Paste copied notes' },
         { cmd: '/%', text: '/%number — Zoom (e.g. /%50)' },
         { cmd: '/0', text: '/0  or  /wipe — Erase data and close tab' },
         { cmd: '/9', text: '/9  or  /adv — Advanced search (normalised)' }
@@ -16575,6 +16576,10 @@ async function handleSearchCommand(commandText) {
     if (cmd === '/ex' || cmd === '/expand' || cmd === '/7') {
         const header = document.querySelector('header');
         if (header && !header.classList.contains('header-fullscreen')) toggleHeaderFullscreen();
+        return true;
+    }
+    if (cmd === '/paste' || cmd === '/8') {
+        pasteCopiedNotesFromBuffer();
         return true;
     }
     if (cmd === '/rel' || cmd === '/reload' || cmd === '/4') {
@@ -18663,6 +18668,14 @@ function ensureSelectionBar() {
         e.stopPropagation();
         bulkMoveSelectedNotes();
     });
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.id = 'selection-copy-btn';
+    copyBtn.className = 'selection-bar-btn';
+    copyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        bulkCopySelectedNotes();
+    });
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.id = 'selection-delete-btn';
@@ -18683,6 +18696,7 @@ function ensureSelectionBar() {
         exitSelectionMode();
     });
     bar.appendChild(moveBtn);
+    bar.appendChild(copyBtn);
     bar.appendChild(delBtn);
     bar.appendChild(clearBtn);
     document.body.appendChild(bar);
@@ -18702,6 +18716,8 @@ function updateSelectionBar() {
     if (countEl) countEl.textContent = (_('selectionCount') || 'Selected: {count}').replace('{count}', count);
     const moveBtn = document.getElementById('selection-move-btn');
     if (moveBtn) moveBtn.textContent = _('selectionMove') || 'Move';
+    const copyBtn = document.getElementById('selection-copy-btn');
+    if (copyBtn) copyBtn.textContent = _('selectionCopy') || 'Copy';
     const delBtn = document.getElementById('selection-delete-btn');
     if (delBtn) {
         delBtn.textContent = (currentBoardFilter === 'trash')
@@ -19068,6 +19084,138 @@ async function bulkDeleteSelectedNotes() {
                 .replace('{done}', restored).replace('{total}', before.length), 5000);
         }
     });
+}
+
+const COPIED_NOTES_STORAGE_KEY = 'copiedNotesBuffer';
+
+/** Изтегля текстовото съдържание на файл от Google Drive по fileId. */
+async function fetchGDriveFileText(fileId) {
+    if (isOffline || !fileId) return null;
+    const sendRequest = (token) => fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&t=${Date.now()}`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+        cache: 'no-store'
+    });
+    let storedTokenString = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
+    if (!storedTokenString) throw new Error(_('errorTokenMissing') || 'Google auth token missing.');
+    let tokenData = JSON.parse(storedTokenString);
+    let response = await sendRequest(tokenData.access_token);
+    if (response.status === 401) {
+        const refreshResult = await refreshAuthToken(false);
+        if (refreshResult && refreshResult.pass) {
+            tokenData = refreshResult.tokenData;
+            response = await sendRequest(tokenData.access_token);
+        }
+        if (response.status === 401) {
+            notifyManualGoogleLoginRequired();
+            throw new Error('401 Unauthorized - access token expired.');
+        }
+    }
+    if (!response.ok) throw new Error(`HTTP Error ${response.status}`);
+    return await response.text();
+}
+
+/** Запазва gdid на избраните бележки в localStorage за поставяне. */
+async function bulkCopySelectedNotes() {
+    if (selectionState.keys.size === 0) return;
+    const targets = getSelectedNotes();
+    const gdids = targets.map(n => n && n.gdid ? String(n.gdid) : '').filter(Boolean);
+    if (gdids.length === 0) {
+        showToast(_('selectionCopyNoGdid') || 'Selected notes have no Google Drive ID (not synced).', 3500);
+        return;
+    }
+    localStorage.setItem(COPIED_NOTES_STORAGE_KEY, JSON.stringify(gdids));
+    exitSelectionMode();
+    showToast((_('selectionCopied') || 'Copied {count} notes for pasting.').replace('{count}', gdids.length), 3000);
+}
+
+/** Поставя копираните бележки от localStorage в текущия борд (пропуска бележки от същия борд). */
+async function pasteCopiedNotesFromBuffer() {
+    let gdids = [];
+    try {
+        const raw = localStorage.getItem(COPIED_NOTES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed)) gdids = parsed.map(String).filter(Boolean);
+    } catch (e) {
+        gdids = [];
+    }
+    if (gdids.length === 0) {
+        showToast(_('pasteNoCopiedNotes') || 'No copied notes in memory.', 3000);
+        return;
+    }
+    if (!useGoogleDb || isOffline) {
+        showToast(_('pasteOfflineError') || 'Internet connection is required to paste copied notes.', 3500);
+        return;
+    }
+    const boardId = currentBoardFilter;
+    const isRealBoard = Array.isArray(boardsData) && boardsData.some(b => String(b.gdid) === String(boardId));
+    if (!isRealBoard) {
+        showToast(_('pasteSelectBoard') || 'Please select a specific board and repeat the operation.', 3500);
+        return;
+    }
+    const targetFolderId = await getFolderID();
+    if (!targetFolderId) {
+        showToast(_('errorSaveGDrive') || 'Could not determine the active Google Drive folder.', 3500);
+        return;
+    }
+    setRefreshBusy(true);
+    let pasted = 0;
+    let skippedSameBoard = 0;
+    const failedGdids = [];
+    try {
+        for (const srcGdid of gdids) {
+            try {
+                const rawText = await fetchGDriveFileText(srcGdid);
+                const srcNote = JSON.parse(rawText);
+                if (String(srcNote.boardid) === String(boardId)) {
+                    skippedSameBoard++;
+                    continue;
+                }
+                noteId++;
+                noteNumord++;
+                const copy = {
+                    ...srcNote,
+                    boardid: boardId,
+                    id: noteId,
+                    numord: noteNumord,
+                    status: 0,
+                    datemod: Date.now()
+                };
+                delete copy.gdid;
+                const newGdid = await createGDriveFile(targetFolderId, 'note.txt', JSON.stringify(copy));
+                if (!newGdid) throw new Error('Failed to create GDrive file');
+                copy.gdid = newGdid;
+                await updateGDriveFile(newGdid, JSON.stringify(copy));
+                if (typeof useIndexedDb !== 'undefined' && useIndexedDb) {
+                    await bulkPutDB(NOTE_STORE_NAME, copy, true);
+                }
+                allNotesData.push(copy);
+                if (typeof createNoteElement === 'function' && notesContainer) {
+                    const el = await createNoteElement(copy);
+                    if (el) notesContainer.appendChild(el);
+                }
+                pasted++;
+            } catch (err) {
+                console.error(`Failed to paste note ${srcGdid}:`, err);
+                failedGdids.push(srcGdid);
+            }
+        }
+        if (failedGdids.length === 0 && pasted > 0) {
+            localStorage.removeItem(COPIED_NOTES_STORAGE_KEY);
+            showToast((_('pasteSuccess') || 'Pasted {count} notes.').replace('{count}', pasted), 3500);
+        } else if (pasted > 0) {
+            localStorage.setItem(COPIED_NOTES_STORAGE_KEY, JSON.stringify(failedGdids));
+            showToast((_('pastePartialError') || 'Pasted: {ok}, failed: {fail}. Failed items remain in memory.')
+                .replace('{ok}', pasted)
+                .replace('{fail}', failedGdids.length), 5000);
+        } else if (skippedSameBoard > 0 && failedGdids.length === 0) {
+            showToast(_('pasteSameBoardNotAllowed') || 'Copying into the same board is not allowed — use the button in the note modal.', 4000);
+        } else {
+            showToast(_('errorSaveGDrive') || 'Failed to paste notes.', 4000);
+        }
+        refreshAfterBatch([boardId]);
+    } finally {
+        setRefreshBusy(false);
+    }
 }
 
 /** Отваря избора на борд за партидата (със свой ред „Премести N бележки в…"). */
