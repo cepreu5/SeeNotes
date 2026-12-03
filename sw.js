@@ -11,8 +11,6 @@ const ASSETS_TO_CACHE = [
   './set.html',
   './manifest.webmanifest',
   './style.css',
-  './msmstyle.css',
-  './msmrtt.js',
   './mainn.js',
   './fs.js',
   './languages.json',
@@ -94,6 +92,8 @@ const ASSETS_TO_CACHE = [
 const LAZY_ASSETS = [
   './kb-assistantt.js',
   './kb-assistant.css',
+  './msmrtt.js',
+  './msmstyle.css',
   './lang/kb-core.json',
   './lang/kb-bg.json',
   './lang/kb-en.json',

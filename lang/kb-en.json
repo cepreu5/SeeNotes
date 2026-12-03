@@ -320,16 +320,17 @@
                 "how to",
                 "how to use",
                 "functions",
+                "menu",
                 "how it works"
             ],
             "question": "What do you see on the main screen and why is it important?",
-            "answer": "When the number of boards is large and they are not displayed on the screen, the button <img src='msm/menuBtn.png' alt='Menu' /> allows you to call the popup window with all the boards. Ctrl+click (desktop) or a long press (mobile device) on this floating button toggles full screen mode. The button is floating and can be placed in a convenient place. On a mobile device, you can switch to the next or previous board by swiping right or left. Tap the button for more information:",
+            "answer": "When the number of boards is large and they are not displayed on the screen, this button <img src='msm/menuBtn.png' alt='Menu' /> allows you to call the popup window with all the boards. The button is floating and can be placed in a convenient place. On a mobile device, you can switch to the next or previous board by swiping right or left. Tap the button for more information:",
             "guide": {
                 "1": {
                     "text": "The number and size of notes on the screen can be changed from <b><i>Settings</i></b> → <b><i>Zoom</i></b>."
                 },
                 "2": {
-                    "text": "Clicking on the note opens it. The size of the opened note can be changed, please see <i>What’s good to know when previewing a note?</i>. Close the note by clicking the X button or anywhere outside it."
+                    "text": "Once changed, the size is saved and applied to all notes. Close the note by clicking the X button or anywhere outside it. Clicking on the note opens it. The size of the opened note can be changed by dragging the bottom right angle."
                 },
                 "3": {
                     "text": "By default, the note is opened for preview with a graphic background resembling old paper. If you want to see the color of the note, you can disable the background."

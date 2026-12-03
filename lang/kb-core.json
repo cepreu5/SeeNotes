@@ -509,7 +509,7 @@
                     "by": 71,
                     "bWidth": 228,
                     "bHeight": 65,
-                    "target": "span.board-filter-link"
+                    "target": "#search-box"
                 },
                 "2": {
                     "image": "msm/expl.png",
@@ -520,7 +520,7 @@
                     "by": 68,
                     "bWidth": 296,
                     "bHeight": 102,
-                    "target": "span.board-filter-link"
+                    "target": "#search-box"
                 },
                 "3": {
                     "image": "msm/l-up.png",

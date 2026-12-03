@@ -64,7 +64,7 @@ class KBMatcher {
         if (this.kbData.settings) {
             this.kbData.settings.forEach(item => {
                 try {
-                    const score = this.calculateScore(queryWords, item, 'settings');
+                    const score = this.calculateScore(queryWords, item, 'settings', normalizedQuery);
                     if (score > 0) {
                         allResults.push({
                             type: 'setting',
@@ -76,14 +76,12 @@ class KBMatcher {
                     console.warn('Skipping invalid KB setting item:', item, e);
                 }
             });
-
         }
-
         // Търсене в UI елементи
         if (this.kbData.ui) {
             this.kbData.ui.forEach(item => {
                 try {
-                    const score = this.calculateScore(queryWords, item, 'ui');
+                    const score = this.calculateScore(queryWords, item, 'ui', normalizedQuery);
                     if (score > 0) {
                         allResults.push({
                             type: 'ui',
@@ -95,14 +93,12 @@ class KBMatcher {
                     console.warn('Skipping invalid KB UI item:', item, e);
                 }
             });
-
         }
-
         // Търсене в general въпроси
         if (this.kbData.general) {
             this.kbData.general.forEach(item => {
                 try {
-                    const score = this.calculateScore(queryWords, item, 'general');
+                    const score = this.calculateScore(queryWords, item, 'general', normalizedQuery);
                     if (score > 0) {
                         allResults.push({
                             type: 'general',
@@ -114,7 +110,6 @@ class KBMatcher {
                     console.warn('Skipping invalid KB general item:', item, e);
                 }
             });
-
         }
 
         // Сортираме по score (най-високи първи)
@@ -141,15 +136,13 @@ class KBMatcher {
      * @param {string} type - Тип на записа (settings/ui/general)
      * @returns {number} - Score (0 = no match)
      */
-    calculateScore(queryWords, item, type) {
+    calculateScore(queryWords, item, type, normalizedQuery = '') {
         let score = 0;
         const lang = this.currentLang;
-
         // Вземаме keywords за текущия език
         // Handle both object (legacy) and string (flat merge) formats
         const getVal = (val) => (typeof val === 'object' && val !== null) ? (val[lang] || val['en'] || '') : (val || '');
         const getArr = (val) => (typeof val === 'object' && val !== null && !Array.isArray(val)) ? (val[lang] || val['en'] || []) : (val || []);
-
         const keywords = getArr(item.keywords);
         const question = getVal(item.question);
         const label = getVal(item.label);
@@ -162,21 +155,22 @@ class KBMatcher {
                 answerBlob += ' ' + stepText;
             }
         }
-
         // Нормализираме всички текстове
         const normalizedKeywords = keywords.map(k => this.normalizeText(k));
         const normalizedQuestion = this.normalizeText(question);
         const normalizedLabel = this.normalizeText(label);
         const normalizedAnswer = this.normalizeText(answerBlob);
-
+        if (normalizedQuery && normalizedQuestion === normalizedQuery) {
+            score += 1000;
+        }
         // Проверяваме всяка дума от query-то
         queryWords.forEach(queryWord => {
             // Точно съвпадение в keywords = +10 точки
             if (normalizedKeywords.some(kw => kw === queryWord)) {
                 score += 10;
             }
-            // Частично съвпадение в keywords = +5 точки
-            else if (normalizedKeywords.some(kw => kw.includes(queryWord) || queryWord.includes(kw))) {
+            // Частично съвпадение в keywords = +5 точки (само за думи >= 3 символа)
+            else if (queryWord.length >= 3 && normalizedKeywords.some(kw => kw.length >= 3 && (kw.includes(queryWord) || queryWord.includes(kw)))) {
                 score += 5;
             }
             // Съвпадение в въпроса = +3 точки
@@ -191,8 +185,8 @@ class KBMatcher {
             if (normalizedAnswer.includes(queryWord)) {
                 score += 1;
             }
-            // Fuzzy match = +1 точка
-            if (this.fuzzyMatch(queryWord, normalizedKeywords)) {
+            // Fuzzy match = +1 точка (само за думи >= 3 символа)
+            if (queryWord.length >= 3 && this.fuzzyMatch(queryWord, normalizedKeywords)) {
                 score += 1;
             }
             

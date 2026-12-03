@@ -27671,11 +27671,17 @@ function ensureKBAssistant() {
     const css = document.querySelector('link[href="kb-assistant.css"]')
         ? Promise.resolve()
         : loadKBAssistantFile('link', { rel: 'stylesheet', href: 'kb-assistant.css' });
+    const msmCss = document.querySelector('link[href="msmstyle.css"]')
+        ? Promise.resolve()
+        : loadKBAssistantFile('link', { rel: 'stylesheet', href: 'msmstyle.css' });
     // Класът остава дефиниран след първото зареждане - скриптът не се добавя втори път
     const js = typeof KBAssistant !== 'undefined'
         ? Promise.resolve()
         : loadKBAssistantFile('script', { src: 'kb-assistantt.js' });
-    kbAssistantLoadPromise = Promise.all([css, js])
+    const msmJs = typeof window.showGuideStep === 'function'
+        ? Promise.resolve()
+        : loadKBAssistantFile('script', { src: 'msmrtt.js' });
+    kbAssistantLoadPromise = Promise.all([css, msmCss, js, msmJs])
         .then(() => {
             if (!window.kbAssistant || typeof window.kbAssistant.getText !== 'function') {
                 throw new Error('kb-assistantt.js did not define the assistant');
