@@ -3779,9 +3779,9 @@ async function isFolderConfirmedEmpty(folderId) {
  */
 async function readFolderContentsBrief(folderId) {
     if (isOffline || !folderId || folderId === 'appDataFolder') return null;
-    const sendRequest = async (token) => {
-        const query = encodeURIComponent(`'${folderId}' in parents and (name = 'note.txt' or name = 'board.txt') and trashed = false`);
-        return fetch(`https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name)&pageSize=10&spaces=drive`, {
+    const checkExists = async (fileName, token) => {
+        const query = encodeURIComponent(`'${folderId}' in parents and name = '${fileName}' and trashed = false`);
+        return fetch(`https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id)&pageSize=1&spaces=drive`, {
             method: 'GET',
             headers: { 'Authorization': `Bearer ${token}` }
         });
@@ -3790,17 +3790,28 @@ async function readFolderContentsBrief(folderId) {
         const storedTokenString = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
         if (!storedTokenString) return null;
         let tokenData = JSON.parse(storedTokenString);
-        let resp = await sendRequest(tokenData.access_token);
-        if (resp.status === 401) {
+        let [noteResp, boardResp] = await Promise.all([
+            checkExists('note.txt', tokenData.access_token),
+            checkExists('board.txt', tokenData.access_token)
+        ]);
+        if (noteResp.status === 401 || boardResp.status === 401) {
             const refresh = await refreshAuthToken(false);
-            if (refresh && refresh.pass) resp = await sendRequest(refresh.tokenData.access_token);
+            if (refresh && refresh.pass) {
+                tokenData = refresh.tokenData;
+                [noteResp, boardResp] = await Promise.all([
+                    checkExists('note.txt', tokenData.access_token),
+                    checkExists('board.txt', tokenData.access_token)
+                ]);
+            }
         }
-        if (!resp.ok) return null;
-        const result = await resp.json();
-        const names = new Set((result.files || []).map(f => String(f.name || '').toLowerCase()));
-        return { hasNotes: names.has('note.txt'), hasBoards: names.has('board.txt') };
+        if (!noteResp.ok || !boardResp.ok) return null;
+        const [noteResult, boardResult] = await Promise.all([noteResp.json(), boardResp.json()]);
+        return {
+            hasNotes: Array.isArray(noteResult.files) && noteResult.files.length > 0,
+            hasBoards: Array.isArray(boardResult.files) && boardResult.files.length > 0
+        };
     } catch (e) {
-        console.warn('[Folder-Switch] Could not read the folder contents in one request:', e);
+        console.warn('[Folder-Switch] Could not read the folder contents:', e);
         return null;
     }
 }
@@ -26570,8 +26581,9 @@ async function createNoteElement(noteContent) {
     }
     headerInfoContainer.appendChild(headerDate);
     // Add click listener to the time to show clock inside the note if it's empty @@
-    headerTime.style.cursor = 'pointer'; // Make it clear it's clickable
+    if (!isHiddenNote) headerTime.style.cursor = 'pointer'; // Make it clear it's clickable
     headerTime.addEventListener('click', (e) => {
+        if (isHiddenNote) return;
         e.stopPropagation();
         const currentNoteContent = fullNoteContent.notetxt || fullNoteContent.text || '';
         if (true) {
