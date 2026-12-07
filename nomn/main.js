@@ -13669,7 +13669,7 @@ function openNotesBarFillTile(tile, win) {
     // се намери в Drive и тогава плочката оставаше с букви (собственикът, 25.10.2026).
     // /clock използва часовникова икона като заместител на текста. Ако бележката има снимка,
     // запазваме съществуващия механизъм за миниатюрата - снимката е с приоритет.
-    const isClockNote = String(note && note.notetxt || '').replace(/^\\uFEFF/, '').split(/\\r?\\n/, 1)[0].trim().toLowerCase() === '/clock';
+    const isClockNote = String(note && note.notetxt || '').replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0].trim().toLowerCase() === '/clock';
     const fromBody = openNotesBarBodyImage(win);
     const file = fromBody.name || openNotesBarImageName(note);
     // Фонът е цветът на самата бележка, а буквите върху него се четат - тъмни или бели.
