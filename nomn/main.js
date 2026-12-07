@@ -26958,12 +26958,9 @@ async function createNoteElement(noteContent) {
                     clockElement.appendChild(mark);
                 }
 
-                let clockAlignTimeout = null;
                 let clockInterval = null;
                 clockElement._stopClockUpdates = function () {
-                    if (clockAlignTimeout) clearTimeout(clockAlignTimeout);
                     if (clockInterval) clearInterval(clockInterval);
-                    clockAlignTimeout = null;
                     clockInterval = null;
                 };
                 const updateClock = () => {
@@ -26980,17 +26977,10 @@ async function createNoteElement(noteContent) {
                     if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
                 };
 
-                // Незабавно първо показване, след което синхронизация с четвъртините на минутата.
+                // Показваме часа веднага и започваме секундното обновяване без изчакване
+                // до следващата четвърт на минутата.
                 updateClock();
-                const msToNextQuarter = 15000 - (Date.now() % 15000);
-                clockAlignTimeout = setTimeout(() => {
-                    clockAlignTimeout = null;
-                    if (!clockElement.isConnected) return;
-                    updateClock();
-                    // Секундната стрелка се движи плавно на всяка секунда;
-                    // това е независимо от 15-секундното обновяване на таймера.
-                    clockInterval = setInterval(updateClock, 1000);
-                }, msToNextQuarter);
+                clockInterval = setInterval(updateClock, 1000);
             }
         }
     });
