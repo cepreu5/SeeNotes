@@ -15242,14 +15242,56 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         delete modalBody.dataset.nmEncPending;
         delete modalBody.dataset.nmEncPendingKey;
     }
+// Специална бележка /clock: в модала за преглед показва аналоговия часовник вместо текста.
+function nmBuildClockPreviewHtml() {
+    return `<div class="nm-clock-preview"><div class="clock nm-clock-preview-face" aria-label="Аналогов часовник">
+        <div class="center"></div>
+        <div class="number n12">12</div><div class="number n3">3</div>
+        <div class="number n6">6</div><div class="number n9">9</div>
+        <div class="hand hour"></div><div class="hand minute"></div><div class="hand second"></div>
+    </div></div>`;
+}
+function nmActivateClockPreview(modalBody, noteId) {
+    const clock = modalBody.querySelector('.nm-clock-preview-face');
+    if (!clock) return;
+    for (let i = 0; i < 12; i++) {
+        if (i % 3 === 0) continue;
+        const mark = document.createElement('div');
+        mark.className = 'mark';
+        mark.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
+        clock.appendChild(mark);
+    }
+    if (noteId !== undefined && noteId !== null && String(noteId) !== '') attachNoteCountdown(clock, noteId);
+    const hourHand = clock.querySelector('.hour');
+    const minuteHand = clock.querySelector('.minute');
+    const secondHand = clock.querySelector('.second');
+    const update = () => {
+        if (!clock.isConnected) {
+            clearInterval(modalBody._nmClockPreviewInterval);
+            modalBody._nmClockPreviewInterval = null;
+            return;
+        }
+        const now = new Date(), sec = now.getSeconds(), min = now.getMinutes(), hour = now.getHours();
+        if (hourHand) hourHand.style.transform = 'translate(-50%, -100%) rotate(' + ((hour % 12) * 30 + min * 0.5) + 'deg)';
+        if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
+        if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
+    };
+    update();
+    modalBody._nmClockPreviewInterval = setInterval(update, 1000);
+}
+
     // For notes with a preview (pass: true), the '|' is a separator.
     // For the full view in the modal, we want to show the entire content,
     // just replacing the separator with a newline for better readability.
     // Special case: if titleFormatString is provided, format the title part separately.
     // Снимката на асистента (промо картата) идва като готов HTML и се показва както е: през markdown
     // renderer таговете излизат като текст. Обикновените бележки продължават да минават през него.
+    const isClockCommand = String(rawContent || '').trimStart().toLowerCase().startsWith('/clock') &&
+        (String(rawContent || '').trimStart().length === 6 || /\\s/.test(String(rawContent || '').trimStart()[6]));
     if (options.isHtml && options.id === 'promo' && !rawContent.includes('{{')) {
         displayContent = rawContent;
+    } else if (isClockCommand) {
+        displayContent = nmBuildClockPreviewHtml();
     } else {
         displayContent = getFormattedNoteHtml(rawContent, formatString, titleFormatString, true);
     }
@@ -15257,7 +15299,13 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     // (преглед, запис, отваряне на бележката), класът се маха заедно съдържанието.
     modalBody.classList.remove('nm-edit-with-strip', 'nm-file-drop');
     delete modalBody.dataset.nmEditMode;
+    if (modalBody._nmClockPreviewInterval) {
+        clearInterval(modalBody._nmClockPreviewInterval);
+        modalBody._nmClockPreviewInterval = null;
+    }
     modalBody.innerHTML = displayContent;
+    modalBody.dataset.nmClockPreview = isClockCommand ? 'true' : 'false';
+    if (isClockCommand) nmActivateClockPreview(modalBody, noteId);
     // Заключена бележка, чието тяло още не е показано (b5.56): вместо празно място се казва какво
     // да се направи — тялото излиза при натискане на катинарчето във footer-а.
     if (modalBody.dataset.nmEncNeedsPassword === 'true') {
@@ -15284,6 +15332,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         }
         // Промо картата не е бележка: клик по нея не отваря редактор (там HTML-ът би излязъл като код).
         if (options.isHtml && options.id === 'promo') return;
+        if (modalBody.dataset.nmClockPreview === 'true') return;
 
         const clickToEditEnabled = localStorage.getItem('clickToEdit') !== 'false'; // Default true
         if (!clickToEditEnabled || options.readonly) return;
