@@ -37038,6 +37038,9 @@ initNoteWindows();
             m.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
             clock.appendChild(m);
         }
+        // Защитният часовник има собствен постоянен идентификатор, затова неговият
+        // таймер/аларма се пази отделно и се възстановява при следващо отваряне на приложението.
+        attachNoteCountdown(clock, 'privacy-clock');
         return clock;
     }
 
