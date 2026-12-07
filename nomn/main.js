@@ -16953,7 +16953,74 @@ function playCalendarBellSound() {
 // след затваряне и ново отваряне на часовника.
 const NOTE_TIMER_TICK_MS = 15000;
 const NOTE_TIMER_LONG_PRESS_MS = 600;
-const NOTE_TIMER_MINUTES = [1, 3, 5, 10, 15, 30];
+const NOTE_TIMER_MINUTES = [1, 3, 5, 10];
+
+// Следващото отваряне на NYSE/Nasdaq — 09:30 в Ню Йорк, показано като интервал от текущия момент.
+// Използва същия календарен алгоритъм като самостоятелното Market Open приложение.
+const noteTimerMarketFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23'
+});
+function noteTimerMarketParts(date) {
+    const out = {};
+    for (const p of noteTimerMarketFormatter.formatToParts(date)) if (p.type !== 'literal') out[p.type] = Number(p.value);
+    return out;
+}
+function noteTimerMarketNYUtc(y, m, d, h, min) {
+    const desired = Date.UTC(y, m - 1, d, h, min);
+    let guess = desired;
+    for (let i = 0; i < 5; i++) {
+        const p = noteTimerMarketParts(new Date(guess));
+        guess += desired - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    }
+    return guess;
+}
+function noteTimerMarketDateKey(d) {
+    return [d.getUTCFullYear(), String(d.getUTCMonth() + 1).padStart(2, '0'), String(d.getUTCDate()).padStart(2, '0')].join('-');
+}
+function noteTimerMarketObserved(y, m, d) {
+    const x = new Date(Date.UTC(y, m - 1, d)), w = x.getUTCDay();
+    if (w === 6) x.setUTCDate(x.getUTCDate() - 1);
+    if (w === 0) x.setUTCDate(x.getUTCDate() + 1);
+    return noteTimerMarketDateKey(x);
+}
+function noteTimerMarketNth(y, m, weekday, n) {
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    return 1 + (weekday - first.getUTCDay() + 7) % 7 + (n - 1) * 7;
+}
+function noteTimerMarketLast(y, m, weekday) {
+    const d = new Date(Date.UTC(y, m, 0));
+    return d.getUTCDate() - (d.getUTCDay() - weekday + 7) % 7;
+}
+function noteTimerMarketEaster(y) {
+    const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
+    return new Date(Date.UTC(y, mo - 1, da));
+}
+function noteTimerMarketHolidays(y) {
+    const set = new Set();
+    for (const [m, d] of [[1,1],[6,19],[7,4],[12,25]]) set.add(noteTimerMarketObserved(y,m,d));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,0,noteTimerMarketNth(y,1,1,3)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,1,noteTimerMarketNth(y,2,1,3)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,4,noteTimerMarketLast(y,5,1)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,8,noteTimerMarketNth(y,9,1,1)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,10,noteTimerMarketNth(y,11,4,4)))));
+    const goodFriday = noteTimerMarketEaster(y);
+    goodFriday.setUTCDate(goodFriday.getUTCDate() - 2);
+    set.add(noteTimerMarketDateKey(goodFriday));
+    return set;
+}
+function noteTimerMarketNextOpen(now) {
+    const p = noteTimerMarketParts(now);
+    const day = new Date(Date.UTC(p.year, p.month - 1, p.day));
+    for (let n = 0; n < 25; n++) {
+        const y = day.getUTCFullYear(), key = noteTimerMarketDateKey(day), weekday = day.getUTCDay();
+        const opening = noteTimerMarketNYUtc(y, day.getUTCMonth() + 1, day.getUTCDate(), 9, 30);
+        const closed = noteTimerMarketHolidays(y - 1).has(key) || noteTimerMarketHolidays(y).has(key) || noteTimerMarketHolidays(y + 1).has(key);
+        if (weekday >= 1 && weekday <= 5 && !closed && opening > now.getTime()) return opening;
+        day.setUTCDate(day.getUTCDate() + 1);
+    }
+    return 0;
+}
 const noteTimers = new Map(); // noteId -> { mode, endsAt, totalMs, expired, timeoutId }
 let noteTimerInterval = null;
 
@@ -17202,6 +17269,10 @@ function noteTimerPickerLabels(picker) {
     setText(picker.querySelector('.note-timer-stop'), 'noteTimerStop', 'Стоп');
     const input = picker.querySelector('.note-timer-alarm-time');
     if (input) input.setAttribute('aria-label', label('noteTimerModeAlarm', 'Аларма'));
+    const custom = picker.querySelector('.note-timer-custom-minutes');
+    if (custom) custom.setAttribute('aria-label', 'Интервал в минути');
+    const market = picker.querySelector('.note-timer-market-open');
+    if (market) market.setAttribute('aria-label', 'До отваряне на NYSE и Nasdaq');
 }
 
 // b3.63 (по желание на собственика): браузърът рисува стойността на <input type="time"> по своя
@@ -17266,10 +17337,50 @@ function noteTimerPicker(clockEl, noteId) {
         b.type = 'button';
         b.className = 'note-timer-pick';
         b.dataset.minutes = String(mins);
-        // b3.60: по желание на собственика бутоните носят само числото, без „мин“.
+        // Бутоните носят само числото, без „мин“.
         b.textContent = String(mins);
         grid.appendChild(b);
     });
+
+    // Предпоследната позиция: до следващото отваряне на NYSE/Nasdaq.
+    const marketButton = document.createElement('button');
+    marketButton.type = 'button';
+    marketButton.className = 'note-timer-pick note-timer-market-open';
+    marketButton.dataset.marketOpen = '1';
+    marketButton.title = 'До отваряне на NYSE и Nasdaq';
+    marketButton.setAttribute('aria-label', 'До отваряне на NYSE и Nasdaq');
+    marketButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 9v4l2.7 1.7M15.5 3.5h5v5M20.5 3.5l-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    grid.appendChild(marketButton);
+
+    // Последната позиция: произволен интервал в минути, със същия размер като preset бутон.
+    const customMinutes = document.createElement('input');
+    customMinutes.type = 'number';
+    customMinutes.className = 'note-timer-custom-minutes';
+    customMinutes.min = '1';
+    customMinutes.max = '10080';
+    customMinutes.step = '1';
+    customMinutes.inputMode = 'numeric';
+    customMinutes.placeholder = 'мин';
+    customMinutes.title = 'Въведи минути и натисни Enter';
+    customMinutes.setAttribute('aria-label', 'Интервал в минути');
+    grid.appendChild(customMinutes);
+
+    const startCustomTimer = () => {
+        const mins = Number(customMinutes.value);
+        if (!Number.isInteger(mins) || mins < 1 || mins > 10080) {
+            customMinutes.setCustomValidity('Въведи цяло число от 1 до 10080 минути.');
+            if (customMinutes.value) customMinutes.reportValidity();
+            return;
+        }
+        customMinutes.setCustomValidity('');
+        noteTimerStart(noteId, mins * 60000, 'timer');
+        picker.hidden = true;
+    };
+    customMinutes.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') { ev.preventDefault(); startCustomTimer(); customMinutes.blur(); }
+    });
+    customMinutes.addEventListener('change', startCustomTimer);
+
     timerBody.appendChild(grid);
     picker.appendChild(timerBody);
 
@@ -17388,6 +17499,14 @@ function attachNoteCountdown(clockEl, noteId) {
                 if (!endsAt) return;
                 noteTimerStart(noteId, endsAt - Date.now(), 'alarm');
                 picker.hidden = true;
+                return;
+            }
+            if (btn.dataset.marketOpen) {
+                const opening = noteTimerMarketNextOpen(new Date());
+                if (opening > Date.now()) {
+                    noteTimerStart(noteId, opening - Date.now(), 'timer');
+                    picker.hidden = true;
+                }
                 return;
             }
             const mins = Number(btn.dataset.minutes);
