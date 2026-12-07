@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f3f4f6">
+  <meta name="theme-color" content="#151821">
   <meta name="description" content="Обратно броене до следващото отваряне на NYSE и Nasdaq.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <title>До отваряне на пазара</title>
   <style>
-:root { color-scheme: light; --accent:#a51d59; --text:#333; --muted:#777; --surface:#fff; --page:#f3f4f6; }
+:root { color-scheme:dark; --accent:#f05a9a; --text:#f4f5f7; --muted:#a9adba; --page:#151821; }
 * { box-sizing:border-box; }
 html,body { margin:0; min-height:100%; }
 body { display:flex; align-items:center; justify-content:center; font-family:Arial,Helvetica,sans-serif; background:var(--page); color:var(--text); min-height:100vh; min-height:100dvh; padding:max(16px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom)); }
-.app-shell { width:min(100%,320px); margin:0 auto; }
+.app-shell { width:min(100%,360px); margin:0 auto; }
 .app-heading { display:none; }
-#market-widget { width:100%; background:var(--surface); border-radius:18px; box-shadow:0 8px 28px rgba(0,0,0,.09); overflow:hidden; }
-.market-content { padding:17px 10px 15px; display:flex; flex-direction:column; align-items:center; }
+#market-widget { width:100%; background:transparent; border:0; border-radius:0; box-shadow:none; overflow:visible; }
+.market-content { padding:18px 8px; display:flex; flex-direction:column; align-items:center; }
 .market-left { width:100%; text-align:center; }
-.market-clock { display:flex; align-items:flex-start; justify-content:center; gap:5px; }
-.market-number { width:44px; height:44px; display:flex; align-items:center; justify-content:center; border-radius:50%; background:#fff; box-shadow:0 3px 12px rgba(0,0,0,.13); color:var(--accent); font-size:21px; font-weight:700; font-variant-numeric:tabular-nums; }
-.market-separator { margin-top:11px; font-size:20px; line-height:1; font-weight:700; }
-.market-caption { margin-top:11px; font-size:17px; line-height:1.25; font-weight:800; }
-.market-local-time { margin-top:6px; color:var(--muted); font-size:12px; line-height:1.35; }
+.market-clock { display:flex; align-items:center; justify-content:center; gap:9px; }
+.market-number { display:flex; align-items:center; justify-content:center; color:var(--accent); font-size:36px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:.02em; }
+.market-separator { color:#d5d7de; font-size:29px; line-height:1; font-weight:400; }
+.market-caption { margin-top:17px; font-size:20px; line-height:1.3; font-weight:700; }
+.market-local-time { margin-top:8px; color:var(--muted); font-size:14px; line-height:1.4; }
 .market-status { display:none; }
-@media(max-width:360px) { .market-content{padding:16px 8px 14px}.market-clock{gap:4px}.market-number{width:42px;height:42px;font-size:20px}.market-separator{font-size:18px;margin-top:11px} }
+@media(max-width:360px) { .market-clock{gap:7px}.market-number{font-size:32px}.market-separator{font-size:26px}.market-caption{font-size:19px} }
   </style>
 </head>
 <body>
