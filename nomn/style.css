@@ -5281,7 +5281,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .note-timer-pick,
-.note-timer-stop {
+.note-timer-stop,
+.note-timer-custom-minutes {
     box-sizing: border-box;
     font: inherit;
     font-size: 13px;
@@ -5297,6 +5298,34 @@ body.selection-locked .note.active-selection-note .note-content {
 
 .note-timer-pick:active {
     background: rgba(29, 245, 47, 0.25);
+}
+
+.note-timer-custom-minutes {
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
+    outline: none;
+}
+.note-timer-custom-minutes::-webkit-inner-spin-button,
+.note-timer-custom-minutes::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.note-timer-custom-minutes::placeholder {
+    color: rgba(255,255,255,.72);
+    opacity: 1;
+}
+.note-timer-market-open svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    margin: 0 auto;
+}
+.note-timer-market-open {
+    color: #1df52f;
+    border-color: rgba(29,245,47,.45);
 }
 
 .note-timer-stop {
