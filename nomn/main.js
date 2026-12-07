@@ -13667,6 +13667,9 @@ function openNotesBarFillTile(tile, win) {
     // Снимката се търси първо в ТЯЛОТО на бележката: там тя вече е нарисувана и адресът е точно
     // този, който потребителят вижда. Записът в text_span е само резерва - името в него може да не
     // се намери в Drive и тогава плочката оставаше с букви (собственикът, 25.10.2026).
+    // /clock използва часовникова икона като заместител на текста. Ако бележката има снимка,
+    // запазваме съществуващия механизъм за миниатюрата - снимката е с приоритет.
+    const isClockNote = String(note && note.notetxt || '').replace(/^\\uFEFF/, '').split(/\\r?\\n/, 1)[0].trim().toLowerCase() === '/clock';
     const fromBody = openNotesBarBodyImage(win);
     const file = fromBody.name || openNotesBarImageName(note);
     // Фонът е цветът на самата бележка, а буквите върху него се четат - тъмни или бели.
@@ -13684,7 +13687,7 @@ function openNotesBarFillTile(tile, win) {
     // или снимката) - иначе картинката се зарежда отначало при всяко вдигане на прозорец. Адресът,
     // дошъл от тялото на бележката, влиза в подписа: той се появява СЛЕД построяването на плочката
     // (hydrateInlineImages) и без него опресняването не виждаше, че има какво да се покаже.
-    const sig = `${title}\u0000${file}\u0000${fromBody.src}\u0000${color}\u0000${textColor}`;
+    const sig = `${title}\u0000${isClockNote ? 'clock' : ''}\u0000${file}\u0000${fromBody.src}\u0000${color}\u0000${textColor}`;
     if (tile.dataset.barSig === sig) {
         // Подписът съвпада, значи друго не се е сменило - но плочка БЕЗ картинка се довършва, ако
         // тялото вече има готов адрес. Иначе една бавна или неуспешна заявка заключваше буквите до
@@ -13699,7 +13702,19 @@ function openNotesBarFillTile(tile, win) {
         letters.className = 'open-notes-bar-letters';
         tile.appendChild(letters);
     }
-    letters.textContent = openNotesBarLetters(title);
+    if (isClockNote) {
+        letters.innerHTML = clockIconSvg;
+        const clockSvg = letters.querySelector('svg');
+        if (clockSvg) {
+            clockSvg.setAttribute('width', '26');
+            clockSvg.setAttribute('height', '26');
+            clockSvg.setAttribute('aria-hidden', 'true');
+            clockSvg.style.width = '26px';
+            clockSvg.style.height = '26px';
+        }
+    } else {
+        letters.textContent = openNotesBarLetters(title);
+    }
     // Фонът е на САМАТА плочка - точният цвят на бележката; буквите са само текст върху него.
     tile.style.backgroundColor = color;
     letters.style.backgroundColor = '';
