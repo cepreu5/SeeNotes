@@ -17365,6 +17365,7 @@ function noteTimerPicker(clockEl, noteId) {
     customMinutes.setAttribute('aria-label', 'Интервал в минути');
     grid.appendChild(customMinutes);
 
+    let customStartedValue = null;
     const startCustomTimer = () => {
         const mins = Number(customMinutes.value);
         if (!Number.isInteger(mins) || mins < 1 || mins > 10080) {
@@ -17372,10 +17373,16 @@ function noteTimerPicker(clockEl, noteId) {
             if (customMinutes.value) customMinutes.reportValidity();
             return;
         }
+        if (customStartedValue === mins && picker.hidden) return;
         customMinutes.setCustomValidity('');
+        customStartedValue = mins;
         noteTimerStart(noteId, mins * 60000, 'timer');
         picker.hidden = true;
     };
+    customMinutes.addEventListener('input', () => {
+        customStartedValue = null;
+        customMinutes.setCustomValidity('');
+    });
     customMinutes.addEventListener('keydown', ev => {
         if (ev.key === 'Enter') { ev.preventDefault(); startCustomTimer(); customMinutes.blur(); }
     });
