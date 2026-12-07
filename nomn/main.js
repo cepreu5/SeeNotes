@@ -15282,8 +15282,7 @@ function nmActivateClockPreview(modalBody, noteId) {
     const secondHand = clock.querySelector('.second');
     const update = () => {
         if (!clock.isConnected) {
-            clearInterval(modalBody._nmClockPreviewInterval);
-            modalBody._nmClockPreviewInterval = null;
+            stop();
             return;
         }
         const now = new Date(), sec = now.getSeconds(), min = now.getMinutes(), hour = now.getHours();
