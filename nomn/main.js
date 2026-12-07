@@ -17626,6 +17626,18 @@ function noteTimerAlarmEndsAt(value) {
 
 // Закача жестовете и реда с остатъка към един циферблат.
 function attachNoteCountdown(clockEl, noteId) {
+    // Забраняваме системното маркиране на цифрите и iOS контекстното меню
+    // при продължително натискане, без да пречим на собствения жест за таймер.
+    clockEl.classList.add('note-clock-no-system-select');
+    if (!document.getElementById('note-clock-no-system-select-style')) {
+        const style = document.createElement('style');
+        style.id = 'note-clock-no-system-select-style';
+        style.textContent = '.note-clock-no-system-select, .note-clock-no-system-select * {' +
+            '-webkit-user-select:none !important;user-select:none !important;' +
+            '-webkit-touch-callout:none !important;-webkit-tap-highlight-color:transparent !important;}';
+        document.head.appendChild(style);
+    }
+
     const key = noteTimerKey(noteId);
 
     let readout = clockEl.querySelector('.note-timer-readout');
