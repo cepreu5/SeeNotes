@@ -15286,8 +15286,7 @@ function nmActivateClockPreview(modalBody, noteId) {
     // Special case: if titleFormatString is provided, format the title part separately.
     // Снимката на асистента (промо картата) идва като готов HTML и се показва както е: през markdown
     // renderer таговете излизат като текст. Обикновените бележки продължават да минават през него.
-    const isClockCommand = String(rawContent || '').trimStart().toLowerCase().startsWith('/clock') &&
-        (String(rawContent || '').trimStart().length === 6 || /\\s/.test(String(rawContent || '').trimStart()[6]));
+    const isClockCommand = String(rawContent || '').replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0].trim().toLowerCase() === '/clock';
     if (options.isHtml && options.id === 'promo' && !rawContent.includes('{{')) {
         displayContent = rawContent;
     } else if (isClockCommand) {
