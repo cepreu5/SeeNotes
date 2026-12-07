@@ -17072,6 +17072,46 @@ function noteTimerMarketNextOpen(now) {
 }
 const noteTimers = new Map(); // noteId -> { mode, endsAt, totalMs, expired, timeoutId }
 let noteTimerInterval = null;
+const NOTE_TIMER_STORAGE_KEY = 'cxNotesActiveTimers_v1';
+
+// Състоянието се пази на устройството, за да преживява презареждане и повторно отваряне на PWA.
+function noteTimerPersist() {
+    try {
+        const saved = [];
+        noteTimers.forEach((st, key) => {
+            saved.push({ key, mode: st.mode, endsAt: st.endsAt, totalMs: st.totalMs, expired: !!st.expired });
+        });
+        localStorage.setItem(NOTE_TIMER_STORAGE_KEY, JSON.stringify(saved));
+    } catch (e) { console.warn('noteTimerPersist failed:', e); }
+}
+
+function noteTimerRestore() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(NOTE_TIMER_STORAGE_KEY) || '[]'); }
+    catch (e) { saved = []; }
+    if (!Array.isArray(saved)) return;
+    const now = Date.now();
+    saved.forEach(item => {
+        if (!item || item.key === undefined || !Number.isFinite(Number(item.endsAt))) return;
+        const key = String(item.key);
+        const endsAt = Number(item.endsAt);
+        const expired = !!item.expired || endsAt <= now;
+        const st = {
+            mode: item.mode === 'alarm' ? 'alarm' : 'timer',
+            endsAt,
+            totalMs: Math.max(0, Number(item.totalMs) || endsAt - now),
+            expired,
+            timeoutId: null
+        };
+        noteTimers.set(key, st);
+        if (!expired) st.timeoutId = setTimeout(() => noteTimerExpire(key), Math.max(0, endsAt - now));
+    });
+    if (noteTimers.size) {
+        noteTimerEnsureInterval();
+        noteTimerPaintAll();
+        noteTimerPersist();
+    }
+}
 
 function noteTimerKey(id) {
     return String(id === undefined || id === null ? '' : id);
@@ -17248,6 +17288,7 @@ function noteTimerExpire(key) {
     if (!st || st.expired) return;
     st.expired = true;
     st.timeoutId = null;
+    noteTimerPersist();
     // Алармата е за точен час, значи бележката трябва да се види: вдига се преди звука.
     if (st.mode === 'alarm') noteTimerActivateNote(key);
     playNoteTimerBeep();
@@ -17259,6 +17300,7 @@ function noteTimerStop(noteId) {
     const st = noteTimers.get(key);
     if (st && st.timeoutId) clearTimeout(st.timeoutId);
     noteTimers.delete(key);
+    noteTimerPersist();
     noteTimerPaintAll();
 }
 
@@ -17273,10 +17315,14 @@ function noteTimerStart(noteId, ms, mode) {
     // Точността на beep-а не бива да зависи от 15-секундния такт на дисплея.
     st.timeoutId = setTimeout(() => noteTimerExpire(key), ms);
     noteTimers.set(key, st);
+    noteTimerPersist();
     noteTimerEnsureInterval();
     noteTimerPaintAll();
     return st;
 }
+
+// Възстановяване на активните таймери/аларми от предишната сесия на приложението.
+noteTimerRestore();
 
 // Превключва избора между „Таймер“ и „Аларма“.
 function noteTimerPickerSetMode(picker, mode) {
