@@ -4979,6 +4979,20 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 /* Clock styles from clock-1.html */
+.nm-clock-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 250px;
+    padding: 18px 8px;
+    box-sizing: border-box;
+}
+.nm-clock-preview .clock {
+    flex: 0 0 200px;
+    transform: scale(.9);
+    transform-origin: center;
+}
 .clock {
     width: 200px;
     height: 200px;
