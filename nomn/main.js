@@ -15306,9 +15306,15 @@ function nmActivateClockPreview(modalBody, noteId) {
         displayContent = rawContent;
     } else if (isClockCommand) {
         // Първият ред е командата /clock; останалото съдържание се показва под часовника.
-        const clockText = String(rawContent || '').replace(/^\uFEFF/, '').split(/\r?\n/).slice(1).join('\n');
+        const clockSource = String(rawContent || '').replace(/^\uFEFF/, '');
+        const clockNewline = clockSource.search(/\r?\n/);
+        const clockText = clockNewline >= 0 ? clockSource.slice(clockNewline).replace(/^\r?\n/, '') : '';
+        // Форматите са с координати спрямо цялата бележка; след премахване на реда /clock
+        // ги преместваме към началото на текста, използвайки общия механизъм за изрязано тяло.
+        const clockBodyStart = clockNewline >= 0 ? clockNewline + (clockSource[clockNewline] === '\r' ? 2 : 1) : 0;
+        const clockTextFormats = clockText ? nmShiftFormatsToBody(formatString, clockBodyStart, clockText.length) : formatString;
         const clockTextHtml = clockText.trim()
-            ? `<div class="nm-clock-preview-note-content">${getFormattedNoteHtml(clockText, formatString, titleFormatString, true)}</div>`
+            ? `<div class="nm-clock-preview-note-content">${getFormattedNoteHtml(clockText, clockTextFormats, null, true)}</div>`
             : '';
         displayContent = nmBuildClockPreviewHtml() + clockTextHtml;
     } else {
