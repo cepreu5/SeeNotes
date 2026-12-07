@@ -17097,6 +17097,7 @@ function noteTimerMarketNextOpen(now) {
 }
 const noteTimers = new Map(); // noteId -> { mode, endsAt, totalMs, expired, timeoutId }
 let noteTimerInterval = null;
+let noteTimerAlignTimeout = null;
 const NOTE_TIMER_STORAGE_KEY = 'cxNotesActiveTimers_v1';
 
 // Състоянието се пази на устройството, за да преживява презареждане и повторно отваряне на PWA.
@@ -17226,14 +17227,24 @@ function noteTimerPaintAll() {
 }
 
 function noteTimerEnsureInterval() {
-    if (noteTimerInterval) return;
-    noteTimerInterval = setInterval(() => {
+    if (noteTimerInterval || noteTimerAlignTimeout) return;
+
+    // Първо изчакваме до следващата четвърт от минутата (:00, :15, :30, :45),
+    // след което обновяването продължава през точно 15 секунди.
+    const msToNextQuarter = NOTE_TIMER_TICK_MS - (Date.now() % NOTE_TIMER_TICK_MS);
+    noteTimerAlignTimeout = setTimeout(() => {
+        noteTimerAlignTimeout = null;
         noteTimerPaintAll();
-        if (!noteTimers.size) {
-            clearInterval(noteTimerInterval);
-            noteTimerInterval = null;
-        }
-    }, NOTE_TIMER_TICK_MS);
+        if (!noteTimers.size) return;
+
+        noteTimerInterval = setInterval(() => {
+            noteTimerPaintAll();
+            if (!noteTimers.size) {
+                clearInterval(noteTimerInterval);
+                noteTimerInterval = null;
+            }
+        }, NOTE_TIMER_TICK_MS);
+    }, msToNextQuarter);
 }
 
 // b3.61 (по желание на собственика): сигналът е по-дълъг и по-мелодичен от предишния един тон —
