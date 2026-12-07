@@ -15312,7 +15312,7 @@ function nmActivateClockPreview(modalBody, noteId) {
                 return;
             }
             update();
-        }, 15000);
+        }, 1000);
     }, msToNextQuarter);
 }
 
@@ -26972,7 +26972,9 @@ async function createNoteElement(noteContent) {
                     clockAlignTimeout = null;
                     if (!clockElement.isConnected) return;
                     updateClock();
-                    clockInterval = setInterval(updateClock, 15000);
+                    // Секундната стрелка се движи плавно на всяка секунда;
+                    // това е независимо от 15-секундното обновяване на таймера.
+                    clockInterval = setInterval(updateClock, 1000);
                 }, msToNextQuarter);
             }
         }
