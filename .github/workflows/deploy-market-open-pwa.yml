@@ -17,15 +17,19 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}market-open-pwa/
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Upload PWA artifact
+      - name: Prepare site with app in its own directory
+        run: |
+          mkdir -p dist/market-open-pwa
+          cp -R market-open-pwa/. dist/market-open-pwa/
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: market-open-pwa
+          path: dist
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
