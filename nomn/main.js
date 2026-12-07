@@ -26893,6 +26893,7 @@ async function createNoteElement(noteContent) {
                 // Restore original empty view on clock click
                 clockElement.addEventListener('click', (ev) => {
                     ev.stopPropagation();
+                    if (typeof clockElement._stopClockUpdates === 'function') clockElement._stopClockUpdates();
                     // Remove centering styles
                     // Показваме отново заглавния ред
                     if (titleWrapper) {
@@ -26936,8 +26937,31 @@ async function createNoteElement(noteContent) {
                         if(minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + mDeg + 'deg)';
                         if(secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + sDeg + 'deg)';
                     }
+
+                    // Първото показване е незабавно; следващите обновявания са синхронизирани
+                    // с :00, :15, :30 и :45, независимо кога е отворен часовникът.
+                    let clockAlignTimeout = null;
+                    let clockInterval = null;
+                    clockElement._stopClockUpdates = function () {
+                        if (clockAlignTimeout) clearTimeout(clockAlignTimeout);
+                        if (clockInterval) clearInterval(clockInterval);
+                        clockAlignTimeout = null;
+                        clockInterval = null;
+                    };
                     updateClock();
-                    setInterval(updateClock, 1000);
+                    const msToNextQuarter = 15000 - (Date.now() % 15000);
+                    clockAlignTimeout = setTimeout(() => {
+                        clockAlignTimeout = null;
+                        if (!clockElement.isConnected) return;
+                        updateClock();
+                        clockInterval = setInterval(() => {
+                            if (!clockElement.isConnected) {
+                                clockElement._stopClockUpdates();
+                                return;
+                            }
+                            updateClock();
+                        }, 15000);
+                    }, msToNextQuarter);
                 })();`;
                 clockElement.appendChild(script);
             }
