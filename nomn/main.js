@@ -23252,9 +23252,9 @@ function getVisibleTitleTextForElement(titleEl, sourceText) {
     ctx.font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     // Ако целият текст се побира, не съкращаваме
     if (ctx.measureText(fullText).width <= availableWidth) return fullText;
-    // Вземаме до 30 символа от първия ред
-    const S = fullText.slice(0, 30);
-    const words = S.split(' ');
+    // Проверяваме целия ред, а не фиксиран откъс от 30 символа. Иначе границата
+    // на откъса може да попадне в средата на дума и остатъкът ѝ да се премести в тялото.
+    const words = fullText.trim().split(/\s+/);
     const ellipsis = '...';
     let current = '';
     let lastFitting = '';
@@ -23265,7 +23265,7 @@ function getVisibleTitleTextForElement(titleEl, sourceText) {
             lastFitting = candidate;
             current = candidate;
         } else {
-            // Тази дума вече не се събира → спираме
+            // Добавяме само цели думи; при първата, която не се побира, спираме.
             break;
         }
     }
