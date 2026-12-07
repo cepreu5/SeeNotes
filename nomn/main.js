@@ -17270,9 +17270,16 @@ function noteTimerPickerLabels(picker) {
     const input = picker.querySelector('.note-timer-alarm-time');
     if (input) input.setAttribute('aria-label', label('noteTimerModeAlarm', 'Аларма'));
     const custom = picker.querySelector('.note-timer-custom-minutes');
-    if (custom) custom.setAttribute('aria-label', 'Интервал в минути');
+    if (custom) {
+        custom.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
+        custom.placeholder = label('noteTimerCustomMinutes', 'мин');
+        custom.title = label('noteTimerCustomMinutesTitle', 'Въведи интервал в минути');
+    }
     const market = picker.querySelector('.note-timer-market-open');
-    if (market) market.setAttribute('aria-label', 'До отваряне на NYSE и Nasdaq');
+    if (market) {
+        market.setAttribute('aria-label', label('noteTimerMarketOpen', 'До отваряне на пазара'));
+        market.title = label('noteTimerMarketOpen', 'До отваряне на пазара');
+    }
 }
 
 // b3.63 (по желание на собственика): браузърът рисува стойността на <input type="time"> по своя
@@ -17347,8 +17354,8 @@ function noteTimerPicker(clockEl, noteId) {
     marketButton.type = 'button';
     marketButton.className = 'note-timer-pick note-timer-market-open';
     marketButton.dataset.marketOpen = '1';
-    marketButton.title = 'До отваряне на NYSE и Nasdaq';
-    marketButton.setAttribute('aria-label', 'До отваряне на NYSE и Nasdaq');
+    marketButton.title = label('noteTimerMarketOpen', 'До отваряне на пазара');
+    marketButton.setAttribute('aria-label', label('noteTimerMarketOpen', 'До отваряне на пазара'));
     marketButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 9v4l2.7 1.7M15.5 3.5h5v5M20.5 3.5l-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     grid.appendChild(marketButton);
 
@@ -17360,9 +17367,9 @@ function noteTimerPicker(clockEl, noteId) {
     customMinutes.max = '10080';
     customMinutes.step = '1';
     customMinutes.inputMode = 'numeric';
-    customMinutes.placeholder = 'мин';
-    customMinutes.title = 'Въведи минути и натисни Enter';
-    customMinutes.setAttribute('aria-label', 'Интервал в минути');
+    customMinutes.placeholder = label('noteTimerCustomMinutes', 'мин');
+    customMinutes.title = label('noteTimerCustomMinutesTitle', 'Въведи интервал в минути');
+    customMinutes.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
     grid.appendChild(customMinutes);
 
     let customStartedValue = null;
