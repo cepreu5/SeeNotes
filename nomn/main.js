@@ -15305,7 +15305,12 @@ function nmActivateClockPreview(modalBody, noteId) {
     if (options.isHtml && options.id === 'promo' && !rawContent.includes('{{')) {
         displayContent = rawContent;
     } else if (isClockCommand) {
-        displayContent = nmBuildClockPreviewHtml();
+        // Първият ред е командата /clock; останалото съдържание се показва под часовника.
+        const clockText = String(rawContent || '').replace(/^\uFEFF/, '').split(/\r?\n/).slice(1).join('\n');
+        const clockTextHtml = clockText.trim()
+            ? `<div class="nm-clock-preview-note-content">${getFormattedNoteHtml(clockText, formatString, titleFormatString, true)}</div>`
+            : '';
+        displayContent = nmBuildClockPreviewHtml() + clockTextHtml;
     } else {
         displayContent = getFormattedNoteHtml(rawContent, formatString, titleFormatString, true);
     }
