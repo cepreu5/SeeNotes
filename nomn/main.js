@@ -17116,6 +17116,21 @@ function noteTimerMarketNextOpen(now) {
     }
     return 0;
 }
+
+// В редовна борсова сесия броим до 16:00 нюйоркско време; извън нея — до следващото отваряне.
+function noteTimerMarketNextEvent(now) {
+    const p = noteTimerMarketParts(now);
+    const key = [p.year, String(p.month).padStart(2, '0'), String(p.day).padStart(2, '0')].join('-');
+    const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+    const closed = noteTimerMarketHolidays(p.year - 1).has(key) ||
+        noteTimerMarketHolidays(p.year).has(key) ||
+        noteTimerMarketHolidays(p.year + 1).has(key);
+    const minuteOfDay = p.hour * 60 + p.minute;
+    if (weekday >= 1 && weekday <= 5 && !closed && minuteOfDay >= 9 * 60 + 30 && minuteOfDay < 16 * 60) {
+        return noteTimerMarketNYUtc(p.year, p.month, p.day, 16, 0);
+    }
+    return noteTimerMarketNextOpen(now);
+}
 const noteTimers = new Map(); // noteId -> { mode, endsAt, totalMs, expired, timeoutId }
 let noteTimerInterval = null;
 let noteTimerAlignTimeout = null;
@@ -17430,8 +17445,8 @@ function noteTimerPickerLabels(picker) {
     }
     const market = picker.querySelector('.note-timer-market-open');
     if (market) {
-        market.setAttribute('aria-label', label('noteTimerMarketOpen', 'До отваряне на пазара'));
-        market.title = label('noteTimerMarketOpen', 'До отваряне на пазара');
+        market.setAttribute('aria-label', label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара'));
+        market.title = label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара');
     }
 }
 
@@ -17507,8 +17522,8 @@ function noteTimerPicker(clockEl, noteId) {
     marketButton.type = 'button';
     marketButton.className = 'note-timer-pick note-timer-market-open';
     marketButton.dataset.marketOpen = '1';
-    marketButton.title = label('noteTimerMarketOpen', 'До отваряне на пазара');
-    marketButton.setAttribute('aria-label', label('noteTimerMarketOpen', 'До отваряне на пазара'));
+    marketButton.title = label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара');
+    marketButton.setAttribute('aria-label', label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара'));
     marketButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 9v4l2.7 1.7M15.5 3.5h5v5M20.5 3.5l-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     grid.appendChild(marketButton);
 
@@ -17669,9 +17684,9 @@ function attachNoteCountdown(clockEl, noteId) {
                 return;
             }
             if (btn.dataset.marketOpen) {
-                const opening = noteTimerMarketNextOpen(new Date());
-                if (opening > Date.now()) {
-                    noteTimerStart(noteId, opening - Date.now(), 'timer');
+                const target = noteTimerMarketNextEvent(new Date());
+                if (target > Date.now()) {
+                    noteTimerStart(noteId, target - Date.now(), 'timer');
                     picker.hidden = true;
                 }
                 return;
