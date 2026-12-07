@@ -22886,14 +22886,26 @@ function getPreviewBodyAfterTitle(fullText, titleText, titleLineIndex = undefine
     const lines = normalizedText.split('\n');
     if (!Number.isInteger(titleLineIndex)) titleLineIndex = lines.findIndex(line => line.trim());
     if (titleLineIndex < 0 || titleLineIndex >= lines.length) return normalizedText;
+
     const originalLine = lines[titleLineIndex];
     const leadingWhitespaceLength = originalLine.length - originalLine.trimStart().length;
-    const trimmedLine = originalLine.trim();
-    const usedLength = Math.min(String(titleText).trim().length, trimmedLine.length);
-    if (usedLength <= 0) return normalizedText;
-    let remainder = trimmedLine.slice(usedLength);
+    let sourceLine = originalLine.slice(leadingWhitespaceLength);
+    // Markdown heading marker is not part of the visible title.
+    const markdownPrefix = sourceLine.match(/^#{1,6}\s+/);
+    const prefixLength = markdownPrefix ? markdownPrefix[0].length : 0;
+    sourceLine = sourceLine.slice(prefixLength);
+
+    // titleText is the rendered (clean) title. Never use its character length against the
+    // original source: Markdown markers, repeated spaces and formatting make those offsets differ.
+    // Count complete visible words, then locate the end of the same word in the original line.
+    const wordCount = String(titleText).trim().split(/\s+/).filter(Boolean).length;
+    if (!wordCount) return normalizedText;
+    const sourceWords = [...sourceLine.matchAll(/\S+/g)];
+    if (!sourceWords.length) return normalizedText;
+    const lastWord = sourceWords[Math.min(wordCount, sourceWords.length) - 1];
+    const usedEnd = leadingWhitespaceLength + prefixLength + lastWord.index + lastWord[0].length;
+    const remainder = originalLine.slice(usedEnd);
     if (remainder && /\S/.test(remainder)) {
-        // Заглавието вече винаги се срязва на граница на дума, затова просто trimваме началните интервали
         lines[titleLineIndex] = ' '.repeat(leadingWhitespaceLength) + remainder.trimStart();
     } else {
         lines.splice(titleLineIndex, 1);
@@ -27375,9 +27387,13 @@ async function createNoteElement(noteContent) {
             for (const entry of entries) {
                 if (entry.contentRect.width > 0) {
                     observer.disconnect();
-                    const visibleTitleText = getVisibleTitleTextForElement(titleEl, previewTitleSourceText);
+                    // Измерваме текста, който действително се вижда в заглавието, а не суровия
+                    // източник с Markdown маркери. Иначе ширината на **удебелен** текст се смята
+                    // с видимите звездички, а после те могат да попаднат в самото заглавие.
+                    const renderedTitleText = titleEl.textContent || '';
+                    const visibleTitleText = getVisibleTitleTextForElement(titleEl, renderedTitleText);
                     if (!visibleTitleText) return;
-                    // Обновяваме текста на заглавието, за да не се съкращава CSS в средата на дума
+                    // Заглавието съдържа само цели думи; остатъкът от оригиналния ред отива в тялото.
                     titleEl.textContent = visibleTitleText;
                     const adjustedContent = getPreviewBodyAfterTitle(fileContent, visibleTitleText);
                     if (adjustedContent !== displayContent) {
