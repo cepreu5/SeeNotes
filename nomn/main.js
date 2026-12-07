@@ -15291,8 +15291,30 @@ function nmActivateClockPreview(modalBody, noteId) {
         if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
         if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
     };
+    // Първото показване е незабавно; после стрелките се обновяват на :00, :15, :30 и :45.
     update();
-    modalBody._nmClockPreviewInterval = setInterval(update, 1000);
+    let alignTimeout = null;
+    let interval = null;
+    const stop = () => {
+        if (alignTimeout) clearTimeout(alignTimeout);
+        if (interval) clearInterval(interval);
+        alignTimeout = null;
+        interval = null;
+    };
+    modalBody._nmClockPreviewStop = stop;
+    const msToNextQuarter = 15000 - (Date.now() % 15000);
+    alignTimeout = setTimeout(() => {
+        alignTimeout = null;
+        if (!clock.isConnected) return;
+        update();
+        interval = setInterval(() => {
+            if (!clock.isConnected) {
+                stop();
+                return;
+            }
+            update();
+        }, 15000);
+    }, msToNextQuarter);
 }
 
     // For notes with a preview (pass: true), the '|' is a separator.
@@ -26908,62 +26930,51 @@ async function createNoteElement(noteContent) {
                     contentElement.innerHTML = originalContent;
                 });
 
-                // Activate the clock hands
-                const script = document.createElement('script');
-                script.textContent = `(function() {
-                    const clock = document.getElementById('${clockId}');
-                    if (!clock) return;
-                    const hourHand = clock.querySelector('.hour');
-                    const minuteHand = clock.querySelector('.minute');
-                    const secondHand = clock.querySelector('.second');
+                // Стрелките се управляват директно от този обработчик, без динамичен
+                // script: така имат достъп до clockElement и могат да се спират надеждно.
+                const hourHand = clockElement.querySelector('.hour');
+                const minuteHand = clockElement.querySelector('.minute');
+                const secondHand = clockElement.querySelector('.second');
 
-                    for (let i = 0; i < 12; i++) {
-                        if (i % 3 === 0) continue;
-                        const m = document.createElement('div');
-                        m.className = 'mark';
-                        m.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
-                        clock.appendChild(m);
+                for (let i = 0; i < 12; i++) {
+                    if (i % 3 === 0) continue;
+                    const mark = document.createElement('div');
+                    mark.className = 'mark';
+                    mark.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
+                    clockElement.appendChild(mark);
+                }
+
+                let clockAlignTimeout = null;
+                let clockInterval = null;
+                clockElement._stopClockUpdates = function () {
+                    if (clockAlignTimeout) clearTimeout(clockAlignTimeout);
+                    if (clockInterval) clearInterval(clockInterval);
+                    clockAlignTimeout = null;
+                    clockInterval = null;
+                };
+                const updateClock = () => {
+                    if (!clockElement.isConnected) {
+                        clockElement._stopClockUpdates();
+                        return;
                     }
+                    const now = new Date();
+                    const sec = now.getSeconds();
+                    const min = now.getMinutes();
+                    const hour = now.getHours();
+                    if (hourHand) hourHand.style.transform = 'translate(-50%, -100%) rotate(' + ((hour % 12) * 30 + min * 0.5) + 'deg)';
+                    if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
+                    if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
+                };
 
-                    function updateClock() {
-                        const now = new Date();
-                        const s = now.getSeconds();
-                        const m = now.getMinutes();
-                        const h = now.getHours();
-                        const sDeg = s * 6;
-                        const mDeg = m * 6 + s * 0.1;
-                        const hDeg = (h % 12) * 30 + m * 0.5;
-                        if(hourHand) hourHand.style.transform = 'translate(-50%, -100%) rotate(' + hDeg + 'deg)';
-                        if(minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + mDeg + 'deg)';
-                        if(secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + sDeg + 'deg)';
-                    }
-
-                    // Първото показване е незабавно; следващите обновявания са синхронизирани
-                    // с :00, :15, :30 и :45, независимо кога е отворен часовникът.
-                    let clockAlignTimeout = null;
-                    let clockInterval = null;
-                    clockElement._stopClockUpdates = function () {
-                        if (clockAlignTimeout) clearTimeout(clockAlignTimeout);
-                        if (clockInterval) clearInterval(clockInterval);
-                        clockAlignTimeout = null;
-                        clockInterval = null;
-                    };
+                // Незабавно първо показване, след което синхронизация с четвъртините на минутата.
+                updateClock();
+                const msToNextQuarter = 15000 - (Date.now() % 15000);
+                clockAlignTimeout = setTimeout(() => {
+                    clockAlignTimeout = null;
+                    if (!clockElement.isConnected) return;
                     updateClock();
-                    const msToNextQuarter = 15000 - (Date.now() % 15000);
-                    clockAlignTimeout = setTimeout(() => {
-                        clockAlignTimeout = null;
-                        if (!clockElement.isConnected) return;
-                        updateClock();
-                        clockInterval = setInterval(() => {
-                            if (!clockElement.isConnected) {
-                                clockElement._stopClockUpdates();
-                                return;
-                            }
-                            updateClock();
-                        }, 15000);
-                    }, msToNextQuarter);
-                })();`;
-                clockElement.appendChild(script);
+                    clockInterval = setInterval(updateClock, 15000);
+                }, msToNextQuarter);
             }
         }
     });
