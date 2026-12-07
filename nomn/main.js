@@ -23281,7 +23281,9 @@ function getVisibleTitleTextForElement(titleEl, sourceText) {
             break;
         }
     }
-    return lastFitting;
+    // Дори когато първата дума е по-широка от реда, връщаме цялата дума:
+    // празен резултат би оставил старото CSS многоточие да я срязва произволно.
+    return lastFitting || words[0] || '';
 }
 
 /**
