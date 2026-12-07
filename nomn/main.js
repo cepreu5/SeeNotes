@@ -17034,9 +17034,10 @@ function noteTimerPad2(n) {
 
 function noteTimerFormat(ms) {
     const total = Math.max(0, Math.round(ms / 1000));
-    const m = Math.floor(total / 60);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor(total / 60) % 60;
     const sec = total % 60;
-    return m + ':' + noteTimerPad2(sec);
+    return noteTimerPad2(h) + ':' + noteTimerPad2(m) + ':' + noteTimerPad2(sec);
 }
 
 // b3.62 (по желание на собственика): 24- или 12-часов вид се решава от същата настройка на
