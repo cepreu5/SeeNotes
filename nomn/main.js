@@ -5956,6 +5956,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
  */
 async function moveNoteToBoard(noteGdid, noteId, newBoardId, options = {}) {
     const batch = !!(options && options.batch);
+    const memoryUpdated = !!(options && options.memoryUpdated);
     let noteToMove = null;
     if (noteGdid && typeof allNotesData !== 'undefined') {
         noteToMove = allNotesData.find(n => String(n.gdid) === String(noteGdid));
@@ -5967,31 +5968,49 @@ async function moveNoteToBoard(noteGdid, noteId, newBoardId, options = {}) {
         const oldBoardId = noteToMove.boardid;
         const targetBoard = boardsData.find(b => (b.gdid || b.id) == newBoardId);
         if (!targetBoard) return;
-
-        if (String(oldBoardId) === String(newBoardId)) {
-            if (noteToMove.status === 1) {
-                noteToMove.status = 0; // Възстановяване от кошчето в същия борд
+        if (!memoryUpdated) {
+            if (String(oldBoardId) === String(newBoardId)) {
+                if (noteToMove.status === 1) {
+                    noteToMove.status = 0; // Възстановяване от кошчето в същия борд
+                } else {
+                    if (!batch) showToast(_('noteAlreadyInBoard'), 3000);
+                    return false;
+                }
             } else {
-                if (!batch) showToast(_('noteAlreadyInBoard'), 3000);
-                return false;
+                noteToMove.boardid = newBoardId;
+                if (noteToMove.status === 1) noteToMove.status = 0; // Възстановяване от кошчето в нов борд
             }
-        } else {
-            noteToMove.boardid = newBoardId;
-            if (noteToMove.status === 1) noteToMove.status = 0; // Възстановяване от кошчето в нов борд
+            noteToMove.datemod = Date.now();
         }
-
         const targetBoardTitle = targetBoard.title;
-        noteToMove.datemod = Date.now();
         const updateGDriveNow = useGoogleDb && !isOffline;
         const updateLocalFolderNow = localStorage.getItem('updateLocalFolder') === 'true';
         if (!updateGDriveNow && !updateLocalFolderNow) {
             noteToMove.type = -1; // Маркираме за офлайн синхронизация
         }
+        // Обновяваме DOM и рендираме борда веднага, преди асинхронните операции
+        if (!memoryUpdated) {
+            const noteElementInDom = document.querySelector(`.note[data-g="${noteGdid}"]`) || document.querySelector(`.note[data-i="${noteId}"]`);
+            if (noteElementInDom) {
+                noteElementInDom.dataset.b = newBoardId;
+                noteElementInDom.dataset.s = noteToMove.status;
+            }
+        }
+        if (!batch) {
+            showToast(_('noteMovedSuccess').replace('{boardName}', targetBoardTitle), 3000);
+            const oldBoard = boardsData.find(b => (b.gdid || b.id) == oldBoardId);
+            const newBoard = boardsData.find(b => (b.gdid || b.id) == newBoardId);
+            if (oldBoard) updateBoardCounterUI(oldBoardId);
+            if (newBoard) updateBoardCounterUI(newBoardId);
+            updateBoardCounterUI('trash');
+            filterNotesByBoard(currentBoardFilter, false);
+            updateReloadButtonState();
+            if (typeof scheduleSemanticIndexSync === 'function') scheduleSemanticIndexSync();
+        }
         // Update DB
         if (useIndexedDb && typeof bulkPutDB === 'function' && typeof NOTE_STORE_NAME !== 'undefined') {
             await bulkPutDB(NOTE_STORE_NAME, [noteToMove], true);
         }
-
         // --- GDrive Sync ---
         if (updateGDriveNow) {
             const isTempGdid = !noteToMove.gdid || String(noteToMove.gdid) === String(noteToMove.id);
@@ -6022,7 +6041,6 @@ async function moveNoteToBoard(noteGdid, noteId, newBoardId, options = {}) {
                 }
             }
         }
-
         // --- Local Folder Sync ---
         if (updateLocalFolderNow) {
             try {
@@ -6036,28 +6054,6 @@ async function moveNoteToBoard(noteGdid, noteId, newBoardId, options = {}) {
             } catch (e) {
                 console.error("Local move update failed:", e);
             }
-        }
-
-        if (!batch) showToast(_('noteMovedSuccess').replace('{boardName}', targetBoardTitle), 3000);
-        const noteElementInDom = document.querySelector(`.note[data-g="${noteGdid}"]`) || document.querySelector(`.note[data-i="${noteId}"]`);
-        if (noteElementInDom) {
-            noteElementInDom.dataset.b = newBoardId;
-            noteElementInDom.dataset.s = noteToMove.status;
-        }
-        // При партида (b2.36) броячите и пре-рисуването се правят веднъж след цикъла.
-        if (!batch) {
-            const oldBoard = boardsData.find(b => (b.gdid || b.id) == oldBoardId);
-            const newBoard = boardsData.find(b => (b.gdid || b.id) == newBoardId);
-            if (oldBoard) {
-                updateBoardCounterUI(oldBoardId);
-            }
-            if (newBoard) {
-                updateBoardCounterUI(newBoardId);
-            }
-            updateBoardCounterUI('trash');
-            filterNotesByBoard(currentBoardFilter, false);
-            updateReloadButtonState();
-            if (typeof scheduleSemanticIndexSync === 'function') scheduleSemanticIndexSync();
         }
         return true;
     }
@@ -19725,23 +19721,36 @@ async function runBulkMove(keys, newBoardId) {
         if (b.boardid !== undefined && b.boardid !== null) boards.add(String(b.boardid));
     });
     exitSelectionMode();
-    let moved = 0;
     let skipped = 0;
-    const movedEntries = [];
+    const toMove = [];
+    const now = Date.now();
     for (const b of before) {
         if (String(b.note.boardid) === String(newBoardId) && b.note.status !== 1) {
             skipped++;
             continue;
         }
-        const ok = await moveNoteToBoard(b.note.gdid, b.note.id, newBoardId, { batch: true });
+        b.note.boardid = newBoardId;
+        if (b.note.status === 1) b.note.status = 0;
+        b.note.datemod = now;
+        syncCardDataset(b.note);
+        toMove.push(b);
+    }
+    if (toMove.length === 0) {
+        showToast((_('batchMoveNothing') || '').replace('{boardName}', targetBoard.title), 4000);
+        return;
+    }
+    refreshAfterBatch(boards);
+    let moved = 0;
+    const movedEntries = [];
+    await Promise.all(toMove.map(async (b) => {
+        const ok = await moveNoteToBoard(b.note.gdid, b.note.id, newBoardId, { batch: true, memoryUpdated: true });
         if (ok === true) {
             moved++;
             movedEntries.push(b);
         } else {
             skipped++;
         }
-    }
-    refreshAfterBatch(boards);
+    }));
     if (moved === 0) {
         showToast((_('batchMoveNothing') || '').replace('{boardName}', targetBoard.title), 4000);
         return;
@@ -21375,6 +21384,11 @@ async function createSettingsUI(boardsData, boardParseError) {
     const selectFolderBtn = document.getElementById('select-folder-btn');
     const folderNameDisplay = document.getElementById('local-sync-folder-name');
     const clickToEditCheckbox = document.getElementById('click-to-edit-checkbox');
+    const syncSettingToGDrive = (label) => {
+        if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+            saveSettingsToGDrive(true).catch(e => console.warn(`${label} settings sync failed:`, e));
+        }
+    };
     const hideAssistantCheckbox = document.getElementById('hide-assistant-checkbox'); // New checkbox
     const hideToastCheckbox = document.getElementById('hide-toast-checkbox');
     const activeFolderSelect = document.getElementById('active-folder-select');
@@ -21759,6 +21773,7 @@ async function createSettingsUI(boardsData, boardParseError) {
                 });
             }
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Hide assistant');
         });
     }
     // Автоматична защита: защитният екран излиза сам, когато приложението излезе от екрана.
@@ -21772,6 +21787,7 @@ async function createSettingsUI(boardsData, boardParseError) {
                 window.privacyOverlayHide();
             }
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Auto protect');
         });
     }
     // Заключване след бездействие (b3.48): колко секунди без докосване, преди защитният екран.
@@ -21804,6 +21820,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             localStorage.setItem('trashSearch', trashSearchCheckbox.checked);
             showToast(_('settingSaved'), 2000);
             applyFilters();
+            syncSettingToGDrive('Trash search');
         });
     }
     // Zooom
@@ -21878,6 +21895,9 @@ async function createSettingsUI(boardsData, boardParseError) {
         closeAfterSaveCheckbox.addEventListener('change', () => {
             localStorage.setItem('closeAfterSave', closeAfterSaveCheckbox.checked);
             showToast(_('settingSaved'), 2000);
+            if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+                saveSettingsToGDrive(true).catch(e => console.warn('Close-after-save settings sync failed:', e));
+            }
         });
     }
     const updateLocalFolderCheckbox = document.getElementById('update-local-folder-checkbox');
@@ -21887,6 +21907,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             localStorage.setItem('updateLocalFolder', updateLocalFolderCheckbox.checked);
             updateLocalFolder = updateLocalFolderCheckbox.checked;
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Update local folder');
         });
     }
     const forceGDriveReadCheckbox = document.getElementById('force-gdrive-read-checkbox');
@@ -21895,6 +21916,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         forceGDriveReadCheckbox.addEventListener('change', () => {
             localStorage.setItem('forceGDriveRead', forceGDriveReadCheckbox.checked);
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Force GDrive read');
         });
     }
     const checkEmptyBoardsCheckbox = document.getElementById('check-empty-boards-checkbox');
@@ -21903,6 +21925,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         checkEmptyBoardsCheckbox.addEventListener('change', () => {
             localStorage.setItem('checkEmptyBoards', checkEmptyBoardsCheckbox.checked);
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Check empty boards');
         });
     }
     const automatedTimerCheckbox = document.getElementById('automated-timer-checkbox');
@@ -21912,6 +21935,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             localStorage.setItem('automatedTimer', automatedTimerCheckbox.checked);
             automatedTimer = automatedTimerCheckbox.checked;
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Automated timer');
         });
     }
     // --- Markdown Symbols Settings ---
@@ -22038,6 +22062,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         localStorage.setItem('showDatemod', isChecked);
         document.body.classList.toggle('hide-datemod', !isChecked);
         showToast(_('settingSaved'), 2000);
+        syncSettingToGDrive('Show datemod');
     });
     // Single note: a shade under the open note blocks the rest of the page (as up to b1.81)
     if (singleNoteModeCheckbox) {
@@ -22049,6 +22074,9 @@ async function createSettingsUI(boardsData, boardParseError) {
             // applySingleNoteModeSetting, което затваря скритите бележки, слага чекбокса и опреснява.
             applySingleNoteModeSetting();
             showToast(_('settingSaved'), 2000);
+            if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+                saveSettingsToGDrive(true).catch(e => console.warn('Single note mode settings sync failed:', e));
+            }
         });
     }
     // Show 'New' Board Checkbox
@@ -22057,6 +22085,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         showNewBoardCheckbox.addEventListener('change', () => {
             localStorage.setItem('showNewBoard', showNewBoardCheckbox.checked.toString());
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Show new board');
         });
     }
     // One-tap links
@@ -22103,6 +22132,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         clickToEditCheckbox.addEventListener('change', () => {
             localStorage.setItem('clickToEdit', clickToEditCheckbox.checked);
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Click to edit');
         });
     }
     // Hide Toast info messages
@@ -22115,6 +22145,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             if (!isToastHidden) {
                 showToast(_('settingSaved'), 2000);
             }
+            syncSettingToGDrive('Hide toast');
         });
     }
     // Graphical background
@@ -22124,6 +22155,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         const isChecked = imgBgrdCheckbox.checked;
         localStorage.setItem('imgBgrd', isChecked);
         showToast(_('settingSaved'), 2000);
+        syncSettingToGDrive('Img bgrd');
     });
     // Graphical background (notes list)
     const notesBgrdCheckbox = document.getElementById('notes-bgrd-checkbox');
@@ -22133,6 +22165,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         localStorage.setItem('notesBgrd', isChecked);
         showToast(_('settingSaved'), 2000);
         notesBgrdChanged = true;
+        syncSettingToGDrive('Notes bgrd');
     });
     // Board Note Count
     if (showBoardNoteCountCheckbox) {
@@ -22140,6 +22173,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         showBoardNoteCountCheckbox.addEventListener('change', async () => {
             localStorage.setItem('showBoardNoteCount', showBoardNoteCountCheckbox.checked.toString());
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Board note count');
             // Просто презареждаме менюто. renderUI ще се погрижи за показването/скриването.
             await renderUI({ boardParseError: false, rerenderOnlyMenu: true });
         });
@@ -22200,6 +22234,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         weeklyCalendarCheckbox.addEventListener('change', () => {
             localStorage.setItem('showWeeklyCalendar', weeklyCalendarCheckbox.checked.toString());
             showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Weekly calendar');
             // No need to rerender, it's checked on calendar view open
         });
     }
@@ -22236,6 +22271,9 @@ async function createSettingsUI(boardsData, boardParseError) {
                 localStorage.setItem('sortCriteria', radio.value);
                 applyFilters();
                 showToast(_('settingSaved'), 2000);
+                if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+                    saveSettingsToGDrive(true).catch(e => console.warn('Sort criteria settings sync failed:', e));
+                }
             }
         });
     });
@@ -22246,6 +22284,9 @@ async function createSettingsUI(boardsData, boardParseError) {
         localStorage.setItem('sortInReverse', sortReverseCheckbox.checked);
         applyFilters();
         showToast(_('settingSaved'), 2000);
+        if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+            saveSettingsToGDrive(true).catch(e => console.warn('Sort reverse settings sync failed:', e));
+        }
     });
     const sortRemindersTopCheckbox = document.getElementById('sort-reminders-top-checkbox');
     sortRemindersTopCheckbox.checked = localStorage.getItem('sortRemindersTop') === 'true';
@@ -22254,6 +22295,9 @@ async function createSettingsUI(boardsData, boardParseError) {
         localStorage.setItem('sortRemindersTop', sortRemindersTopCheckbox.checked);
         applyFilters();
         showToast(_('settingSaved'), 2000);
+        if (!isOffline && typeof saveSettingsToGDrive === 'function') {
+            saveSettingsToGDrive(true).catch(e => console.warn('Sort reminders settings sync failed:', e));
+        }
     });
     const systemBoardSortSelect = document.getElementById('system-board-sort-select');
     const systemBoardOrderBtn = document.getElementById('system-board-order-btn');
@@ -22342,6 +22386,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             localStorage.setItem('savedSearches', JSON.stringify(savedSearches));
         }
         showToast(_('settingSaved'), 2000);
+        syncSettingToGDrive('Max saved searches');
     });
     // --- New Data Source Selection Logic ---
     const dataSources = [
