@@ -5116,6 +5116,23 @@ async function moveNoteToTrash(noteGdid, noteId, options = {}) {
     const boardIdOfNote = noteToUpdate.boardid;
     noteToUpdate.status = 1;
     noteToUpdate.datemod = Date.now();
+    // Първо махаме бележката от текущия борд визуално; Drive/DB/локалните записи
+    // се изпълняват след това и не задържат обновяването на интерфейса.
+    if (!batch) {
+        const noteEl = document.querySelector(`.note[data-g="${noteGdid}"]`) ||
+            (noteId ? document.querySelector(`.note[data-i="${noteId}"]`) : null);
+        if (noteEl) noteEl.dataset.s = '1';
+        if (boardIdOfNote) updateBoardCounterUI(boardIdOfNote);
+        updateBoardCounterUI('trash');
+        applyFilters();
+        const cal = document.getElementById('calendar-container');
+        if (cal && cal.style.display !== 'none') renderCalendarView();
+        const week = document.getElementById('weekly-calendar-container');
+        if (week && week.style.display !== 'none' && typeof renderWeeklyCalendarView === 'function') {
+            renderWeeklyCalendarView(currentWeeklyViewDate);
+        }
+        updateReloadButtonState();
+    }
     const updateGDriveNow = useGoogleDb && !isOffline;
     if (!updateGDriveNow) {
         noteToUpdate.type = -1; // Маркираме за офлайн синхронизация
@@ -5140,24 +5157,6 @@ async function moveNoteToTrash(noteGdid, noteId, options = {}) {
     const doLocal = localStorage.getItem('updateLocalFolder') === 'true';
     if (doLocal && noteGdid && typeof updateLocalFile === 'function') {
         await updateLocalFile(noteGdid, JSON.stringify(noteToUpdate));
-    }
-    // Обновяваме DOM елемента (ако съществува) вместо да го премахваме
-    const noteEl = document.querySelector(`.note[data-g="${noteGdid}"]`) ||
-        (noteId ? document.querySelector(`.note[data-i="${noteId}"]`) : null);
-    if (noteEl) noteEl.dataset.s = '1';
-    // При партида (b2.36) интерфейсът се обновява веднъж след цикъла — иначе 20 бележки
-    // правят 20 пре-рисувания и 20 брояча.
-    if (!batch) {
-        if (boardIdOfNote) updateBoardCounterUI(boardIdOfNote);
-        updateBoardCounterUI('trash');
-        applyFilters();
-        const cal = document.getElementById('calendar-container');
-        if (cal && cal.style.display !== 'none') renderCalendarView();
-        const week = document.getElementById('weekly-calendar-container');
-        if (week && week.style.display !== 'none' && typeof renderWeeklyCalendarView === 'function') {
-            renderWeeklyCalendarView(currentWeeklyViewDate);
-        }
-        updateReloadButtonState();
     }
     if (typeof scheduleSemanticIndexSync === 'function') scheduleSemanticIndexSync(); // b2.23: изчезва от индекса за търсене по смисъл
     return true;
@@ -19517,12 +19516,20 @@ async function bulkDeleteSelectedNotes() {
         showToast(_n('batchDeleted', count), 4000);
         return;
     }
+    // Оптимистично махаме всички избрани бележки от борда с едно прерисуване,
+    // преди да започнат асинхронните записи в Drive/IndexedDB/локалната папка.
+    before.forEach(b => {
+        b.note.status = 1;
+        b.note.datemod = Date.now();
+        if (!(useGoogleDb && !isOffline)) b.note.type = -1;
+        syncCardDataset(b.note);
+    });
+    refreshAfterBatch(boards);
     let trashed = 0;
     for (const b of before) {
         const ok = await moveNoteToTrash(b.note.gdid, b.note.id, { batch: true });
         if (ok) trashed++;
     }
-    refreshAfterBatch(boards);
     if (trashed === 0) {
         showToast(_('noteDeletedError') || 'Error', 5000);
         return;
