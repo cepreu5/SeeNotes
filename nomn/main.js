@@ -1071,12 +1071,8 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
         setNoteOpenPanel(ownerNoteData, null);
         return;
     }
-    document.querySelectorAll('.note-week-calendar').forEach(calendar => {
-        const ownerCard = calendar.closest('.note');
-        const ownerNote = noteDataFromCard(ownerCard);
-        calendar.remove();
-        setNoteOpenPanel(ownerNote, null);
-    });
+    // Всеки борд-календар принадлежи на своята бележка. Не затваряме календарите
+    // на останалите бележки — те могат да останат отворени едновременно.
 
     const anchorDate = new Date(anchorDateTimestamp);
     if (Number.isNaN(anchorDate.getTime())) return;
