@@ -15378,7 +15378,11 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         }
         // Промо картата не е бележка: клик по нея не отваря редактор (там HTML-ът би излязъл като код).
         if (options.isHtml && options.id === 'promo') return;
-        if (modalBody.dataset.nmClockPreview === 'true') return;
+        // Клик върху часовника в /clock никога не стартира редактиране.
+        // Ctrl/Cmd+кликът трябва да достигне до attachNoteCountdown(), който
+        // управлява таймера/алармата на самия часовник.
+        if (e.target.closest('.nm-clock-preview-face, .nm-clock-preview') ||
+            modalBody.dataset.nmClockPreview === 'true') return;
 
         const clickToEditEnabled = localStorage.getItem('clickToEdit') !== 'false'; // Default true
         if (!clickToEditEnabled || options.readonly) return;
@@ -33425,9 +33429,11 @@ document.addEventListener('click', (e) => {
     const modalBodyElem = document.getElementById('modal-body');
     if (!modalBodyElem || !modalBodyElem.contains(e.target)) return;
 
-    // Часовникът в /clock е само визуализация: Ctrl+клик върху него не трябва да
-    // заобикаля локалната защита на click-to-edit и да отваря редактора.
-    if (modalBodyElem.dataset.nmClockPreview === 'true') return;
+    // Часовникът в /clock е интерактивен за таймер/аларма, но никога не е
+    // вход към редактора. Проверяваме самия елемент, а не само флага на модала,
+    // за да остане защитата валидна и при междинно обновяване на съдържанието.
+    if (e.target.closest('.nm-clock-preview-face, .nm-clock-preview') ||
+        modalBodyElem.dataset.nmClockPreview === 'true') return;
 
     // Explicitly ignore clicks on footer or copy button or any other elements appended to modalBody
     // Лентата с плочки на прикачените файлове също има собствена работа при Ctrl+клик (показва
