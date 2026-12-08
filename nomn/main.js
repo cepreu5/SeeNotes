@@ -34447,6 +34447,33 @@ function saveEditedNote(forceClose = false) {
                 updateBoardCounterUI(noteObj.boardid);
                 updateBoardCounterUI('reminder');
             }
+            // Refresh modal and board/calendar view immediately before async persistence (GDrive / Local / DB)
+            if (!closeAfterSave && typeof showModal === 'function' && noteObj) {
+                const noteColorStr = getNoteColorCss(noteObj.color);
+                showModal({
+                    raw: noteObj.notetxt,
+                    format: noteObj.text_span,
+                    titleFormat: noteObj.title_span,
+                    color: noteColorStr,
+                    boardId: noteObj.boardid,
+                    id: noteObj.id,
+                    gdid: noteObj.gdid,
+                    datemod: noteObj.datemod,
+                    originalNote: noteObj,
+                    uiState: noteObj.uiState,
+                    noteWindow: saveWindow
+                }, document.querySelector(`.note[data-g="${noteObj.gdid}"]`) || document.querySelector(`.note[data-i="${noteObj.id}"]`));
+            }
+            const weekCal = document.getElementById('weekly-calendar-container');
+            const isWeeklyView = weekCal && weekCal.style.display !== 'none';
+            const monthCal = document.getElementById('calendar-container');
+            if (isWeeklyView) {
+                if (typeof renderWeeklyCalendarView === 'function') renderWeeklyCalendarView(currentWeeklyViewDate);
+            } else if (monthCal && monthCal.style.display !== 'none') {
+                if (typeof renderCalendarView === 'function') renderCalendarView();
+            } else {
+                applyFilters();
+            }
 
             // --- Save to Source (GDrive / Local / DB) ---
             if (updateGDriveNow) {
@@ -34531,37 +34558,6 @@ function saveEditedNote(forceClose = false) {
 
             showToast(_(msgKey).replace('{boardName}', boardTitle));
             updateReloadButtonState();
-        }
-
-        // If modal was not closed, refresh its content to show the saved state
-        if (!closeAfterSave) {
-            if (typeof showModal === 'function' && noteObj) {
-                const noteColorStr = getNoteColorCss(noteObj.color);
-                showModal({
-                    raw: noteObj.notetxt,
-                    format: noteObj.text_span,
-                    titleFormat: noteObj.title_span,
-                    color: noteColorStr,
-                    boardId: noteObj.boardid,
-                    id: noteObj.id,
-                    gdid: noteObj.gdid,
-                    datemod: noteObj.datemod,
-                    originalNote: noteObj,
-                    uiState: noteObj.uiState,
-                    noteWindow: saveWindow
-                }, document.querySelector(`.note[data-g="${noteObj.gdid}"]`) || document.querySelector(`.note[data-i="${noteObj.id}"]`));
-            }
-        }
-
-        const weekCal = document.getElementById('weekly-calendar-container');
-        const isWeeklyView = weekCal && weekCal.style.display !== 'none';
-        const monthCal = document.getElementById('calendar-container');
-        if (isWeeklyView) {
-            if (typeof renderWeeklyCalendarView === 'function') renderWeeklyCalendarView(currentWeeklyViewDate);
-        } else if (monthCal && monthCal.style.display !== 'none') {
-            if (typeof renderCalendarView === 'function') renderCalendarView();
-        } else {
-            applyFilters();
         }
         if (isNewNote) {
             syncFolderDataAsync();
