@@ -33425,6 +33425,10 @@ document.addEventListener('click', (e) => {
     const modalBodyElem = document.getElementById('modal-body');
     if (!modalBodyElem || !modalBodyElem.contains(e.target)) return;
 
+    // Часовникът в /clock е само визуализация: Ctrl+клик върху него не трябва да
+    // заобикаля локалната защита на click-to-edit и да отваря редактора.
+    if (modalBodyElem.dataset.nmClockPreview === 'true') return;
+
     // Explicitly ignore clicks on footer or copy button or any other elements appended to modalBody
     // Лентата с плочки на прикачените файлове също има собствена работа при Ctrl+клик (показва
     // JSON записа на файла), затова Ctrl+клик върху плочка не отваря редактора - същото
