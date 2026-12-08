@@ -6853,3 +6853,37 @@ header.title-hidden > div:first-child {
 #notes-container .note:not(.boards-note):not(.note-item) .note-title-truncated {
     margin-top: 35px;
 }
+
+
+/* Debug-only достъп до JSON на бележката от часовника и седмичния календар. */
+.note-debug-json-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 3px;
+    border: 1px solid rgba(0, 0, 0, .28);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .88);
+    color: #111;
+    font: 700 11px/1 monospace;
+    cursor: pointer;
+    z-index: 20;
+}
+.note-debug-json-btn:hover,
+.note-debug-json-btn:focus-visible {
+    background: #fff;
+    outline: 2px solid rgba(0, 0, 0, .35);
+}
+.clock .note-clock-debug-json {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+}
+.note-week-calendar-header.has-debug-json {
+    grid-template-columns: 24px minmax(0, 1fr) 24px 18px 24px 28px;
+}
+.note-week-debug-json {
+    justify-self: end;
+}
