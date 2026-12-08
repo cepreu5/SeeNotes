@@ -11906,10 +11906,7 @@ function normalizeNoteUiState(uiState) {
     if (exp) u.exp = true;
     if (size) u.size = { w: size.width, h: size.height };
     if (pos) u.pos = { x: pos.x, y: pos.y };
-    const pan = u.pan === 'cl' || u.pan === 'cal'
-        ? u.pan
-        : (u.openPanel === 'clock' ? 'cl' : (u.openPanel === 'calendar' ? 'cal' : null));
-    delete u.openPanel;
+    const pan = u.pan === 'cl' || u.pan === 'cal' ? u.pan : null;
     delete u.pan;
     if (pan) u.pan = pan;
     return u;
