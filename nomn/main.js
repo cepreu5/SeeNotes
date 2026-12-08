@@ -11906,9 +11906,12 @@ function normalizeNoteUiState(uiState) {
     if (exp) u.exp = true;
     if (size) u.size = { w: size.width, h: size.height };
     if (pos) u.pos = { x: pos.x, y: pos.y };
-    const openPanel = u.openPanel === 'clock' || u.openPanel === 'calendar' ? u.openPanel : null;
+    const pan = u.pan === 'cl' || u.pan === 'cal'
+        ? u.pan
+        : (u.openPanel === 'clock' ? 'cl' : (u.openPanel === 'calendar' ? 'cal' : null));
     delete u.openPanel;
-    if (openPanel) u.openPanel = openPanel;
+    delete u.pan;
+    if (pan) u.pan = pan;
     return u;
 }
 
@@ -11939,63 +11942,26 @@ function noteDataFromCard(noteElement) {
 
 function setNoteOpenPanel(noteObj, panel) {
     if (!noteObj) return Promise.resolve();
-    const wanted = panel === 'clock' || panel === 'calendar' ? panel : null;
-    const current = getNoteUiState(noteObj.uiState).openPanel || null;
+    const wanted = panel === 'clock' ? 'cl' : (panel === 'calendar' ? 'cal' : null);
+    const current = getNoteUiState(noteObj.uiState).pan || null;
     if (current === wanted) return Promise.resolve();
 
     const nextUiState = { ...normalizeNoteUiState(noteObj.uiState) };
-    if (wanted) nextUiState.openPanel = wanted;
-    else delete nextUiState.openPanel;
+    if (wanted) nextUiState.pan = wanted;
+    else delete nextUiState.pan;
     noteObj.uiState = nextUiState;
     noteObj.version = (Number(noteObj.version) || 0) + 1;
 
+    // Панелът е UI състояние на самата бележка. Записваме го единствено в IndexedDB;
+    // не променяме файла в Drive/локалната папка и не използваме localStorage.
     const key = String(noteObj.gdid || noteObj.id || '');
     const previous = noteOpenPanelQueues.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(async () => {
-        const updateGDriveNow = useGoogleDb && !isOffline;
-        const updateLocalFolderNow = localStorage.getItem('updateLocalFolder') === 'true';
-
-        if (updateGDriveNow) {
-            const isTempGdid = !noteObj.gdid || String(noteObj.gdid) === String(noteObj.id);
-            if (isTempGdid) {
-                try {
-                    const folderId = await getFolderID();
-                    if (folderId) {
-                        const oldGdid = noteObj.gdid;
-                        const newGdid = await createGDriveFile(folderId, 'note.txt', JSON.stringify(noteObj));
-                        if (newGdid) {
-                            noteObj.gdid = newGdid;
-                            if (useIndexedDb) {
-                                await bulkPutDB(NOTE_STORE_NAME, [noteObj], true);
-                                if (oldGdid && oldGdid !== newGdid) await deleteFromDB(NOTE_STORE_NAME, oldGdid);
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[NotePanel] Could not create Drive note:', e);
-                }
-            } else {
-                try {
-                    await updateGDriveFile(noteObj.gdid, JSON.stringify(noteObj));
-                } catch (e) {
-                    console.warn('[NotePanel] Could not update Drive note:', e);
-                }
-            }
-        }
-
-        if (updateLocalFolderNow) {
-            try {
-                const isTempGdid = !noteObj.gdid || String(noteObj.gdid) === String(noteObj.id);
-                if (isTempGdid && !updateGDriveNow) noteObj.gdid = 'L' + Date.now();
-                if (noteObj.gdid) await updateLocalFile(noteObj.gdid, JSON.stringify(noteObj));
-            } catch (e) {
-                console.warn('[NotePanel] Could not update local note:', e);
-            }
-        }
-
-        if (useIndexedDb) {
-            try { await bulkPutDB(NOTE_STORE_NAME, [noteObj], true); }
-            catch (e) { console.warn('[NotePanel] Could not persist panel state:', e); }
+        if (!useIndexedDb) return;
+        try {
+            await bulkPutDB(NOTE_STORE_NAME, [noteObj], true);
+        } catch (e) {
+            console.warn('[NotePanel] Could not persist panel state in IndexedDB:', e);
         }
     });
     noteOpenPanelQueues.set(key, task);
@@ -27646,9 +27612,9 @@ async function createNoteElement(noteContent) {
         }
     }
     // Възстановяваме последния отворен панел след презареждане на приложението.
-    const savedOpenPanel = getNoteUiState(fullNoteContent && fullNoteContent.uiState).openPanel;
-    if (savedOpenPanel === 'clock') headerTime.click();
-    else if (savedOpenPanel === 'calendar') headerDate.click();
+    const savedPanel = getNoteUiState(fullNoteContent && fullNoteContent.uiState).pan;
+    if (savedPanel === 'cl') headerTime.click();
+    else if (savedPanel === 'cal') headerDate.click();
 
     return note;
 }
