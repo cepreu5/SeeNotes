@@ -17498,6 +17498,13 @@ function noteTimerPicker(clockEl, noteId) {
     picker.className = 'note-timer-picker';
     picker.dataset.noteTimerPicker = '1';
 
+    // Бутонът се създава предварително, за да е наличен при настройката на свободния интервал.
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.className = 'note-timer-stop';
+    stop.dataset.noteTimerStop = '1';
+    stop.textContent = label('noteTimerStop', 'Стоп');
+
     // Първо се избира режимът — обратно броене или аларма за точен час.
     const modes = document.createElement('div');
     modes.className = 'note-timer-modes';
@@ -17612,13 +17619,9 @@ function noteTimerPicker(clockEl, noteId) {
     alarmSet.textContent = label('noteTimerSet', 'Задай');
     alarmBody.appendChild(alarmSet);
     picker.appendChild(alarmBody);
+    picker.appendChild(stop);
 
-    // Създаваме бутона преди да го използваме за управлението на свободния интервал.
-    const stop = document.createElement('button');
-    stop.type = 'button';
-    stop.className = 'note-timer-stop';
-    stop.dataset.noteTimerStop = '1';
-    stop.textContent = label('noteTimerStop', 'Стоп');
+    picker.appendChild(stop);
 
     picker.hidden = true;
     clockEl.appendChild(picker);
