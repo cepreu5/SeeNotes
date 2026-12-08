@@ -11953,7 +11953,7 @@ function setNoteOpenPanel(noteObj, panel) {
     const previous = noteOpenPanelQueues.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(async () => {
         const updateGDriveNow = useGoogleDb && !isOffline;
-        const updateLocalFolderNow = localStorage.getItem('updateLocalFolder') === 'true' && !isOffline;
+        const updateLocalFolderNow = localStorage.getItem('updateLocalFolder') === 'true';
 
         if (updateGDriveNow) {
             const isTempGdid = !noteObj.gdid || String(noteObj.gdid) === String(noteObj.id);
