@@ -27151,11 +27151,15 @@ async function createNoteElement(noteContent) {
                     if (clockInterval) clearInterval(clockInterval);
                     clockInterval = null;
                 };
+                // При възстановяване на панела бележката още не е добавена към DOM.
+                // Не спираме интервала при това първоначално временно състояние.
+                let clockHasBeenConnected = false;
                 const updateClock = () => {
                     if (!clockElement.isConnected) {
-                        clockElement._stopClockUpdates();
+                        if (clockHasBeenConnected) clockElement._stopClockUpdates();
                         return;
                     }
+                    clockHasBeenConnected = true;
                     const now = new Date();
                     const sec = now.getSeconds();
                     const min = now.getMinutes();
