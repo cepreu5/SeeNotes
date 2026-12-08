@@ -15257,64 +15257,64 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         delete modalBody.dataset.nmEncPending;
         delete modalBody.dataset.nmEncPendingKey;
     }
-// Специална бележка /clock: в модала за преглед показва аналоговия часовник вместо текста.
-function nmBuildClockPreviewHtml() {
-    return `<div class="nm-clock-preview"><div class="clock nm-clock-preview-face" aria-label="Аналогов часовник">
+    // Специална бележка /clock: в модала за преглед показва аналоговия часовник вместо текста.
+    function nmBuildClockPreviewHtml() {
+        return `<div class="nm-clock-preview"><div class="clock nm-clock-preview-face" aria-label="Аналогов часовник">
         <div class="center"></div>
         <div class="number n12">12</div><div class="number n3">3</div>
         <div class="number n6">6</div><div class="number n9">9</div>
         <div class="hand hour"></div><div class="hand minute"></div><div class="hand second"></div>
     </div></div>`;
-}
-function nmActivateClockPreview(modalBody, noteId) {
-    const clock = modalBody.querySelector('.nm-clock-preview-face');
-    if (!clock) return;
-    for (let i = 0; i < 12; i++) {
-        if (i % 3 === 0) continue;
-        const mark = document.createElement('div');
-        mark.className = 'mark';
-        mark.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
-        clock.appendChild(mark);
     }
-    if (noteId !== undefined && noteId !== null && String(noteId) !== '') attachNoteCountdown(clock, noteId);
-    const hourHand = clock.querySelector('.hour');
-    const minuteHand = clock.querySelector('.minute');
-    const secondHand = clock.querySelector('.second');
-    const update = () => {
-        if (!clock.isConnected) {
-            stop();
-            return;
+    function nmActivateClockPreview(modalBody, noteId) {
+        const clock = modalBody.querySelector('.nm-clock-preview-face');
+        if (!clock) return;
+        for (let i = 0; i < 12; i++) {
+            if (i % 3 === 0) continue;
+            const mark = document.createElement('div');
+            mark.className = 'mark';
+            mark.style.transform = 'translateX(-50%) rotate(' + (i * 30) + 'deg)';
+            clock.appendChild(mark);
         }
-        const now = new Date(), sec = now.getSeconds(), min = now.getMinutes(), hour = now.getHours();
-        if (hourHand) hourHand.style.transform = 'translate(-50%, -100%) rotate(' + ((hour % 12) * 30 + min * 0.5) + 'deg)';
-        if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
-        if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
-    };
-    // Първото показване е незабавно; после стрелките се обновяват на :00, :15, :30 и :45.
-    update();
-    let alignTimeout = null;
-    let interval = null;
-    const stop = () => {
-        if (alignTimeout) clearTimeout(alignTimeout);
-        if (interval) clearInterval(interval);
-        alignTimeout = null;
-        interval = null;
-    };
-    modalBody._nmClockPreviewStop = stop;
-    const msToNextQuarter = 15000 - (Date.now() % 15000);
-    alignTimeout = setTimeout(() => {
-        alignTimeout = null;
-        if (!clock.isConnected) return;
-        update();
-        interval = setInterval(() => {
+        if (noteId !== undefined && noteId !== null && String(noteId) !== '') attachNoteCountdown(clock, noteId);
+        const hourHand = clock.querySelector('.hour');
+        const minuteHand = clock.querySelector('.minute');
+        const secondHand = clock.querySelector('.second');
+        const update = () => {
             if (!clock.isConnected) {
                 stop();
                 return;
             }
+            const now = new Date(), sec = now.getSeconds(), min = now.getMinutes(), hour = now.getHours();
+            if (hourHand) hourHand.style.transform = 'translate(-50%, -100%) rotate(' + ((hour % 12) * 30 + min * 0.5) + 'deg)';
+            if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
+            if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
+        };
+        // Първото показване е незабавно; после стрелките се обновяват на :00, :15, :30 и :45.
+        update();
+        let alignTimeout = null;
+        let interval = null;
+        const stop = () => {
+            if (alignTimeout) clearTimeout(alignTimeout);
+            if (interval) clearInterval(interval);
+            alignTimeout = null;
+            interval = null;
+        };
+        modalBody._nmClockPreviewStop = stop;
+        const msToNextQuarter = 15000 - (Date.now() % 15000);
+        alignTimeout = setTimeout(() => {
+            alignTimeout = null;
+            if (!clock.isConnected) return;
             update();
-        }, 1000);
-    }, msToNextQuarter);
-}
+            interval = setInterval(() => {
+                if (!clock.isConnected) {
+                    stop();
+                    return;
+                }
+                update();
+            }, 1000);
+        }, msToNextQuarter);
+    }
 
     // For notes with a preview (pass: true), the '|' is a separator.
     // For the full view in the modal, we want to show the entire content,
@@ -17088,17 +17088,17 @@ function noteTimerMarketLast(y, m, weekday) {
     return d.getUTCDate() - (d.getUTCDay() - weekday + 7) % 7;
 }
 function noteTimerMarketEaster(y) {
-    const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=(h+l-7*m+114)%31+1;
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = (h + l - 7 * m + 114) % 31 + 1;
     return new Date(Date.UTC(y, mo - 1, da));
 }
 function noteTimerMarketHolidays(y) {
     const set = new Set();
-    for (const [m, d] of [[1,1],[6,19],[7,4],[12,25]]) set.add(noteTimerMarketObserved(y,m,d));
-    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,0,noteTimerMarketNth(y,1,1,3)))));
-    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,1,noteTimerMarketNth(y,2,1,3)))));
-    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,4,noteTimerMarketLast(y,5,1)))));
-    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,8,noteTimerMarketNth(y,9,1,1)))));
-    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y,10,noteTimerMarketNth(y,11,4,4)))));
+    for (const [m, d] of [[1, 1], [6, 19], [7, 4], [12, 25]]) set.add(noteTimerMarketObserved(y, m, d));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y, 0, noteTimerMarketNth(y, 1, 1, 3)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y, 1, noteTimerMarketNth(y, 2, 1, 3)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y, 4, noteTimerMarketLast(y, 5, 1)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y, 8, noteTimerMarketNth(y, 9, 1, 1)))));
+    set.add(noteTimerMarketDateKey(new Date(Date.UTC(y, 10, noteTimerMarketNth(y, 11, 4, 4)))));
     const goodFriday = noteTimerMarketEaster(y);
     goodFriday.setUTCDate(goodFriday.getUTCDate() - 2);
     set.add(noteTimerMarketDateKey(goodFriday));
