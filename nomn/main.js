@@ -18065,14 +18065,15 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         adjustFullscreenSearchLayout();
     }
     // --- Сменяме фона на body ПРЕДИ филтрирането ---
-    if (boardId === 'all') {
+    const sysAllStyle = getSystemBoardStyle('all');
+    if (boardId === 'all' && !sysAllStyle) {
         if (currentBackground !== 'skin/Board.png') {
             document.body.style.backgroundImage = '';
         }
         currentBackground = 'skin/Board.png';
     } else {
         let newBackground = 'skin/Board.png';
-        const board = boardsData.find(b => b.gdid === boardId || b.id == boardId);
+        const board = boardsData.find(b => b.gdid === boardId || b.id == boardId) || getSystemBoardStyle(boardId);
 
         if (board && board.backpath && !board.backpath.includes('/')) {
             const cacheKey = board.backpath;
@@ -18336,6 +18337,43 @@ function getSystemBoardSortKey(boardId) {
     return `systemBoardSort_${boardId}`;
 }
 
+function getSystemBoardStyleKey(boardId) {
+    return `systemBoardStyle_${boardId}`;
+}
+
+function getSystemBoardStyle(boardId) {
+    if (!boardId) return null;
+    try {
+        const raw = localStorage.getItem(getSystemBoardStyleKey(boardId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function saveSystemBoardStyle(boardId, styleObj) {
+    if (!boardId || !styleObj) return;
+    localStorage.setItem(getSystemBoardStyleKey(boardId), JSON.stringify({
+        color: styleObj.color,
+        colorfont: styleObj.colorfont,
+        backnum: styleObj.backnum,
+        backpath: styleObj.backpath || '',
+        customBgHash: styleObj.customBgHash || ''
+    }));
+}
+
+function applySystemBoardButtonStyle(link, boardId) {
+    if (!link || !boardId || isBoardMenuUtilId(boardId)) return;
+    const style = getSystemBoardStyle(boardId);
+    if (!style) return;
+    const bg = boardBackgroundValue(style.color);
+    if (bg) link.style.backgroundColor = bg;
+    const font = boardFontColorValue(style) || 'black';
+    link.style.color = bg ? boardTextColorOn(bg, font) : font;
+}
+
 function getSystemBoardSortStatus(boardId) {
     const raw = localStorage.getItem(getSystemBoardSortKey(boardId));
     const status = parseInt(raw, 10);
@@ -18390,6 +18428,14 @@ function getSystemBoardOrderEntries(extraCounts = {}) {
         const count = extraCounts.trashCount || 0;
         entries.push({ key: 'system:trash', title: showCount && count > 0 ? `${_('trashBoardTitle') || "Кошче"} (${count})` : (_('trashBoardTitle') || "Кошче"), boardId: 'trash', className: 'trash-filter-btn', backgroundColor: '#c00', color: '#fff' });
     }
+    entries.forEach(entry => {
+        const sysStyle = getSystemBoardStyle(entry.boardId);
+        if (!sysStyle) return;
+        const bg = boardBackgroundValue(sysStyle.color);
+        if (bg) entry.backgroundColor = bg;
+        const font = boardFontColorValue(sysStyle);
+        if (font) entry.color = font;
+    });
     return entries;
 }
 
@@ -20297,6 +20343,11 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
         addBoardButtonEvents(trashLink, 'trash');
         allButtonLinks.push(trashLink);
     }
+    allButtonLinks.forEach(link => {
+        if (link && link.dataset && link.dataset.boardid) {
+            applySystemBoardButtonStyle(link, link.dataset.boardid);
+        }
+    });
     // --- БУТОН "РЕДАКТИРАНЕ" (Предишен Нареди) ---
     const reorderLink = document.createElement('span');
     reorderLink.innerHTML = pencilIconSvg; // Използваме иконата на моливче
@@ -35538,6 +35589,9 @@ async function showNewBoardModal() {
             // Default logic if font color not explicitly set or not custom
             previewTab.style.color = (selectedColor == 1 || selectedColor == 5) ? '#000000' : '#FFFFFF';
         }
+        if (previewTab.style.backgroundColor) {
+            previewTab.style.color = boardTextColorOn(previewTab.style.backgroundColor, previewTab.style.color);
+        }
 
         if (selectedBackground === -1 && customBgDataURL) {
             previewBg.style.backgroundImage = `url('${customBgDataURL}')`;
@@ -35659,18 +35713,29 @@ async function showNewBoardModal() {
 
     function resetSystemInputs(systemBoardId) {
         const systemBoard = getSystemBoardEditEntries().find(entry => entry.boardId === systemBoardId);
+        const sysStyle = getSystemBoardStyle(systemBoardId);
         currentEditingBoard = null;
         currentSystemBoardId = systemBoardId;
         titleInput.value = systemBoard ? systemBoard.title : systemBoardId;
-        selectedColor = 0;
-        selectedFontColor = 1;
-        selectedBackground = 0;
+        selectedColor = (sysStyle && sysStyle.color !== undefined && sysStyle.color !== null) ? sysStyle.color : 0;
+        selectedFontColor = (sysStyle && sysStyle.colorfont !== undefined && sysStyle.colorfont !== null) ? sysStyle.colorfont : 1;
+        selectedBackground = (sysStyle && sysStyle.backnum !== undefined && sysStyle.backnum !== null) ? Number(sysStyle.backnum) : 0;
         selectedBoardStatus = getSystemBoardSortStatus(systemBoardId);
-        saveBtn.textContent = _('submitButton') || "Потвърди";
+        customBgBlob = null;
+        customBgDataURL = null;
+        customBgMimeType = null;
+        if (sysStyle && sysStyle.backpath && !sysStyle.backpath.includes('/')) {
+            if (customBgCache.has(sysStyle.backpath)) {
+                customBgDataURL = customBgCache.get(sysStyle.backpath);
+            } else {
+                loadCustomBgPreview(sysStyle.backpath);
+            }
+        }
+        saveBtn.textContent = _('saveChanges') || "Save Changes";
         titleInput.disabled = true;
-        if (customColorInput) customColorInput.disabled = true;
-        if (customFontColorInput) customFontColorInput.disabled = true;
-        if (saveBtn) saveBtn.style.display = 'none';
+        if (customColorInput) customColorInput.disabled = false;
+        if (customFontColorInput) customFontColorInput.disabled = false;
+        if (saveBtn) saveBtn.style.display = '';
         if (delBtn) delBtn.style.display = 'none';
         const hasIndividualOrderCheckbox = document.getElementById('board-has-individual-order');
         if (hasIndividualOrderCheckbox) {
@@ -35996,36 +36061,36 @@ async function showNewBoardModal() {
 
     saveBtn.onclick = async () => {
         if (isBoardSaveInProgress) return;
-
+        const isSystemSave = Boolean(currentSystemBoardId);
         const title = titleInput.value.trim();
-        const normalizedTitle = title.normalize('NFKC').toLocaleLowerCase();
-        const currentBoardId = currentEditingBoard && (currentEditingBoard.gdid || currentEditingBoard.id);
-        const duplicateBoard = boardsData.some(board => {
-            const boardId = board.gdid || board.id;
-            return String(board.title || '').trim().normalize('NFKC').toLocaleLowerCase() === normalizedTitle &&
-                String(boardId) !== String(currentBoardId);
-        });
-        if (!title) { showToast(_('errorEmptyTitle') || "Моля, въведете заглавие", 3000); return; }
-
-        if (duplicateBoard) {
-            showToast(_('errorDuplicateBoardTitle') || 'A board with this name already exists.', 4000);
-            return;
+        if (!isSystemSave) {
+            const normalizedTitle = title.normalize('NFKC').toLocaleLowerCase();
+            const currentBoardId = currentEditingBoard && (currentEditingBoard.gdid || currentEditingBoard.id);
+            const duplicateBoard = boardsData.some(board => {
+                const boardId = board.gdid || board.id;
+                return String(board.title || '').trim().normalize('NFKC').toLocaleLowerCase() === normalizedTitle &&
+                    String(boardId) !== String(currentBoardId);
+            });
+            if (!title) { showToast(_('errorEmptyTitle') || "Please enter a title", 3000); return; }
+            if (duplicateBoard) {
+                showToast(_('errorDuplicateBoardTitle') || 'A board with this name already exists.', 4000);
+                return;
+            }
+            // В демо режим бордът се записва само в локалната демо база, затова офлайн
+            // забраната не важи: тя пази синхронизацията с Google Drive, а демото няма такава.
+            if (!currentEditingBoard && isOffline && !IS_DEMO_MODE) {
+                showToast(_('errorOfflineBoardCreate') || "Cannot create a new board in offline mode.", 5000);
+                return;
+            }
         }
-
-        // В демо режим бордът се записва само в локалната демо база, затова офлайн
-        // забраната не важи: тя пази синхронизацията с Google Drive, а демото няма такава.
-        if (!currentEditingBoard && isOffline && !IS_DEMO_MODE) {
-            showToast(_('errorOfflineBoardCreate') || "Не може да създавате нов борд в офлайн режим.", 5000);
-            return;
-        }
-
         const now = Date.now();
         isBoardSaveInProgress = true;
         saveBtn.disabled = true;
-
         let boardToSave;
-
-        if (currentEditingBoard) {
+        const prevSystemStyle = isSystemSave ? getSystemBoardStyle(currentSystemBoardId) : null;
+        if (isSystemSave) {
+            boardToSave = { ...(prevSystemStyle || {}), "backnum": selectedBackground, "color": selectedColor, "colorfont": selectedFontColor, "datemod": now };
+        } else if (currentEditingBoard) {
             boardToSave = { ...currentEditingBoard, "backnum": selectedBackground, "color": selectedColor, "colorfont": selectedFontColor, "datemod": now, "title": title, "status": selectedBoardStatus };
         } else {
             trackMaxBoardIds(boardsData);
@@ -36034,8 +36099,7 @@ async function showNewBoardModal() {
             syncFolderDataAsync();
             boardToSave = { "backcolor": 0, "backnum": selectedBackground, "backpath": "", "color": selectedColor, "colorfont": selectedFontColor, "datemod": now, "gdid": "", "id": boardIdCounter, "numord": boardIdCounter, "status": selectedBoardStatus, "title": title };
         }
-
-        const oldBackpath = currentEditingBoard ? currentEditingBoard.backpath : null;
+        const oldBackpath = isSystemSave ? (prevSystemStyle ? prevSystemStyle.backpath : null) : (currentEditingBoard ? currentEditingBoard.backpath : null);
 
         try {
             // --- NEW LOGIC FOR CUSTOM BG ---
@@ -36112,6 +36176,15 @@ async function showNewBoardModal() {
                 }
             }
 
+            if (isSystemSave) {
+                saveSystemBoardStyle(currentSystemBoardId, boardToSave);
+                document.querySelectorAll('header .boards-note').forEach(el => el.remove());
+                modal.classList.remove('visible');
+                await renderUI({ boardParseError: false, rerenderOnlyMenu: true });
+                filterNotesByBoard(currentBoardFilter, false);
+                showToast(_('settingsSavedSuccess'));
+                return;
+            }
             const updateGDriveNow = useGoogleDb && !isOffline;
             // Без Google Drive ключът на борда (gdid) идва оттам. Офлайн такъв няма и
             // празен gdid караше всеки нов борд да презаписва предишния — затова тук

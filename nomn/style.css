@@ -3867,6 +3867,21 @@ code {
     color: white;
 }
 
+.expired-filter-btn {
+    background-color: #607d8b;
+    color: white;
+}
+
+.expired-filter-btn:hover {
+    background-color: #546e7a;
+    color: white;
+}
+
+.expired-filter-btn.selected-board {
+    background-color: #455a64;
+    color: white;
+}
+
 /* --- Responsive Header Logic --- */
 
 #boards-menu-container {
