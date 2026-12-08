@@ -1065,10 +1065,10 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
     if (!noteElement || !anchorDateTimestamp) return;
 
     const existingCalendar = noteElement.querySelector('.note-week-calendar');
-    const noteData = noteDataFromCard(noteElement);
+    const ownerNoteData = noteDataFromCard(noteElement);
     if (existingCalendar) {
         existingCalendar.remove();
-        setNoteOpenPanel(noteData, null);
+        setNoteOpenPanel(ownerNoteData, null);
         return;
     }
     document.querySelectorAll('.note-week-calendar').forEach(calendar => {
@@ -1083,7 +1083,7 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
     anchorDate.setHours(0, 0, 0, 0);
     const weekStart = new Date(anchorDate);
     weekStart.setDate(anchorDate.getDate() - ((anchorDate.getDay() + 6) % 7)); // Monday
-    setNoteOpenPanel(noteData, 'calendar');
+    setNoteOpenPanel(ownerNoteData, 'calendar');
 
     const notesByDay = new Map();
     allNotesData.forEach(noteData => {
@@ -1164,7 +1164,7 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
             if (!event.target.closest('.note-week-nav, .note-week-today')) {
                 event.stopPropagation();
                 calendar.remove();
-                setNoteOpenPanel(noteData, null);
+                setNoteOpenPanel(ownerNoteData, null);
             }
         });
         calendar.appendChild(header);
@@ -1197,7 +1197,7 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
                 marker.addEventListener('click', event => {
                     event.stopPropagation();
                     calendar.remove();
-                    setNoteOpenPanel(noteData, null);
+                    setNoteOpenPanel(ownerNoteData, null);
                     showModal({
                         raw: noteData.notetxt || '',
                         format: noteData.text_span || '',
