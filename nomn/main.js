@@ -17438,10 +17438,15 @@ function noteTimerPickerLabels(picker) {
     setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="timer"]'), 'noteTimerModeTimer', 'Таймер');
     setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="alarm"]'), 'noteTimerModeAlarm', 'Аларма');
     setText(picker.querySelector('.note-timer-alarm-set'), 'noteTimerSet', 'Задай');
-    setText(picker.querySelector('.note-timer-stop'), 'noteTimerStop', 'Стоп');
+    const custom = picker.querySelector('.note-timer-custom-minutes');
+    const stop = picker.querySelector('.note-timer-stop');
+    if (stop) {
+        const hasValue = !!(custom && custom.value.trim() !== '');
+        stop.textContent = label(hasValue ? 'noteTimerStart' : 'noteTimerStop', hasValue ? 'Старт' : 'Стоп');
+        stop.dataset.noteTimerAction = hasValue ? 'start' : 'stop';
+    }
     const input = picker.querySelector('.note-timer-alarm-time');
     if (input) input.setAttribute('aria-label', label('noteTimerModeAlarm', 'Аларма'));
-    const custom = picker.querySelector('.note-timer-custom-minutes');
     if (custom) {
         custom.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
         custom.placeholder = label('noteTimerCustomMinutes', 'мин');
@@ -17544,7 +17549,7 @@ function noteTimerPicker(clockEl, noteId) {
     customMinutes.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
     grid.appendChild(customMinutes);
 
-    const customActionButton = picker.querySelector('.note-timer-stop');
+    const customActionButton = stop;
     const syncCustomActionButton = () => {
         const hasValue = customMinutes.value.trim() !== '';
         customActionButton.textContent = hasValue
@@ -17565,6 +17570,8 @@ function noteTimerPicker(clockEl, noteId) {
         syncCustomActionButton();
         picker.hidden = true;
     };
+    // Обработчикът за клика е в attachNoteCountdown; излагаме callback-а върху самия picker.
+    picker.startCustomTimer = startCustomTimer;
     customMinutes.addEventListener('input', () => {
         customMinutes.setCustomValidity('');
         syncCustomActionButton();
@@ -17606,12 +17613,12 @@ function noteTimerPicker(clockEl, noteId) {
     alarmBody.appendChild(alarmSet);
     picker.appendChild(alarmBody);
 
+    // Създаваме бутона преди да го използваме за управлението на свободния интервал.
     const stop = document.createElement('button');
     stop.type = 'button';
     stop.className = 'note-timer-stop';
     stop.dataset.noteTimerStop = '1';
     stop.textContent = label('noteTimerStop', 'Стоп');
-    picker.appendChild(stop);
 
     picker.hidden = true;
     clockEl.appendChild(picker);
@@ -17691,7 +17698,7 @@ function attachNoteCountdown(clockEl, noteId) {
             if (!btn) return;
             if (btn.dataset.noteTimerStop) {
                 if (btn.dataset.noteTimerAction === 'start') {
-                    startCustomTimer();
+                    if (typeof picker.startCustomTimer === 'function') picker.startCustomTimer();
                 } else {
                     noteTimerStop(noteId);
                     picker.hidden = true;
