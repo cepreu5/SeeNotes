@@ -1065,17 +1065,25 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
     if (!noteElement || !anchorDateTimestamp) return;
 
     const existingCalendar = noteElement.querySelector('.note-week-calendar');
+    const noteData = noteDataFromCard(noteElement);
     if (existingCalendar) {
         existingCalendar.remove();
+        setNoteOpenPanel(noteData, null);
         return;
     }
-    document.querySelectorAll('.note-week-calendar').forEach(calendar => calendar.remove());
+    document.querySelectorAll('.note-week-calendar').forEach(calendar => {
+        const ownerCard = calendar.closest('.note');
+        const ownerNote = noteDataFromCard(ownerCard);
+        calendar.remove();
+        setNoteOpenPanel(ownerNote, null);
+    });
 
     const anchorDate = new Date(anchorDateTimestamp);
     if (Number.isNaN(anchorDate.getTime())) return;
     anchorDate.setHours(0, 0, 0, 0);
     const weekStart = new Date(anchorDate);
     weekStart.setDate(anchorDate.getDate() - ((anchorDate.getDay() + 6) % 7)); // Monday
+    setNoteOpenPanel(noteData, 'calendar');
 
     const notesByDay = new Map();
     allNotesData.forEach(noteData => {
@@ -1156,6 +1164,7 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
             if (!event.target.closest('.note-week-nav, .note-week-today')) {
                 event.stopPropagation();
                 calendar.remove();
+                setNoteOpenPanel(noteData, null);
             }
         });
         calendar.appendChild(header);
@@ -1187,6 +1196,8 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
                 marker.setAttribute('aria-label', marker.title);
                 marker.addEventListener('click', event => {
                     event.stopPropagation();
+                    calendar.remove();
+                    setNoteOpenPanel(noteData, null);
                     showModal({
                         raw: noteData.notetxt || '',
                         format: noteData.text_span || '',
@@ -11895,6 +11906,9 @@ function normalizeNoteUiState(uiState) {
     if (exp) u.exp = true;
     if (size) u.size = { w: size.width, h: size.height };
     if (pos) u.pos = { x: pos.x, y: pos.y };
+    const openPanel = u.openPanel === 'clock' || u.openPanel === 'calendar' ? u.openPanel : null;
+    delete u.openPanel;
+    if (openPanel) u.openPanel = openPanel;
     return u;
 }
 
@@ -11907,6 +11921,88 @@ function normalizeNoteUiStateInMemory(noteObj) {
     if (!noteObj || !noteObj.uiState || typeof noteObj.uiState !== 'object' || Array.isArray(noteObj.uiState)) return;
     const normalized = normalizeNoteUiState(noteObj.uiState);
     if (JSON.stringify(normalized) !== JSON.stringify(noteObj.uiState)) noteObj.uiState = normalized;
+}
+
+// Състоянието на отворения панел е част от uiState на бележката, но не е редакция на съдържанието.
+// Затова го записваме тихо, без datemod, прерисуване, toast или въпрос за Save.
+const noteOpenPanelQueues = new Map();
+
+function noteDataFromCard(noteElement) {
+    if (!noteElement || !noteElement.dataset) return null;
+    const gdid = noteElement.dataset.g || '';
+    const id = noteElement.dataset.i || '';
+    return allNotesData.find(n =>
+        (gdid && n.gdid && String(n.gdid) === String(gdid)) ||
+        (id && n.id !== undefined && String(n.id) === String(id))
+    ) || null;
+}
+
+function setNoteOpenPanel(noteObj, panel) {
+    if (!noteObj) return Promise.resolve();
+    const wanted = panel === 'clock' || panel === 'calendar' ? panel : null;
+    const current = getNoteUiState(noteObj.uiState).openPanel || null;
+    if (current === wanted) return Promise.resolve();
+
+    const nextUiState = { ...normalizeNoteUiState(noteObj.uiState) };
+    if (wanted) nextUiState.openPanel = wanted;
+    else delete nextUiState.openPanel;
+    noteObj.uiState = nextUiState;
+    noteObj.version = (Number(noteObj.version) || 0) + 1;
+
+    const key = String(noteObj.gdid || noteObj.id || '');
+    const previous = noteOpenPanelQueues.get(key) || Promise.resolve();
+    const task = previous.catch(() => {}).then(async () => {
+        const updateGDriveNow = useGoogleDb && !isOffline;
+        const updateLocalFolderNow = localStorage.getItem('updateLocalFolder') === 'true' && !isOffline;
+
+        if (updateGDriveNow) {
+            const isTempGdid = !noteObj.gdid || String(noteObj.gdid) === String(noteObj.id);
+            if (isTempGdid) {
+                try {
+                    const folderId = await getFolderID();
+                    if (folderId) {
+                        const oldGdid = noteObj.gdid;
+                        const newGdid = await createGDriveFile(folderId, 'note.txt', JSON.stringify(noteObj));
+                        if (newGdid) {
+                            noteObj.gdid = newGdid;
+                            if (useIndexedDb) {
+                                await bulkPutDB(NOTE_STORE_NAME, [noteObj], true);
+                                if (oldGdid && oldGdid !== newGdid) await deleteFromDB(NOTE_STORE_NAME, oldGdid);
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.warn('[NotePanel] Could not create Drive note:', e);
+                }
+            } else {
+                try {
+                    await updateGDriveFile(noteObj.gdid, JSON.stringify(noteObj));
+                } catch (e) {
+                    console.warn('[NotePanel] Could not update Drive note:', e);
+                }
+            }
+        }
+
+        if (updateLocalFolderNow) {
+            try {
+                const isTempGdid = !noteObj.gdid || String(noteObj.gdid) === String(noteObj.id);
+                if (isTempGdid && !updateGDriveNow) noteObj.gdid = 'L' + Date.now();
+                if (noteObj.gdid) await updateLocalFile(noteObj.gdid, JSON.stringify(noteObj));
+            } catch (e) {
+                console.warn('[NotePanel] Could not update local note:', e);
+            }
+        }
+
+        if (useIndexedDb) {
+            try { await bulkPutDB(NOTE_STORE_NAME, [noteObj], true); }
+            catch (e) { console.warn('[NotePanel] Could not persist panel state:', e); }
+        }
+    });
+    noteOpenPanelQueues.set(key, task);
+    task.finally(() => {
+        if (noteOpenPanelQueues.get(key) === task) noteOpenPanelQueues.delete(key);
+    });
+    return task;
 }
 
 // Час и повторение на бележка с дата (етап 2 на календара): uiState.cTime = "HH:MM" (няма ли го -
@@ -26988,6 +27084,7 @@ async function createNoteElement(noteContent) {
     headerTime.addEventListener('click', (e) => {
         if (isHiddenNote) return;
         e.stopPropagation();
+        setNoteOpenPanel(fullNoteContent, 'clock');
         const currentNoteContent = fullNoteContent.notetxt || fullNoteContent.text || '';
         if (true) {
             const noteElement = e.target.closest('.note');
@@ -27044,6 +27141,7 @@ async function createNoteElement(noteContent) {
                     contentElement.style.paddingTop = '';
                     contentElement.style.height = '';
                     contentElement.innerHTML = originalContent;
+                    setNoteOpenPanel(fullNoteContent, null);
                 });
 
                 // Стрелките се управляват директно от този обработчик, без динамичен
@@ -27547,6 +27645,11 @@ async function createNoteElement(noteContent) {
             note.appendChild(footerEl); // Преместваме футъра да е директен наследник на .note
         }
     }
+    // Възстановяваме последния отворен панел след презареждане на приложението.
+    const savedOpenPanel = getNoteUiState(fullNoteContent && fullNoteContent.uiState).openPanel;
+    if (savedOpenPanel === 'clock') headerTime.click();
+    else if (savedOpenPanel === 'calendar') headerDate.click();
+
     return note;
 }
 
