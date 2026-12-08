@@ -17544,7 +17544,14 @@ function noteTimerPicker(clockEl, noteId) {
     customMinutes.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
     grid.appendChild(customMinutes);
 
-    let customStartedValue = null;
+    const customActionButton = picker.querySelector('.note-timer-stop');
+    const syncCustomActionButton = () => {
+        const hasValue = customMinutes.value.trim() !== '';
+        customActionButton.textContent = hasValue
+            ? label('noteTimerStart', 'Старт')
+            : label('noteTimerStop', 'Стоп');
+        customActionButton.dataset.noteTimerAction = hasValue ? 'start' : 'stop';
+    };
     const startCustomTimer = () => {
         const mins = Number(customMinutes.value);
         if (!Number.isInteger(mins) || mins < 1 || mins > 10080) {
@@ -17552,20 +17559,20 @@ function noteTimerPicker(clockEl, noteId) {
             if (customMinutes.value) customMinutes.reportValidity();
             return;
         }
-        if (customStartedValue === mins && picker.hidden) return;
         customMinutes.setCustomValidity('');
-        customStartedValue = mins;
         noteTimerStart(noteId, mins * 60000, 'timer');
+        customMinutes.value = '';
+        syncCustomActionButton();
         picker.hidden = true;
     };
     customMinutes.addEventListener('input', () => {
-        customStartedValue = null;
         customMinutes.setCustomValidity('');
+        syncCustomActionButton();
     });
     customMinutes.addEventListener('keydown', ev => {
         if (ev.key === 'Enter') { ev.preventDefault(); startCustomTimer(); customMinutes.blur(); }
     });
-    customMinutes.addEventListener('change', startCustomTimer);
+    syncCustomActionButton();
 
     timerBody.appendChild(grid);
     picker.appendChild(timerBody);
@@ -17683,8 +17690,12 @@ function attachNoteCountdown(clockEl, noteId) {
             const btn = ev.target.closest('button');
             if (!btn) return;
             if (btn.dataset.noteTimerStop) {
-                noteTimerStop(noteId);
-                picker.hidden = true;
+                if (btn.dataset.noteTimerAction === 'start') {
+                    startCustomTimer();
+                } else {
+                    noteTimerStop(noteId);
+                    picker.hidden = true;
+                }
                 return;
             }
             if (btn.dataset.noteTimerMode) {
