@@ -1156,6 +1156,21 @@ function showNoteWeekCalendar(noteElement, anchorDateTimestamp) {
         closeHint.setAttribute('aria-hidden', 'true');
 
         header.append(previousWeek, weekTitle, currentWeek, closeHint, nextWeek);
+        if (debug && typeof noteElement._showNoteDebugJson === 'function') {
+            const debugButton = document.createElement('button');
+            debugButton.type = 'button';
+            debugButton.className = 'note-debug-json-btn note-week-debug-json';
+            debugButton.textContent = '{}';
+            debugButton.title = 'Покажи JSON на бележката';
+            debugButton.setAttribute('aria-label', debugButton.title);
+            debugButton.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                noteElement._showNoteDebugJson();
+            });
+            header.classList.add('has-debug-json');
+            header.appendChild(debugButton);
+        }
         header.addEventListener('click', event => {
             if (!event.target.closest('.note-week-nav, .note-week-today')) {
                 event.stopPropagation();
@@ -27081,6 +27096,20 @@ async function createNoteElement(noteContent) {
                 contentElement.innerHTML = clockHtml;
 
                 const clockElement = contentElement.querySelector(`#${clockId}`);
+                if (debug && typeof note._showNoteDebugJson === 'function') {
+                    const debugButton = document.createElement('button');
+                    debugButton.type = 'button';
+                    debugButton.className = 'note-debug-json-btn note-clock-debug-json';
+                    debugButton.textContent = '{}';
+                    debugButton.title = 'Покажи JSON на бележката';
+                    debugButton.setAttribute('aria-label', debugButton.title);
+                    debugButton.addEventListener('click', event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        note._showNoteDebugJson();
+                    });
+                    clockElement.appendChild(debugButton);
+                }
                 // Таймерът се закача преди слушателя, който затваря часовника.
                 attachNoteCountdown(clockElement, fullNoteContent.id);
 
@@ -27365,6 +27394,8 @@ async function createNoteElement(noteContent) {
         }
         showModal({ raw: debugText, color: 'white' });
     };
+    // Споделяме същия JSON преглед с debug бутоните в часовника и календара.
+    note._showNoteDebugJson = debug ? showNoteDebugJson : null;
 
     // Обработва клик върху цялата бележка (с изключение на хедъра)
     const handleNoteClick = async (e) => {
