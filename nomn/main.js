@@ -15290,7 +15290,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             if (minuteHand) minuteHand.style.transform = 'translate(-50%, -100%) rotate(' + (min * 6 + sec * 0.1) + 'deg)';
             if (secondHand) secondHand.style.transform = 'translate(-50%, -100%) rotate(' + (sec * 6) + 'deg)';
         };
-        // Първото показване е незабавно; после стрелките се обновяват на :00, :15, :30 и :45.
+        // Първото показване е незабавно; после стрелките се обновяват всяка секунда.
         update();
         let alignTimeout = null;
         let interval = null;
@@ -15301,7 +15301,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             interval = null;
         };
         modalBody._nmClockPreviewStop = stop;
-        const msToNextQuarter = 15000 - (Date.now() % 15000);
+        const msToNextSecond = 1000 - (Date.now() % 1000);
         alignTimeout = setTimeout(() => {
             alignTimeout = null;
             if (!clock.isConnected) return;
@@ -15313,7 +15313,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 }
                 update();
             }, 1000);
-        }, msToNextQuarter);
+        }, msToNextSecond);
     }
 
     // For notes with a preview (pass: true), the '|' is a separator.
@@ -37241,6 +37241,9 @@ initNoteWindows();
         // Броячът тръгва наново от затварянето, за да не излезе екранът веднага пак.
         privacyIdleFrom = Date.now();
         if (!privacyOverlay) return;
+        if (document.activeElement && privacyOverlay.contains(document.activeElement)) {
+            document.activeElement.blur();
+        }
         privacyOverlay.classList.remove('is-visible');
         privacyOverlay.setAttribute('aria-hidden', 'true');
         if (privacyTimer) {
