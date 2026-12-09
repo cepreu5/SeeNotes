@@ -8033,7 +8033,7 @@ function initApp() {
                 syncDirtyNotes();
             }
         } else {
-            mainLogic(isForceSync);
+            mainLogic(isForceSync, { manualRefresh: true });
         }
     });
 
@@ -10178,7 +10178,9 @@ function filterNotesForDemo() {
 }
 
 
-async function mainLogic(forceFullSync = false) {
+async function mainLogic(forceFullSync = false, options = {}) {
+    const isManualRefresh = Boolean(options && options.manualRefresh);
+    const skipUiReset = isManualRefresh && !forceFullSync && localStorage.getItem('useIndexedDb') !== 'false' && Array.isArray(allNotesData) && allNotesData.length > 0 && notesContainer && notesContainer.children.length > 0;
     if (!appTranslations[currentLang]) {
         await loadTranslations(currentLang);
     }
@@ -10300,7 +10302,7 @@ async function mainLogic(forceFullSync = false) {
             dbSourceGlobal = 1; // 1: Google Drive
             dbNoteIdTypeGlobal = 'gdid';
         }
-        initializeLoad(true); // Resets state and shows the loader screen
+        initializeLoad(!skipUiReset); // Resets state and shows the loader screen (skipped on manual refresh)
         if (isInitialSetupNeeded) {
             const loaderTitleEl = document.getElementById('loader-title');
             if (loaderTitleEl) loaderTitleEl.innerHTML = (_('dataFolderSelectionTitle') || '<b><big>CX Notes</big></b>');
@@ -10570,21 +10572,23 @@ async function mainLogic(forceFullSync = false) {
                     }
                     if (dbCreatedSuccessfully) showToast(_('dbCreated'), 10000);
                 } else {
-                    // DB exists and has data, load from DB FIRST then sync in background
-                    console.log("[mainLogic] DB exists. Fast loading local data first.");
-                    if (loaderText) loaderText.textContent = _('fetchingFromDb') || 'Loading from local database...';
-                    if (isLoadCancelled) return;
-                    await fetchAllDataLocal();
-                    await renderUI({ boardParseError: false });
-                    loaderContainer.style.display = 'none';
-                    document.getElementById('login-page').style.display = 'none';
-                    document.getElementById('login-page').hidden = true;
-                    showAppUI();
-                    // Проверката на акаунта е фонова - след първото рисуване, не го чака
-                    verifyAccountInBackground();
+                    // DB exists and has data, load from DB FIRST then sync in background (skip local re-render on manual refresh)
+                    if (!skipUiReset) {
+                        console.log("[mainLogic] DB exists. Fast loading local data first.");
+                        if (loaderText) loaderText.textContent = _('fetchingFromDb') || 'Loading from local database...';
+                        if (isLoadCancelled) return;
+                        await fetchAllDataLocal();
+                        await renderUI({ boardParseError: false });
+                        loaderContainer.style.display = 'none';
+                        document.getElementById('login-page').style.display = 'none';
+                        document.getElementById('login-page').hidden = true;
+                        showAppUI();
+                        verifyAccountInBackground();
+                    }
                     const updateFromSource = localStorage.getItem('updateFromSource') !== 'false';
                     if (updateFromSource && !isOffline) {
                         const runBackgroundSync = async () => {
+                            if (typeof setRefreshBusy === 'function') setRefreshBusy(true);
                             try {
                                 if (hasLocalData) {
                                     if (!authToken) {
@@ -10597,10 +10601,13 @@ async function mainLogic(forceFullSync = false) {
                                         if (useGoogleDb && typeof gapi !== 'undefined' && gapi.client) {
                                             gapi.client.setToken({ access_token: authToken.access_token });
                                         }
-                                        // Не синхронизираме чужд акаунт в базата: първо проверката на акаунта
-                                        if (await verifyAccountInBackground()) return;
-                                        await loadGlobalFoldersJson();
-                                        if (await userCheck()) return;
+                                        // Паралелна проверка на акаунта и глобалните папки, без да бавят синхронизацията една по една
+                                        const [accountMismatch, , userBlocked] = await Promise.all([
+                                            verifyAccountInBackground(),
+                                            loadGlobalFoldersJson(),
+                                            userCheck()
+                                        ]);
+                                        if (accountMismatch || userBlocked) return;
                                         updateGlobalStateFlags();
                                     } else {
                                         return;
@@ -10616,14 +10623,6 @@ async function mainLogic(forceFullSync = false) {
                                             filterNotesForDemo();
                                             await renderUI({ boardParseError: result.boardParseError });
                                         }
-                                        /*} else if (activeFolderName === 'AppDataFolder') {
-                                            // AppDataFolder потребители → мигрираме към CX-Notes
-                                            const migrated = await migrateAppDataFolderToCXNotes();
-                                            if (migrated) {
-                                                console.log('[mainLogic] AppDataFolder→CX-Notes migration completed. Reloading...');
-                                                location.reload();
-                                                return;
-                                            }*/
                                     } else {
                                         updatedCount = await runGoogleDriveSync(forceFullSync);
                                     }
@@ -10642,17 +10641,49 @@ async function mainLogic(forceFullSync = false) {
                                     }
                                 } else if (updatedCount > 0) {
                                     console.log(`[mainLogic] Background sync finished: ${updatedCount} updates found.`);
-                                    await fetchAllDataLocal();
-                                    if (updatedNoteGdims.length > 0 && !document.getElementById('modal-body')) {
-                                        currentBoardFilter = 'new-updates';
+                                    let partialApplied = false;
+                                    if (useIndexedDb && updatedNoteGdims.length > 0 && updatedNoteGdims.length <= 10 && notesContainer && notesContainer.children.length > 0) {
+                                        const freshBoards = await getAllFromDB(BOARD_STORE_NAME);
+                                        const sameBoardsCount = Array.isArray(freshBoards) && freshBoards.length === boardsData.length;
+                                        const switchToNewUpdates = updatedNoteGdims.length > 0 && !document.getElementById('modal-body');
+                                        if (sameBoardsCount && !switchToNewUpdates) {
+                                            const updatedNotes = (await Promise.all(updatedNoteGdims.map(g => getFromDB(NOTE_STORE_NAME, g)))).filter(Boolean);
+                                            const touchedBoards = new Set([String(currentBoardFilter)]);
+                                            for (const uNote of updatedNotes) {
+                                                if (uNote.boardid) touchedBoards.add(String(uNote.boardid));
+                                                const idx = allNotesData.findIndex(n => (n.gdid && String(n.gdid) === String(uNote.gdid)) || (n.id && String(n.id) === String(uNote.id)));
+                                                if (idx !== -1) allNotesData[idx] = uNote;
+                                                else allNotesData.push(uNote);
+                                                if (typeof createNoteElement === 'function') {
+                                                    const newEl = await createNoteElement(uNote);
+                                                    const oldEl = document.querySelector(`.note[data-g="${uNote.gdid}"]`) || document.querySelector(`.note[data-i="${uNote.id}"]`);
+                                                    if (oldEl && newEl) oldEl.replaceWith(newEl);
+                                                    else if (newEl) notesContainer.prepend(newEl);
+                                                }
+                                            }
+                                            trackMaxIds(allNotesData);
+                                            refreshAfterBatch(touchedBoards);
+                                            partialApplied = true;
+                                        }
                                     }
-                                    await renderUI({ boardParseError: false });
+                                    if (!partialApplied) {
+                                        await fetchAllDataLocal();
+                                        if (updatedNoteGdims.length > 0 && !document.getElementById('modal-body')) {
+                                            currentBoardFilter = 'new-updates';
+                                        }
+                                        await renderUI({ boardParseError: false });
+                                    }
                                     showToast(useGoogleDb ? _('gdriveUpdatesFound').replace('{count}', updatedCount) : _('localUpdatesFound').replace('{count}', updatedCount), 5000);
                                 } else {
                                     console.log("[mainLogic] Background sync finished. No new updates.");
+                                    if (isManualRefresh && !forceFullSync) {
+                                        showToast(useGoogleDb ? (_('gdriveNoUpdates') || 'No new updates from Google Drive.') : (_('localNoUpdates') || 'No new updates from local disk.'), 3000);
+                                    }
                                 }
                             } catch (e) {
                                 console.error("[mainLogic] Background sync error:", e);
+                            } finally {
+                                if (typeof setRefreshBusy === 'function') setRefreshBusy(false);
                             }
                         };
                         if (!isSyncSuspended) runBackgroundSync();
@@ -36673,8 +36704,19 @@ function setRefreshBusy(on) {
     if (!btn) return;
     _refreshBusyCount = Math.max(0, _refreshBusyCount + (on ? 1 : -1));
     const busy = _refreshBusyCount > 0;
-    const img = btn.querySelector('img');
-    if (img) img.style.animation = busy ? 'spin 1.5s linear infinite' : '';
+    if (busy) {
+        if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
+        if (!document.getElementById('spin-animation-style')) {
+            const s = document.createElement('style');
+            s.id = 'spin-animation-style';
+            s.textContent = '@keyframes spin{to{transform:rotate(360deg)}}.spin-animation{animation:spin 1s linear infinite}';
+            document.head.appendChild(s);
+        }
+        btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="spin-animation"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    } else if (btn.dataset.originalHtml) {
+        btn.innerHTML = btn.dataset.originalHtml;
+        delete btn.dataset.originalHtml;
+    }
     btn.style.pointerEvents = busy ? 'none' : '';
     btn.classList.toggle('refresh-busy', busy);
     btn.setAttribute('aria-busy', busy ? 'true' : 'false');
