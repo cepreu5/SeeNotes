@@ -10302,7 +10302,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             dbSourceGlobal = 1; // 1: Google Drive
             dbNoteIdTypeGlobal = 'gdid';
         }
-        initializeLoad(!skipUiReset); // Resets state and shows the loader screen (skipped on manual refresh)
+        if (!skipUiReset) initializeLoad(true); // Resets state and shows the loader screen (skipped on manual refresh)
         if (isInitialSetupNeeded) {
             const loaderTitleEl = document.getElementById('loader-title');
             if (loaderTitleEl) loaderTitleEl.innerHTML = (_('dataFolderSelectionTitle') || '<b><big>CX Notes</big></b>');
@@ -10373,7 +10373,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             }
         }
         if (loaderFolderInfo) loaderFolderInfo.textContent = `(${activeFolderName})`;
-        if (loaderContainer) loaderContainer.style.display = 'block';
+        if (!skipUiReset && loaderContainer) loaderContainer.style.display = 'block';
         const loaderTitle = document.getElementById('loader-title'); // Element to display loader title
         updateModeButton(); // Актуализираме иконата за режим веднага
         if (useIndexedDb && dbExists && boardsCountInDb > 0) {
@@ -10464,6 +10464,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                     // Archive + IndexedDB mode
                     console.log("Mode: Archive + IndexedDB");
                     if (!dbExists || boardsCountInDb === 0) {
+                    if (skipUiReset) initializeLoad(true);
                         // DB is empty or does not exist, prompt for creation from archive
                         const confirmed = await showConfirmation(_('confirmCreateDbFromArh')); // "Искате ли да се създаде локална база?"
                         if (confirmed) {
@@ -10542,6 +10543,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                 // --- РЕЖИМ 2: С IndexedDB
                 console.log("Mode: Using IndexedDB");
                 if (!dbExists || boardsCountInDb === 0) {
+                    if (skipUiReset) initializeLoad(true);
                     // Първоначално създаване на базата данни
                     console.log("DB is empty or does not exist. Performing initial data load.");
                     if (loaderTitle) loaderTitle.textContent = _('dbManagementTitle');
@@ -18166,12 +18168,15 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         const clearBtn = document.querySelector('.search-btn-clear');
         if (clearBtn) clearBtn.style.display = 'none';
     }
+    const prevBoardFilter = currentBoardFilter;
     // Задаваме правилния филтър (числов id за Архив/ID-базирана база, gdid за другите)
     // Използваме dbNoteIdTypeGlobal, ако е налично, за да определим типа на връзката
     const useIdFilter = (typeof dbNoteIdTypeGlobal !== 'undefined' && dbNoteIdTypeGlobal === 'id') || useArhDb;
     currentBoardFilter = specialBoards.includes(boardId) ? boardId : (useIdFilter ? boardsData.find(b => b.gdid == boardId || b.id == boardId)?.id : boardId);
-    // --- Скриваме контейнера с бележки преди смяна на борда, за да избегнем мигане ---
-    notesContainer.style.visibility = 'hidden';
+    // --- Скриваме контейнера с бележки преди смяна на борда, за да избегнем мигане (само при реална смяна на борд) ---
+    if (String(prevBoardFilter) !== String(currentBoardFilter)) {
+        notesContainer.style.visibility = 'hidden';
+    }
     // --- Маркираме избрания борд и задаваме визуалното състояние (active + height). ---
     markBoardMenuSelection(buttonBoardId);
     // Обновяваме етикета за борд във fullscreen mode
@@ -28003,18 +28008,7 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
         return; // КЛЮЧОВА СТЪПКА: Прекратяваме функцията тук
     }
     // --- Оттук надолу е логиката за ПЪЛНО презареждане ---
-    // 1. Show spinner immediately
-    if (!rerenderOnlyMenu && loaderContainer) {
-        loaderContainer.style.display = 'block';
-        if (loaderText) loaderText.textContent = _('fetchingFromDb') || 'Loading...';
-    }
-    // Method 1: Clear immediately to save memory
-    if (!rerenderOnlyMenu) {
-        notesContainer.innerHTML = '';
-    }
-    // 2. Use setTimeout to allow browser to render the spinner
-    await new Promise(resolve => setTimeout(resolve, 50));
-
+    // Не показваме големия спинер при прерисуване, за да няма премигване на екрана (Refresh бутонът си има спинер).
     // 2.1 Optimization: Preload backgrounds before creating elements to avoid staggered loading
     await preloadNoteBackgrounds(allNotesData);
 
@@ -28038,17 +28032,25 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
     }
     // Update container
     if (!rerenderOnlyMenu) {
-        notesContainer.style.visibility = 'hidden'; // Hide container to prevent text-before-background flash
+        const hadNotes = notesContainer.children.length > 0;
+        if (!hadNotes) {
+            notesContainer.style.visibility = 'hidden'; // Hide container to prevent text-before-background flash
+        }
+        notesContainer.innerHTML = '';
         notesContainer.appendChild(fragment);
         // --- IMMEDIATE FILTER APPLICATION ---
         // Apply filters synchronously immediately after adding to DOM to prevent "flash" of all notes
         applyFilters();
         // --- Reveal container after backgrounds are decoded by the browser ---
-        requestAnimationFrame(() => {
+        if (!hadNotes) {
             requestAnimationFrame(() => {
-                notesContainer.style.visibility = '';
+                requestAnimationFrame(() => {
+                    notesContainer.style.visibility = '';
+                });
             });
-        });
+        } else {
+            notesContainer.style.visibility = '';
+        }
     }
     // Hide spinner - using requestAnimationFrame to ensure the browser has a chance to 
     // paint the newly added notes with their backgrounds before we remove the overlay.
