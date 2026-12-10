@@ -3842,10 +3842,6 @@ function setupSelectionLocking() {
 
 // Функция за инициализация на login страницата
 function initLoginPage() {
-    // Инициализираме KB Assistant веднага, за да следим версията (само ако не сме в състояние на грешка)
-    if (window.kbAssistant && !window.kbAssistant.isInitialized && !window.isAppErrorState) {
-        window.kbAssistant.init();
-    }
     const loginPage = document.getElementById('login-page');
     if (loginPage) loginPage.hidden = false;
     const loaderCont = document.getElementById('loader-container');
@@ -14038,6 +14034,7 @@ function renderLanguageSwitchers() {
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', async () => {
         try {
+            const hadController = !!navigator.serviceWorker.controller;
             // КОРЕКЦИЯ: Изчистваме старите или дублиращи се Service Workers
             const registrations = await navigator.serviceWorker.getRegistrations();
             for (let registration of registrations) {
@@ -14172,6 +14169,7 @@ if ('serviceWorker' in navigator) {
             // Reload when the new Service Worker takes control
             let refreshing = false;
             navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadController && !sessionStorage.getItem('swUpdateRefreshPending')) return;
                 if (!refreshing) {
                     // Clear the refresh flag once the new worker takes control
                     sessionStorage.removeItem('swUpdateRefreshPending');
