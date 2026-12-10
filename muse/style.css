@@ -644,7 +644,7 @@ main {
     background-size: 100% 100%;
     background-repeat: no-repeat;
     background-blend-mode: normal;
-    box-shadow: none;
+    box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23), 6px 10px 14px rgba(255, 255, 255, 0.65);
 }
 
 /* Временен клас, докато се генерира фона */
