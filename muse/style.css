@@ -615,7 +615,7 @@ main {
     /*background-color: var(--note-bg-0);*/
     font-size: var(--note-font-size);
     /* Set base font size for the whole note */
-    box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23), 6px 10px 14px rgba(255, 255, 255, 0.65);
+    box-shadow: 4px 6px 8px rgba(0, 0, 0, 0.45), 8px 12px 12px rgba(255, 255, 255, 0.55);
     /* Картата е границата на бележката: нищо не бива да се рисува извън нея (собственик,
        25.10.2026: „текста в бележката в борда излиза извън границите й"). Дългият текст се
        скролва вътре в .note-content; ако нещо все пак се разпъне над височината на картата,
@@ -644,7 +644,7 @@ main {
     background-size: 100% 100%;
     background-repeat: no-repeat;
     background-blend-mode: normal;
-    box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23), 6px 10px 14px rgba(255, 255, 255, 0.65);
+    box-shadow: 4px 6px 8px rgba(0, 0, 0, 0.45), 8px 12px 12px rgba(255, 255, 255, 0.55);
 }
 
 /* Временен клас, докато се генерира фона */
