@@ -12506,7 +12506,7 @@ function raiseNoteWindow(win) {
 // Like defaultNoteBg it lives in local storage; the profile carries it because 'singleNoteMode' is in
 // appSettingsKeys: only a profile save writes it (the checkbox does not), loading a profile applies it.
 function isSingleNoteMode() {
-    return localStorage.getItem('singleNoteMode') === 'true';
+    return localStorage.getItem('singleNoteMode') !== 'false';
 }
 
 // Блур от лентата (b3.65): дълго натискане или Ctrl/⌘+клик върху бутона за затваряне на всички
@@ -15482,7 +15482,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         if (e.target.closest('.nm-clock-preview-face, .nm-clock-preview') ||
             modalBody.dataset.nmClockPreview === 'true') return;
 
-        const clickToEditEnabled = localStorage.getItem('clickToEdit') !== 'false'; // Default true
+        const clickToEditEnabled = localStorage.getItem('clickToEdit') === 'true'; // Default false
         if (!clickToEditEnabled || options.readonly) return;
 
         // Calculate character index from click position
@@ -21815,7 +21815,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     // Автоматична защита: защитният екран излиза сам, когато приложението излезе от екрана.
     const autoProtectCheckbox = document.getElementById('auto-protect-checkbox');
     if (autoProtectCheckbox) {
-        autoProtectCheckbox.checked = localStorage.getItem('privacyAutoProtect') !== 'false';
+        autoProtectCheckbox.checked = localStorage.getItem('privacyAutoProtect') === 'true';
         autoProtectCheckbox.addEventListener('change', () => {
             localStorage.setItem('privacyAutoProtect', autoProtectCheckbox.checked);
             // Изключване, докато екранът е вдигнат: махаме го веднага.
@@ -21927,7 +21927,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     // Listeners for migrated settings
     const closeAfterSaveCheckbox = document.getElementById('close-after-save-checkbox');
     if (closeAfterSaveCheckbox) {
-        closeAfterSaveCheckbox.checked = localStorage.getItem('closeAfterSave') === 'true';
+        closeAfterSaveCheckbox.checked = localStorage.getItem('closeAfterSave') !== 'false';
         closeAfterSaveCheckbox.addEventListener('change', () => {
             localStorage.setItem('closeAfterSave', closeAfterSaveCheckbox.checked);
             showToast(_('settingSaved'), 2000);
@@ -22102,7 +22102,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     });
     // Single note: a shade under the open note blocks the rest of the page (as up to b1.81)
     if (singleNoteModeCheckbox) {
-        singleNoteModeCheckbox.checked = isSingleNoteMode(); // Default to false
+        singleNoteModeCheckbox.checked = isSingleNoteMode(); // Default to true
         singleNoteModeCheckbox.addEventListener('change', () => {
             localStorage.setItem('singleNoteMode', singleNoteModeCheckbox.checked.toString());
             // Не само updateSingleNoteOverlay: в режима лентата изчезва (собственикът, 25.10.2026), а
@@ -22164,7 +22164,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     }
     // Click to edit
     if (clickToEditCheckbox) {
-        clickToEditCheckbox.checked = localStorage.getItem('clickToEdit') !== 'false'; // Default to true
+        clickToEditCheckbox.checked = localStorage.getItem('clickToEdit') === 'true'; // Default to false
         clickToEditCheckbox.addEventListener('change', () => {
             localStorage.setItem('clickToEdit', clickToEditCheckbox.checked);
             showToast(_('settingSaved'), 2000);
@@ -34161,7 +34161,7 @@ function saveEditedNote(forceClose = false) {
     const modalBodyElem = document.getElementById('modal-body');
     if (!modalBodyElem) return;
     const saveWindow = activeNoteWindow; // the refresh after the save goes to this window, wherever the user is by then
-    const closeAfterSave = forceClose || (localStorage.getItem('closeAfterSave') === 'true');
+    const closeAfterSave = forceClose || (localStorage.getItem('closeAfterSave') !== 'false');
     if (closeAfterSave) {
         const contentModal = document.getElementById('content-modal');
         if (contentModal) contentModal.classList.remove('visible');
@@ -37301,7 +37301,7 @@ initNoteWindows();
 
     // Настройка „Автоматична защита“: по подразбиране е включена, значи ключът липсва.
     function privacyAutoProtectOn() {
-        try { return localStorage.getItem('privacyAutoProtect') !== 'false'; } catch (e) { return true; }
+        try { return localStorage.getItem('privacyAutoProtect') === 'true'; } catch (e) { return false; }
     }
 
     /* ===== Заключване след бездействие (b3.48) =====
