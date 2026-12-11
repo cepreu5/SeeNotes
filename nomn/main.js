@@ -36706,18 +36706,26 @@ function setRefreshBusy(on) {
     if (!btn) return;
     _refreshBusyCount = Math.max(0, _refreshBusyCount + (on ? 1 : -1));
     const busy = _refreshBusyCount > 0;
+    const img = btn.querySelector('img');
+    let spinner = btn.querySelector('.refresh-busy-spinner');
     if (busy) {
-        if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
         if (!document.getElementById('spin-animation-style')) {
             const s = document.createElement('style');
             s.id = 'spin-animation-style';
             s.textContent = '@keyframes spin{to{transform:rotate(360deg)}}.spin-animation{animation:spin 1s linear infinite}';
             document.head.appendChild(s);
         }
-        btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="spin-animation"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-    } else if (btn.dataset.originalHtml) {
-        btn.innerHTML = btn.dataset.originalHtml;
-        delete btn.dataset.originalHtml;
+        if (img) img.style.display = 'none';
+        if (!spinner) {
+            spinner = document.createElement('span');
+            spinner.className = 'refresh-busy-spinner';
+            spinner.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;';
+            spinner.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="spin-animation"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+            btn.appendChild(spinner);
+        }
+    } else {
+        if (spinner) spinner.remove();
+        if (img) img.style.display = '';
     }
     btn.style.pointerEvents = busy ? 'none' : '';
     btn.classList.toggle('refresh-busy', busy);
