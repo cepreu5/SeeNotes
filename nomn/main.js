@@ -14,7 +14,7 @@ let version = null;
 // при true обикновен клик в празното на горната ивица на картата показва JSON-а на бележката
 // (handleHeaderClick / showNoteDebugJson), а иконите на прикачените файлове показват своя JSON.
 // Заедно с това идват и записите в конзолата и бутонът „System Data” в Настройки.
-const debug = true;
+const debug = false;
 
 // Името на кеша носи версията: 'cx-notes-b5.01' или 'nomn-b5.01' -> 'Beta 5.01'.
 // В nomn префиксът е nomn-, затова и двата се приемат — иначе надписът в Настройки
@@ -3489,7 +3489,8 @@ async function readFolderConfigFromAppData() {
         if (response.status === 401) {
             const refresh = await refreshAuthToken(false);
             if (refresh && refresh.pass) {
-                response = await doFetch(refresh.tokenData.access_token);
+                activeToken = refresh.tokenData.access_token;
+                response = await doFetch(activeToken);
             }
         }
         if (!response.ok) {
@@ -3508,7 +3509,7 @@ async function readFolderConfigFromAppData() {
         const fileResponse = await fetch(
             `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             {
-                headers: { 'Authorization': `Bearer ${tokenData.access_token}` }
+                headers: { 'Authorization': `Bearer ${activeToken}` }
             }
         );
 
@@ -3519,6 +3520,7 @@ async function readFolderConfigFromAppData() {
 
         // Кешираме в localStorage за производителност
         localStorage.setItem('activeFolderId', config.activeFolderId);
+        if (config.activeFolderName) localStorage.setItem('active_folder_name', config.activeFolderName);
         localStorage.setItem('folderSetupMode', config.folderSetupMode);
         localStorage.setItem('folderSetupDone', config.folderSetupDone ? 'true' : 'false');
 
@@ -3534,7 +3536,7 @@ async function readFolderConfigFromAppData() {
  */
 async function writeFolderConfigToAppData(config) {
     try {
-        const tokenData = getStoredTokenData();
+        let tokenData = getStoredTokenData();
         if (!tokenData || !tokenData.access_token) {
             console.log('[writeFolderConfig] No token available');
             return false;
@@ -3573,7 +3575,10 @@ async function writeFolderConfigToAppData(config) {
                 `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`,
                 {
                     method: 'PATCH',
-                    headers: { 'Authorization': `Bearer ${tokenData.access_token}` },
+                    headers: {
+                        'Authorization': `Bearer ${tokenData.access_token}`,
+                        'Content-Type': 'application/json'
+                    },
                     body: configContent
                 }
             );
@@ -3591,7 +3596,10 @@ async function writeFolderConfigToAppData(config) {
                 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
                 {
                     method: 'POST',
-                    headers: { 'Authorization': `Bearer ${tokenData.access_token}` },
+                    headers: {
+                        'Authorization': `Bearer ${tokenData.access_token}`,
+                        'Content-Type': 'multipart/related; boundary=boundary'
+                    },
                     body: `--boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--boundary\r\nContent-Type: application/json\r\n\r\n${configContent}\r\n--boundary--`
                 }
             );
@@ -10464,7 +10472,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                     // Archive + IndexedDB mode
                     console.log("Mode: Archive + IndexedDB");
                     if (!dbExists || boardsCountInDb === 0) {
-                    if (skipUiReset) initializeLoad(true);
+                        if (skipUiReset) initializeLoad(true);
                         // DB is empty or does not exist, prompt for creation from archive
                         const confirmed = await showConfirmation(_('confirmCreateDbFromArh')); // "Искате ли да се създаде локална база?"
                         if (confirmed) {
@@ -11992,7 +12000,7 @@ function setNoteOpenPanel(noteObj, panel) {
     // не променяме файла в Drive/локалната папка и не използваме localStorage.
     const key = String(noteObj.gdid || noteObj.id || '');
     const previous = noteOpenPanelQueues.get(key) || Promise.resolve();
-    const task = previous.catch(() => {}).then(async () => {
+    const task = previous.catch(() => { }).then(async () => {
         if (!useIndexedDb) return;
         try {
             await bulkPutDB(NOTE_STORE_NAME, [noteObj], true);
