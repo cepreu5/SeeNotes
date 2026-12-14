@@ -180,6 +180,11 @@ function openGuideNoteTable(step, tries = 0) {
     cell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
 }
 
+function closeGuideNoteModal() {
+    const modal = document.getElementById('content-modal');
+    if (modal) modal.classList.remove('visible');
+    isTempNoteOpen = false;
+}
 function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     if (stepTimer) {
         clearTimeout(stepTimer);
@@ -203,7 +208,11 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         window.removeGuide();
         return;
     }
+    const prevStep = currentActiveStep;
     currentActiveStep = step;
+    if ((prevStep && prevStep.closeNote) || step.closeNote) {
+        closeGuideNoteModal();
+    }
 
     // Handle action: note (Create/Open temporary note)
     if (step.action === 'note') {

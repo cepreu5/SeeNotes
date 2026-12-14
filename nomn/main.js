@@ -14,7 +14,7 @@ let version = null;
 // при true обикновен клик в празното на горната ивица на картата показва JSON-а на бележката
 // (handleHeaderClick / showNoteDebugJson), а иконите на прикачените файлове показват своя JSON.
 // Заедно с това идват и записите в конзолата и бутонът „System Data” в Настройки.
-const debug = false;
+const debug = true;
 
 // Името на кеша носи версията: 'cx-notes-b5.01' или 'nomn-b5.01' -> 'Beta 5.01'.
 // В nomn префиксът е nomn-, затова и двата се приемат — иначе надписът в Настройки
@@ -6286,12 +6286,19 @@ function notesDbRecoveryMessage() {
  * @param {boolean} incremental - Ако е true, не изчиства store-a преди запис (put).
  * @returns {Promise<void>}
  */
+function isGuideDemoNote(n) {
+    return !!(n && (n.guideDemo || n.id === 'guide-demo-note' || n.gdid === 'guide-demo-note'));
+}
 async function bulkPutDB(storeName, data, incremental = false) {
     // Ако данните не са масив, ги превръщаме в такъв.
     if (data && !Array.isArray(data)) {
         data = [data];
     }
     if (!data || data.length === 0) return;
+    if (storeName === NOTE_STORE_NAME) {
+        data = data.filter(item => !isGuideDemoNote(item));
+        if (incremental && data.length === 0) return;
+    }
     const db = await openNotesDB();
     return new Promise((resolve, reject) => {
         try {
@@ -10873,7 +10880,12 @@ async function fetchAllDataLocal() {
     boardsData = bData || [];
     trackMaxBoardIds(boardsData);
     mediaData = mData || [];
-    allNotesData = nData || [];
+    const rawNotes = nData || [];
+    const leftoverDemo = rawNotes.filter(isGuideDemoNote);
+    allNotesData = rawNotes.filter(n => !isGuideDemoNote(n));
+    if (leftoverDemo.length && typeof deleteFromDB === 'function') {
+        leftoverDemo.forEach(n => { const k = n.gdid || n.id; if (k) deleteFromDB(NOTE_STORE_NAME, k).catch(() => { }); });
+    }
     trackMaxIds(allNotesData);
     dbSourceGlobal = dbSource;
     dbNoteIdTypeGlobal = dbNoteIdType;
@@ -11985,7 +11997,7 @@ function noteDataFromCard(noteElement) {
 }
 
 function setNoteOpenPanel(noteObj, panel) {
-    if (!noteObj) return Promise.resolve();
+    if (!noteObj || isGuideDemoNote(noteObj)) return Promise.resolve();
     const wanted = panel === 'clock' ? 'cl' : (panel === 'calendar' ? 'cal' : null);
     const current = getNoteUiState(noteObj.uiState).pan || null;
     if (current === wanted) return Promise.resolve();
@@ -17115,7 +17127,8 @@ function getCalBellAudioCtx() {
 
 // Политиката за автостарт пуска звук само след жест: първото докосване отключва контекста с тих импулс.
 function unlockCalBellAudio() {
-    document.removeEventListener('pointerdown', unlockCalBellAudio, true);
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    ['click', 'touchend', 'keydown'].forEach(evt => document.removeEventListener(evt, unlockCalBellAudio, true));
     try {
         const ctx = getCalBellAudioCtx();
         if (!ctx) return;
@@ -17995,7 +18008,7 @@ function startCalendarBellClock() {
         calendarBellTick(Date.now());
         calBellInterval = setInterval(() => calendarBellTick(Date.now()), CAL_BELL_TICK_MS);
     }, calBellMsToRoundMinute());
-    document.addEventListener('pointerdown', unlockCalBellAudio, true);
+    ['click', 'touchend', 'keydown'].forEach(evt => document.addEventListener(evt, unlockCalBellAudio, true));
 }
 
 // Тънка кука за проверките с изкуствен часовник.
@@ -19051,7 +19064,7 @@ function applyFilters() {
 
     // --- PROMO NOTE LOGIC: INSERT AT RANDOM PLACE ---
     // Skip this entire logic during initial load to prevent flickering before UI is stable
-    if (!isInitialLoad && localStorage.getItem('hideAssistant') !== 'true') {
+    if (!isInitialLoad && !window.isGuideActive && localStorage.getItem('hideAssistant') !== 'true') {
         const isDismissedInBoard = currentBoardFilter && localStorage.getItem(`dismissedPromo_${currentBoardFilter}`) === 'true';
 
         if (isDismissedInBoard) {
@@ -28492,6 +28505,15 @@ async function startAssistantGuide(options = {}) {
     const guideId = options.id || 'assistant-1';
     const entry = window.kbAssistant.kbData?.general?.find(e => e.id === guideId);
     if (!entry || !entry.guide) return false;
+    const hadVisiblePromo = !!(promoNoteElement && promoNoteElement.style.display !== 'none');
+    if (promoNoteElement) promoNoteElement.style.display = 'none';
+    if (hadVisiblePromo) {
+        window.addEventListener('guide-finished', () => {
+            if (promoNoteElement && !window.isGuideActive && (!currentBoardFilter || localStorage.getItem(`dismissedPromo_${currentBoardFilter}`) !== 'true')) {
+                promoNoteElement.style.display = 'flex';
+            }
+        }, { once: true });
+    }
     window.kbAssistant.showGuide(entry.guide);
     if (options.persistFlag !== false) {
         localStorage.setItem('guide', 'false');
