@@ -1948,35 +1948,8 @@ async function decryptLicenseToken() {
  */
 // Singleton promise to prevent multiple concurrent refresh attempts
 let refreshPromise = null;
-let silentRefreshRequiresInteraction = false;
-let lastManualLoginNoticeTime = 0;
-
-function hasLocalIndexedDbSession() {
-    const idbEnabled = (typeof useIndexedDb !== 'undefined' ? useIndexedDb : true) && localStorage.getItem('useIndexedDb') !== 'false';
-    return Boolean(idbEnabled && typeof dbExists !== 'undefined' && dbExists);
-}
-
-function suspendSyncForManualLogin(showNotice = true) {
-    isSyncSuspended = true;
-    if (typeof updateModeButton === 'function') updateModeButton();
-    if (showNotice && typeof showToast === 'function') {
-        const now = Date.now();
-        if (now - lastManualLoginNoticeTime > 60000) {
-            lastManualLoginNoticeTime = now;
-            showToast(_('syncSuspendedTooltip') || _('sessionExpired') || 'Session expired. Staying in local mode — click the sync icon to reconnect.', 4500);
-        }
-    }
-}
 
 async function refreshAuthToken(forcePopup = false, quiet = false) {
-    if (!forcePopup && silentRefreshRequiresInteraction) {
-        if (!quiet) notifyManualGoogleLoginRequired();
-        return { pass: false, error: { error: 'interaction_required' } };
-    }
-    if (!forcePopup && isSyncSuspended && !quiet) {
-        notifyManualGoogleLoginRequired();
-        return { pass: false, error: { error: 'sync_suspended' } };
-    }
     if (refreshPromise) return refreshPromise;
     refreshPromise = new Promise(async (resolve, reject) => {
         console.log("Refreshing auth token (quiet: " + quiet + ")...");
@@ -2006,16 +1979,12 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                 resolve({ pass: false, error: gisError });
                 return;
             }
-            let settled = false;
             const client = google.accounts.oauth2.initTokenClient({
                 client_id: CLIENT_ID,
                 scope: SCOPES,
                 callback: async (tokenResponse) => {
-                    if (settled) return;
-                    settled = true;
                     clearTimeout(requestTimeout);
                     if (tokenResponse && tokenResponse.access_token) {
-                        silentRefreshRequiresInteraction = false;
                         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
                         try {
                             const userInfoResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -2050,7 +2019,7 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                         if (sessionStorage.getItem('google_auth_token')) {
                             sessionStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
                         }
-                        const rememberMe = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') !== 'false';
+                        const rememberMe = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') === 'true';
                         if (rememberMe) {
                             localStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
                         } else if (!sessionStorage.getItem('google_auth_token')) {
@@ -2064,43 +2033,30 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                         resolve({ pass: true, tokenData: tokenWithTimestamp });
                     } else {
                         console.warn("Token refresh failed or closed:", tokenResponse);
-                        const errCode = tokenResponse && tokenResponse.error;
-                        if (!forcePopup && (errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
-                            silentRefreshRequiresInteraction = true;
-                        }
-                        if (!quiet && (!tokenResponse || errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
-                            notifyManualGoogleLoginRequired();
+                        if (tokenResponse && (tokenResponse.error === 'interaction_required' || tokenResponse.error === 'access_denied')) {
+                            if (!quiet) {
+                                if (typeof showToast === 'function') {
+                                    showToast(_('sessionExpired') || "Session expired. Please sign in again.", 5000);
+                                }
+                                setTimeout(() => {
+                                    if (!isSyncSuspended && typeof initLoginPage === 'function') initLoginPage();
+                                }, 1500);
+                            }
                         }
                         resolve({ pass: false, error: tokenResponse });
                     }
                 },
-                error_callback: (err) => {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(requestTimeout);
-                    console.warn("Token refresh GIS error:", err);
-                    if (!forcePopup) {
-                        silentRefreshRequiresInteraction = true;
-                    }
-                    if (!quiet) {
-                        notifyManualGoogleLoginRequired();
-                    }
-                    resolve({ pass: false, error: err });
-                }
             });
             const loginHint = sessionStorage.getItem('google_auth_email_hint') ||
                 localStorage.getItem('google_login_hint') ||
                 cachedLicenseEmailHint ||
                 (cachedLicenseData && cachedLicenseData.email_hint);
             const tokenOptions = {
-                prompt: forcePopup ? 'select_account' : ''
+                prompt: ''
             };
             if (loginHint) tokenOptions.hint = loginHint;
             const requestTimeout = setTimeout(() => {
-                if (settled) return;
-                settled = true;
                 console.warn("Token refresh timed out.");
-                if (!forcePopup) silentRefreshRequiresInteraction = true;
                 resolve({ pass: false, error: { error: 'timeout' } });
             }, 10000);
             client.requestAccessToken(tokenOptions);
@@ -2145,17 +2101,11 @@ function startBackgroundTokenRefresh() {
 }
 
 function notifyManualGoogleLoginRequired() {
-    if (hasLocalIndexedDbSession()) {
-        suspendSyncForManualLogin(true);
-        return;
-    }
-    const now = Date.now();
-    if (typeof showToast === 'function' && now - lastManualLoginNoticeTime > 60000) {
-        lastManualLoginNoticeTime = now;
+    if (typeof showToast === 'function') {
         showToast(_('sessionExpired') || "Session expired. Please sign in again.", 5000);
     }
     setTimeout(() => {
-        if (!hasLocalIndexedDbSession() && typeof initLoginPage === 'function') initLoginPage();
+        if (typeof initLoginPage === 'function') initLoginPage();
     }, 1500);
 }
 
@@ -2169,7 +2119,7 @@ let lastBackgroundRefreshFailedTime = 0;
 function scheduleProactiveTokenRefresh() {
     if (proactiveRefreshTimer) clearInterval(proactiveRefreshTimer);
     const checkAndRefreshToken = async () => {
-        if (isOffline || isSyncSuspended || silentRefreshRequiresInteraction || document.hidden) return;
+        if (isOffline || isSyncSuspended || document.hidden) return;
         if (Date.now() - lastBackgroundRefreshFailedTime < 300000) return;
         const storedToken = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
         if (!storedToken) return;
@@ -2188,9 +2138,6 @@ function scheduleProactiveTokenRefresh() {
                 } else {
                     console.warn("Token refresh did not succeed. Setting 5m cooldown.");
                     lastBackgroundRefreshFailedTime = Date.now();
-                    if (silentRefreshRequiresInteraction && hasLocalIndexedDbSession()) {
-                        suspendSyncForManualLogin(false);
-                    }
                 }
             } catch (e) {
                 console.warn("Token refresh failed. Setting 5m cooldown:", e);
@@ -4106,11 +4053,8 @@ async function completeInitialFolderSetup() {
 // =================================================================================
 async function authCallback(tokenResponse) {
     if (tokenResponse && tokenResponse.access_token) {
-        silentRefreshRequiresInteraction = false;
-        lastBackgroundRefreshFailedTime = 0;
         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
-        const rememberMeEl = document.getElementById('rememberMe');
-        const rememberMe = rememberMeEl ? rememberMeEl.checked : (localStorage.getItem('rememberMe') !== 'false');
+        const rememberMe = document.getElementById('rememberMe')?.checked;
         const storage = rememberMe ? localStorage : sessionStorage;
         storage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
         try {
@@ -4213,7 +4157,7 @@ async function gisLoaded() {
 document.addEventListener('DOMContentLoaded', async () => {
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
-        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
+        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') === 'true';
     }
     const kbFabButton = document.getElementById('kb-fab');
     if (kbFabButton) {
@@ -9041,10 +8985,9 @@ async function initLoginPage() {
     }
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
-        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
-        rememberMeCheckbox.onchange = () => {
+        rememberMeCheckbox.addEventListener('change', () => {
             localStorage.setItem('rememberMe', rememberMeCheckbox.checked);
-        };
+        });
     }
     const authorizeBtn = document.getElementById('authorize_button');
     if (authorizeBtn) {
@@ -9100,11 +9043,9 @@ async function handleAuthClick() {
             }
         });
     }
-    silentRefreshRequiresInteraction = false;
-    lastBackgroundRefreshFailedTime = 0;
     if (tokenClient) {
-        const rememberMe = localStorage.getItem('rememberMe') !== 'false';
-        const loginHint = localStorage.getItem('google_login_hint') || sessionStorage.getItem('google_auth_email_hint');
+        const rememberMe = localStorage.getItem('rememberMe') === 'true';
+        const loginHint = localStorage.getItem('google_login_hint');
         if (rememberMe && loginHint) {
             tokenClient.requestAccessToken({ hint: loginHint, scope: SCOPES });
         } else {
@@ -24265,7 +24206,7 @@ async function saveNoteCheckboxChange(noteObj) {
  * mb е тялото на модала, ако той показва точно тази бележка (иначе null).
  */
 async function writeNoteToSources(noteObj, mb) {
-    const updateGDriveNow = useGoogleDb && !isOffline && !isSyncSuspended;
+    const updateGDriveNow = useGoogleDb && !isOffline;
     const updateLocalFolderNow = (localStorage.getItem('updateLocalFolder') === 'true') && !isOffline;
     const useIndexedDbNow = localStorage.getItem('useIndexedDb') !== 'false';
     const modalShowsNote = !!mb && !mb.querySelector('textarea') &&
