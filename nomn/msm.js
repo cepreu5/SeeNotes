@@ -834,7 +834,14 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
   // Позициониране спрямо елемент
   const safeQueryTarget = (sel) => {
     if (!sel) return null;
-    try { return document.querySelector(sel); } catch (e) { return null; }
+    try {
+      const all = document.querySelectorAll(sel);
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) return el;
+      }
+      return all[0] || null;
+    } catch (e) { return null; }
   };
   let targetEl = safeQueryTarget(step.target);
   let scrollDelay = 0;

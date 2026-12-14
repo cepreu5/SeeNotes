@@ -69,7 +69,7 @@
                     "by": 100,
                     "bWidth": 295,
                     "bHeight": 80,
-                    "target": "#notes-container .note"
+                    "target": "#notes-container .note:not(.boards-note):not(.promo-note)"
                 },
                 "6": {
                     "action": "note",
