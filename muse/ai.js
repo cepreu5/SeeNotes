@@ -69,7 +69,7 @@
     const r = btn.getBoundingClientRect();
     m.style.left = Math.max(8, r.left - 80) + 'px';
     m.style.top = r.bottom + 6 + 'px';
-    [['summary', 'Обобщение'], ['expenses', 'Разходи в таблица']].forEach(
+    [['summary', 'Обобщение'], ['expenses', 'Разходи в таблица'], ['translate', 'Превод']].forEach(
       ([mode, label]) => {
         const item = document.createElement('button');
         item.textContent = label;
