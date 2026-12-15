@@ -24,8 +24,17 @@
         '</div>';
       document.body.appendChild(b);
       b.querySelector('#ai-close').addEventListener('click', () => b.remove());
-      b.querySelector('#ai-copy').addEventListener('click', () => {
-        navigator.clipboard && navigator.clipboard.writeText(lastResult);
+      b.querySelector('#ai-copy').addEventListener('click', (ev) => {
+        const btn = ev.currentTarget;
+        const done = () => {
+          btn.textContent = '✓';
+          setTimeout(() => (btn.textContent = 'Копирай'), 1200);
+        };
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(lastResult).then(done, done);
+        } else {
+          done();
+        }
       });
       b.querySelector('#ai-insert').addEventListener('click', () => {
         if (lastEditor && lastResult) {
