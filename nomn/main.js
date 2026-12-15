@@ -18150,6 +18150,25 @@ function attachNoteCountdown(clockEl, noteId) {
             '-webkit-touch-callout:none !important;-webkit-tap-highlight-color:transparent !important;}';
         document.head.appendChild(style);
     }
+    let dateEl = clockEl.querySelector('.clock-date-display');
+    if (!dateEl) {
+        dateEl = document.createElement('div');
+        dateEl.className = 'clock-date-display';
+        clockEl.appendChild(dateEl);
+    }
+    const syncClockDate = () => {
+        if (!clockEl.isConnected) return false;
+        const now = new Date();
+        const lang = (typeof currentLang !== 'undefined' && currentLang) ? currentLang : (localStorage.getItem('language') || 'en');
+        const locale = lang === 'bg' ? 'bg-BG' : lang;
+        const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(now);
+        dateEl.innerHTML = `${weekday}<br>${now.getDate()}`;
+        return true;
+    };
+    syncClockDate();
+    const dateInterval = setInterval(() => {
+        if (!syncClockDate()) clearInterval(dateInterval);
+    }, 30000);
 
     const key = noteTimerKey(noteId);
 
