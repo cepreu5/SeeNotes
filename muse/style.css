@@ -6898,3 +6898,15 @@ header.title-hidden > div:first-child {
 .note .note-footer * {
     color: #fff !important;
 }
+
+/* Бял шрифт и в отворената бележка (muse/). */
+.note-window .nw-modal-body,
+.note-window .nw-modal-body *,
+.note-window #note-edit-textarea,
+.note-window textarea {
+    color: #fff !important;
+}
+.note-window #note-edit-textarea,
+.note-window textarea {
+    caret-color: #fff;
+}
