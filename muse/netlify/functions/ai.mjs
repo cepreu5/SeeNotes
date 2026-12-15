@@ -1,50 +1,70 @@
 import { OpenRouter } from '@openrouter/sdk';
 
+const ALLOWED_ORIGIN = 'https://cx-notes.netlify.app';
+
 export default async (req) => {
-  if (req.method === 'GET') {
-    return Response.json({
-      gatewayKey: Boolean(process.env.NETLIFY_AI_GATEWAY_KEY),
-      gatewayUrl: Boolean(process.env.NETLIFY_AI_GATEWAY_URL),
-      openrouterKey: Boolean(process.env.OPENROUTER_API_KEY),
-      openrouterUrl: Boolean(process.env.OPENROUTER_BASE_URL),
-    });
+  const origin = req.headers.get('origin') || '';
+  const referer = req.headers.get('referer') || '';
+  if (origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
+    return Response.json(
+      { error: 'Тази функция приема заявки само от cx-notes.netlify.app.' },
+      { status: 403 }
+    );
   }
+
   if (req.method !== 'POST') {
-    return Response.json({ error: 'Use POST' }, { status: 405 });
+    return Response.json({ error: 'Използвай POST.' }, { status: 405 });
+  }
+
+  const apiKey =
+    process.env.OPENROUTER_API_KEY || process.env.NETLIFY_AI_GATEWAY_KEY;
+  if (!apiKey) {
+    return Response.json(
+      { error: 'Липсва OPENROUTER_API_KEY в настройките на Netlify.' },
+      { status: 500 }
+    );
   }
 
   let body;
   try {
     body = await req.json();
   } catch {
-    return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    return Response.json({ error: 'Невалиден JSON.' }, { status: 400 });
   }
 
   const text = String(body?.text || '').trim().slice(0, 8000);
   if (!text) {
-    return Response.json({ error: 'Missing text' }, { status: 400 });
+    return Response.json({ error: 'Липсва текст.' }, { status: 400 });
   }
 
-  const client = new OpenRouter({
-    apiKey: process.env.OPENROUTER_API_KEY || process.env.NETLIFY_AI_GATEWAY_KEY,
-    serverURL: process.env.OPENROUTER_BASE_URL || process.env.NETLIFY_AI_GATEWAY_URL,
-  });
-  const response = await client.chat.send({
-    chatRequest: {
-      model: 'deepseek/deepseek-v4.1-flash-1214',
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Ти си помощник в приложение за бележки. Отговаряй на български, кратко и ясно. Обобщи текста на бележката в най-много 3 изречения.',
-        },
-        { role: 'user', content: text },
-      ],
-      maxTokens: 400,
-    },
-  });
+  try {
+    const client = new OpenRouter({
+      apiKey,
+      serverURL:
+        process.env.OPENROUTER_BASE_URL || process.env.NETLIFY_AI_GATEWAY_URL,
+    });
+    const response = await client.chat.send({
+      chatRequest: {
+        model: 'deepseek/deepseek-v4.1-flash-1214',
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Ти си помощник в приложение за бележки. Отговаряй на български, кратко и ясно. Обобщи текста на бележката в най-много 3 изречения.',
+          },
+          { role: 'user', content: text },
+        ],
+        maxTokens: 400,
+      },
+    });
 
-  const result =
-    response?.choices?.[0]?.message?.content || 'Няма отговор от модела.';
-  return Response.json({ result });
+    const result =
+      response?.choices?.[0]?.message?.content || 'Няма отговор от модела.';
+    return Response.json({ result });
+  } catch (e) {
+    return Response.json(
+      { error: 'Грешка от модела: ' + (e?.message || 'неизвестна грешка') },
+      { status: 502 }
+    );
+  }
 };
