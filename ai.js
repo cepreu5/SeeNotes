@@ -1,0 +1,196 @@
+// AI бутон в редактора на бележки (само muse/): обобщение или извличане на
+// разходи в таблица през /.netlify/functions/ai (DeepSeek през OpenRouter).
+(function () {
+  let lastResult = '';
+  let lastEditor = null;
+
+  function box() {
+    let b = document.getElementById('ai-result-box');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'ai-result-box';
+      b.style.cssText =
+        'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);' +
+        'max-width:min(92vw,560px);max-height:60vh;overflow:auto;z-index:99999;' +
+        'background:#1b2030;color:#eee;border:1px solid #4a5578;border-radius:12px;' +
+        'padding:14px 16px;font:15px/1.5 system-ui,sans-serif;' +
+        'box-shadow:0 10px 30px rgba(0,0,0,.5)';
+      b.innerHTML =
+        '<button id="ai-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+        '<div id="ai-result-text" style="white-space:pre-wrap"></div>' +
+        '<div id="ai-actions" style="margin-top:12px;display:none;gap:8px">' +
+        '<button id="ai-insert" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Добави в бележката</button>' +
+        '<button id="ai-copy" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Копирай</button>' +
+        '</div>';
+      document.body.appendChild(b);
+      b.querySelector('#ai-close').addEventListener('click', () => b.remove());
+      b.querySelector('#ai-copy').addEventListener('click', (ev) => {
+        const btn = ev.currentTarget;
+        const done = () => {
+          btn.textContent = '✓';
+          setTimeout(() => b.remove(), 900);
+        };
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(lastResult).then(done, done);
+        } else {
+          done();
+        }
+      });
+      b.querySelector('#ai-insert').addEventListener('click', () => {
+        if (lastEditor && lastResult) {
+          const pos =
+            typeof lastEditor.selectionStart === 'number'
+              ? lastEditor.selectionStart
+              : lastEditor.value.length;
+          const before = lastEditor.value.slice(0, pos);
+          const after = lastEditor.value.slice(pos);
+          const insert =
+            (before && !before.endsWith('\n') ? '\n\n' : '') +
+            lastResult +
+            '\n';
+          lastEditor.value = before + insert + after;
+          lastEditor.focus();
+          const caret = before.length + insert.length;
+          lastEditor.setSelectionRange(caret, caret);
+          lastEditor.dispatchEvent(new Event('input', { bubbles: true }));
+          b.remove();
+        }
+      });
+    }
+    return b;
+  }
+
+  function show(text, withActions) {
+    const b = box();
+    b.querySelector('#ai-result-text').textContent = text;
+    b.querySelector('#ai-actions').style.display = withActions ? 'flex' : 'none';
+    b.querySelector('#ai-insert').style.display = lastEditor ? '' : 'none';
+  }
+
+  function menu(btn, run) {
+    document.getElementById('ai-menu')?.remove();
+    const m = document.createElement('div');
+    m.id = 'ai-menu';
+    m.style.cssText =
+      'position:fixed;z-index:99999;background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:10px;padding:6px;' +
+      'font:15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    const r = btn.getBoundingClientRect();
+    m.style.left = Math.max(8, r.left - 80) + 'px';
+    m.style.top = r.bottom + 6 + 'px';
+    [['summary', 'Обобщение'], ['expenses', 'Разходи в таблица'], ['translate', 'Превод']].forEach(
+      ([mode, label]) => {
+        const item = document.createElement('button');
+        item.textContent = label;
+        item.style.cssText =
+          'display:block;width:100%;text-align:left;background:none;border:none;' +
+          'color:#eee;padding:8px 12px;cursor:pointer;border-radius:6px';
+        item.addEventListener('click', () => {
+          m.remove();
+          run(mode);
+        });
+        m.appendChild(item);
+      }
+    );
+    document.body.appendChild(m);
+    setTimeout(
+      () =>
+        document.addEventListener(
+          'click',
+          () => document.getElementById('ai-menu')?.remove(),
+          { once: true, capture: true }
+        ),
+      0
+    );
+  }
+
+
+  function confirmSend(message, onApprove) {
+    document.getElementById('ai-confirm')?.remove();
+    const c = document.createElement('div');
+    c.id = 'ai-confirm';
+    c.style.cssText =
+      'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;' +
+      'max-width:min(92vw,440px);background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:12px;padding:18px;' +
+      'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    c.innerHTML =
+      '<div style="margin-bottom:16px"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button id="ai-refuse" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Отказ</button>' +
+      '<button id="ai-approve" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">Одобрявам</button>' +
+      '</div>';
+    c.firstChild.textContent = message;
+    document.body.appendChild(c);
+    c.querySelector('#ai-refuse').addEventListener('click', () => c.remove());
+    c.querySelector('#ai-approve').addEventListener('click', () => {
+      c.remove();
+      onApprove();
+    });
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('.nw-ai-btn');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const win = btn.closest('.note-window') || document;
+      const editor =
+        win.querySelector('#note-edit-textarea, textarea') ||
+        document.getElementById('note-edit-textarea');
+      const body = win.querySelector('.nw-modal-body');
+      let selected = '';
+      if (
+        editor &&
+        typeof editor.selectionStart === 'number' &&
+        editor.selectionEnd > editor.selectionStart
+      ) {
+        selected = editor.value
+          .slice(editor.selectionStart, editor.selectionEnd)
+          .trim();
+      }
+      if (!selected) {
+        selected = String(window.getSelection() || '').trim();
+      }
+      const text =
+        selected ||
+        (editor && editor.value ? editor.value : body ? body.innerText : '').trim();
+      lastEditor = editor && editor.value ? editor : null;
+
+      if (!text) {
+        show('Бележката е празна.', false);
+        return;
+      }
+
+      const message = selected
+        ? 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет'
+        : 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет';
+      confirmSend(message, () =>
+      menu(btn, async (mode) => {
+        btn.disabled = true;
+        show('Чакам отговор от модела...', false);
+        try {
+          const r = await fetch('/.netlify/functions/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, mode }),
+          });
+          const data = await r.json().catch(() => ({}));
+          lastResult = data.result || '';
+          show(
+            data.result || data.error || 'Грешка: ' + r.status,
+            Boolean(data.result)
+          );
+        } catch (err) {
+          show('Грешка при връзката: ' + err.message, false);
+        } finally {
+          btn.disabled = false;
+        }
+      }));
+    },
+    true
+  );
+})();
