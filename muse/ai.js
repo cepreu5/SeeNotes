@@ -83,6 +83,31 @@
     );
   }
 
+
+  function confirmSend(message, onApprove) {
+    document.getElementById('ai-confirm')?.remove();
+    const c = document.createElement('div');
+    c.id = 'ai-confirm';
+    c.style.cssText =
+      'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100000;' +
+      'max-width:min(92vw,440px);background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:12px;padding:18px;' +
+      'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    c.innerHTML =
+      '<div style="margin-bottom:16px"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button id="ai-refuse" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Отказ</button>' +
+      '<button id="ai-approve" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">Одобрявам</button>' +
+      '</div>';
+    c.firstChild.textContent = message;
+    document.body.appendChild(c);
+    c.querySelector('#ai-refuse').addEventListener('click', () => c.remove());
+    c.querySelector('#ai-approve').addEventListener('click', () => {
+      c.remove();
+      onApprove();
+    });
+  }
+
   document.addEventListener(
     'click',
     (e) => {
@@ -96,9 +121,22 @@
         win.querySelector('#note-edit-textarea, textarea') ||
         document.getElementById('note-edit-textarea');
       const body = win.querySelector('.nw-modal-body');
-      const text = (
-        editor && editor.value ? editor.value : body ? body.innerText : ''
-      ).trim();
+      let selected = '';
+      if (
+        editor &&
+        typeof editor.selectionStart === 'number' &&
+        editor.selectionEnd > editor.selectionStart
+      ) {
+        selected = editor.value
+          .slice(editor.selectionStart, editor.selectionEnd)
+          .trim();
+      }
+      if (!selected) {
+        selected = String(window.getSelection() || '').trim();
+      }
+      const text =
+        selected ||
+        (editor && editor.value ? editor.value : body ? body.innerText : '').trim();
       lastEditor = editor && editor.value ? editor : null;
 
       if (!text) {
@@ -106,6 +144,10 @@
         return;
       }
 
+      const message = selected
+        ? 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет'
+        : 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет';
+      confirmSend(message, () =>
       menu(btn, async (mode) => {
         btn.disabled = true;
         show('Чакам отговор от модела...', false);
@@ -126,7 +168,7 @@
         } finally {
           btn.disabled = false;
         }
-      });
+      }));
     },
     true
   );
