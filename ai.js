@@ -3,7 +3,7 @@
 (function () {
   let lastResult = '';
   let lastEditor = null;
-
+  const t = (key, fallback) => (typeof _ === 'function' && _(key)) || fallback;
   function box() {
     let b = document.getElementById('ai-result-box');
     if (!b) {
@@ -19,8 +19,8 @@
         '<button id="ai-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
         '<div id="ai-result-text" style="white-space:pre-wrap"></div>' +
         '<div id="ai-actions" style="margin-top:12px;display:none;gap:8px">' +
-        '<button id="ai-insert" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Добави в бележката</button>' +
-        '<button id="ai-copy" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Копирай</button>' +
+        '<button id="ai-insert" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer"></button>' +
+        '<button id="ai-copy" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer"></button>' +
         '</div>';
       document.body.appendChild(b);
       b.querySelector('#ai-close').addEventListener('click', () => b.remove());
@@ -64,7 +64,10 @@
     const b = box();
     b.querySelector('#ai-result-text').textContent = text;
     b.querySelector('#ai-actions').style.display = withActions ? 'flex' : 'none';
-    b.querySelector('#ai-insert').style.display = lastEditor ? '' : 'none';
+    const insertBtn = b.querySelector('#ai-insert');
+    insertBtn.textContent = t('aiInsertToNote', 'Insert into note');
+    insertBtn.style.display = lastEditor ? '' : 'none';
+    b.querySelector('#ai-copy').textContent = t('aiCopy', 'Copy');
   }
 
   function menu(btn, run) {
@@ -78,7 +81,7 @@
     const r = btn.getBoundingClientRect();
     m.style.left = Math.max(8, r.left - 80) + 'px';
     m.style.top = r.bottom + 6 + 'px';
-    [['summary', 'Обобщение'], ['expenses', 'Разходи в таблица'], ['translate', 'Превод']].forEach(
+    [['summary', t('aiModeSummary', 'Summary')], ['expenses', t('aiModeExpenses', 'Expenses table')], ['translate', t('aiModeTranslate', 'Translate')]].forEach(
       ([mode, label]) => {
         const item = document.createElement('button');
         item.textContent = label;
@@ -117,10 +120,12 @@
     c.innerHTML =
       '<div style="margin-bottom:16px"></div>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end">' +
-      '<button id="ai-refuse" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Отказ</button>' +
-      '<button id="ai-approve" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">Одобрявам</button>' +
+      '<button id="ai-refuse" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer"></button>' +
+      '<button id="ai-approve" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer"></button>' +
       '</div>';
     c.firstChild.textContent = message;
+    c.querySelector('#ai-refuse').textContent = t('aiRefuse', 'Cancel');
+    c.querySelector('#ai-approve').textContent = t('aiApprove', 'Approve');
     document.body.appendChild(c);
     c.querySelector('#ai-refuse').addEventListener('click', () => c.remove());
     c.querySelector('#ai-approve').addEventListener('click', () => {
@@ -161,17 +166,16 @@
       lastEditor = editor && editor.value ? editor : null;
 
       if (!text) {
-        show('Бележката е празна.', false);
+        show(t('aiEmptyNote', 'The note is empty.'), false);
         return;
       }
-
       const message = selected
-        ? 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет'
-        : 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет';
+        ? t('aiConfirmSelected', 'The selected text will be sent to an AI service on the internet')
+        : t('aiConfirmNote', 'The note text will be sent to an AI service on the internet');
       confirmSend(message, () =>
       menu(btn, async (mode) => {
         btn.disabled = true;
-        show('Чакам отговор от модела...', false);
+        show(t('aiWaiting', 'Waiting for model response...'), false);
         try {
           const r = await fetch('/.netlify/functions/ai', {
             method: 'POST',
@@ -181,11 +185,11 @@
           const data = await r.json().catch(() => ({}));
           lastResult = data.result || '';
           show(
-            data.result || data.error || 'Грешка: ' + r.status,
+            data.result || data.error || t('aiErrorStatus', 'Error: ') + r.status,
             Boolean(data.result)
           );
         } catch (err) {
-          show('Грешка при връзката: ' + err.message, false);
+          show(t('aiConnectionError', 'Connection error: ') + err.message, false);
         } finally {
           btn.disabled = false;
         }
