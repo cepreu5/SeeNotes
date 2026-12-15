@@ -173,10 +173,7 @@
         btn.disabled = true;
         show('Чакам отговор от модела...', false);
         try {
-          const apiBase = /^(127\.0\.0\.1|localhost)$/.test(location.hostname)
-            ? 'https://cx-notes.netlify.app'
-            : '';
-          const r = await fetch(apiBase + '/.netlify/functions/ai', {
+          const r = await fetch('/.netlify/functions/ai', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text, mode }),

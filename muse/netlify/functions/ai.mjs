@@ -5,27 +5,15 @@ const ALLOWED_ORIGIN = 'https://cx-notes.netlify.app';
 export default async (req) => {
   const origin = req.headers.get('origin') || '';
   const referer = req.headers.get('referer') || '';
-  const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin);
-  if (!isLocal && origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
+  if (origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
     return Response.json(
       { error: 'Тази функция приема заявки само от cx-notes.netlify.app.' },
       { status: 403 }
     );
   }
 
-  const cors = {
-    'Access-Control-Allow-Origin': origin || ALLOWED_ORIGIN,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  };
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: cors });
-  }
   if (req.method !== 'POST') {
-    return Response.json(
-      { error: 'Използвай POST.' },
-      { status: 405, headers: cors }
-    );
+    return Response.json({ error: 'Използвай POST.' }, { status: 405 });
   }
 
   const apiKey =
@@ -86,7 +74,7 @@ export default async (req) => {
       msg.reasoning ||
       'Няма отговор от модела. Причина: ' +
         (response?.choices?.[0]?.finish_reason || 'неизвестна');
-    return Response.json({ result }, { headers: cors });
+    return Response.json({ result });
   } catch (e) {
     return Response.json(
       { error: 'Грешка от модела: ' + (e?.message || 'неизвестна грешка') },
