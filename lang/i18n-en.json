@@ -20,7 +20,7 @@
     "searchPlaceholder": "Type text",
     "reloadButtonTooltip": "Reload",
     "signoutButtonTooltip": "Sign Out",
-    "installAppTooltip": "Install App",
+    "installAppTooltip": "Install the app with this button",
     "modeButtonTooltip": "Mode",
     "copyTooltip": "Copy content",
     "copyCodeBtn": "Copy code",
@@ -299,7 +299,7 @@
     "remainingDays": "Remaining Days",
     "newVersionAvailable": "New version available!",
     "refreshNow": "Refresh",
-    "installPromptPlaceholder": "Install the application",
+    "installPromptPlaceholder": "Install the application ➟",
     "closeAfterSaveLabel": "Close after save:",
     "updateLocalFolderLabel": "Update:",
     "checkEmptyBoardsLabel": "Check for empty boards:",
@@ -640,5 +640,9 @@
     "passNeededToSave": "The note is not saved without a password.",
     "noteLocked": "Note locked.",
     "noteUnlocked": "Note unlocked.",
-    "exportMdLockedNote": "_The body of this note is locked and is not included in the export._"
+    "exportMdLockedNote": "_The body of this note is locked and is not included in the export._",
+    "colorFilterTooltip": "Filter by background color",
+    "colorFilterBoardTitle": "Colored",
+    "paletteCopyTooltip": "Copy colors (text, text background, note background)",
+    "paletteApplyBrushTooltip": "Apply saved color"
 }
