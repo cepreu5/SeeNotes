@@ -13,8 +13,19 @@ export default async (req) => {
     );
   }
 
+  const cors = {
+    'Access-Control-Allow-Origin': origin || ALLOWED_ORIGIN,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  };
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: cors });
+  }
   if (req.method !== 'POST') {
-    return Response.json({ error: 'Използвай POST.' }, { status: 405 });
+    return Response.json(
+      { error: 'Използвай POST.' },
+      { status: 405, headers: cors }
+    );
   }
 
   const apiKey =
@@ -75,7 +86,7 @@ export default async (req) => {
       msg.reasoning ||
       'Няма отговор от модела. Причина: ' +
         (response?.choices?.[0]?.finish_reason || 'неизвестна');
-    return Response.json({ result });
+    return Response.json({ result }, { headers: cors });
   } catch (e) {
     return Response.json(
       { error: 'Грешка от модела: ' + (e?.message || 'неизвестна грешка') },
