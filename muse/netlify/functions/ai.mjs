@@ -17,7 +17,10 @@ export default async (req) => {
     return Response.json({ error: 'Missing text' }, { status: 400 });
   }
 
-  const client = new OpenRouter();
+  const client = new OpenRouter({
+    apiKey: process.env.OPENROUTER_API_KEY,
+    serverURL: process.env.OPENROUTER_BASE_URL,
+  });
   const response = await client.chat.send({
     chatRequest: {
       model: 'deepseek/deepseek-v4.1-flash-1214',
