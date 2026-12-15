@@ -6888,3 +6888,13 @@ header.title-hidden > div:first-child {
 .note-week-debug-json {
     justify-self: end;
 }
+
+/* Бял шрифт на бележките (muse/): неоновият скин е тъмен и текстът се чете трудно. */
+.note,
+.note .note-title,
+.note .note-content,
+.note .note-content *,
+.note .note-footer,
+.note .note-footer * {
+    color: #fff !important;
+}
