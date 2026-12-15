@@ -61,5 +61,5 @@
     } finally {
       btn.disabled = false;
     }
-  });
+  }, true);
 })();
