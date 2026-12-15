@@ -60,12 +60,17 @@ export default async (req) => {
           },
           { role: 'user', content: text },
         ],
-        maxTokens: mode === 'expenses' ? 1200 : 400,
+        maxTokens: mode === 'expenses' ? 4000 : 1000,
       },
     });
 
+    const msg = response?.choices?.[0]?.message || {};
     const result =
-      response?.choices?.[0]?.message?.content || 'Няма отговор от модела.';
+      msg.content ||
+      msg.reasoning_content ||
+      msg.reasoning ||
+      'Няма отговор от модела. Причина: ' +
+        (response?.choices?.[0]?.finish_reason || 'неизвестна');
     return Response.json({ result });
   } catch (e) {
     return Response.json(
