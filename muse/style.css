@@ -6910,3 +6910,11 @@ header.title-hidden > div:first-child {
 .note-window textarea {
     caret-color: #fff;
 }
+
+/* Бели бутони в хедъра на отворената бележка (muse/). */
+.note-window .modal-header-toolbar,
+.note-window .modal-header-toolbar button,
+.note-window .modal-header-toolbar .modal-close,
+.note-window .modal-header-toolbar svg {
+    color: #fff !important;
+}
