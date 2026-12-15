@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CX Notes AI тест</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #10131a; color: #eee; }
+  textarea { width: 100%; min-height: 160px; box-sizing: border-box; font-size: 16px; }
+  button { font-size: 16px; padding: 10px 18px; margin: 12px 0; }
+  #out { white-space: pre-wrap; background: #1b2030; padding: 12px; border-radius: 8px; min-height: 60px; }
+</style>
+</head>
+<body>
+<h1>CX Notes AI тест</h1>
+<p>Постави текст на бележка и натисни бутона. Текстът се праща към DeepSeek през Netlify AI Gateway.</p>
+<textarea id="text" placeholder="Текст на бележка..."></textarea>
+<br>
+<button id="btn">Обобщи с AI</button>
+<div id="out"></div>
+<script>
+document.getElementById('btn').addEventListener('click', async () => {
+  const out = document.getElementById('out');
+  const text = document.getElementById('text').value.trim();
+  if (!text) { out.textContent = 'Първо постави текст.'; return; }
+  out.textContent = 'Чакам отговор от модела...';
+  try {
+    const r = await fetch('/.netlify/functions/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    });
+    const data = await r.json();
+    out.textContent = data.result || data.error || ('Грешка: ' + r.status);
+  } catch (e) {
+    out.textContent = 'Грешка при връзката: ' + e.message;
+  }
+});
+</script>
+</body>
+</html>

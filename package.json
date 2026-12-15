@@ -1,0 +1,8 @@
+{
+  "name": "seenotes",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@openrouter/sdk": "^1.5.233"
+  }
+}
