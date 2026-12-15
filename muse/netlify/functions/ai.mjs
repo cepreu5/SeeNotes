@@ -5,7 +5,8 @@ const ALLOWED_ORIGIN = 'https://cx-notes.netlify.app';
 export default async (req) => {
   const origin = req.headers.get('origin') || '';
   const referer = req.headers.get('referer') || '';
-  if (origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
+  const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin);
+  if (!isLocal && origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
     return Response.json(
       { error: 'Тази функция приема заявки само от cx-notes.netlify.app.' },
       { status: 403 }
