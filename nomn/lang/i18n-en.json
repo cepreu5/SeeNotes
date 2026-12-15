@@ -644,5 +644,18 @@
     "colorFilterTooltip": "Filter by background color",
     "colorFilterBoardTitle": "Colored",
     "paletteCopyTooltip": "Copy colors (text, text background, note background)",
-    "paletteApplyBrushTooltip": "Apply saved color"
+    "paletteApplyBrushTooltip": "Apply saved color",
+    "aiInsertToNote": "Insert into note",
+    "aiCopy": "Copy",
+    "aiModeSummary": "Summary",
+    "aiModeExpenses": "Expenses table",
+    "aiModeTranslate": "Translate",
+    "aiRefuse": "Cancel",
+    "aiApprove": "Approve",
+    "aiEmptyNote": "The note is empty.",
+    "aiConfirmSelected": "The selected text will be sent to an AI service on the internet",
+    "aiConfirmNote": "The note text will be sent to an AI service on the internet",
+    "aiWaiting": "Waiting for model response...",
+    "aiErrorStatus": "Error: ",
+    "aiConnectionError": "Connection error: "
 }
