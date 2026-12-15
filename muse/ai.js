@@ -28,7 +28,7 @@
         const btn = ev.currentTarget;
         const done = () => {
           btn.textContent = '✓';
-          setTimeout(() => (btn.textContent = 'Копирай'), 1200);
+          setTimeout(() => b.remove(), 900);
         };
         if (navigator.clipboard) {
           navigator.clipboard.writeText(lastResult).then(done, done);
