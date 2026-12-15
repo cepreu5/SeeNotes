@@ -1,6 +1,14 @@
 import { OpenRouter } from '@openrouter/sdk';
 
 export default async (req) => {
+  if (req.method === 'GET') {
+    return Response.json({
+      gatewayKey: Boolean(process.env.NETLIFY_AI_GATEWAY_KEY),
+      gatewayUrl: Boolean(process.env.NETLIFY_AI_GATEWAY_URL),
+      openrouterKey: Boolean(process.env.OPENROUTER_API_KEY),
+      openrouterUrl: Boolean(process.env.OPENROUTER_BASE_URL),
+    });
+  }
   if (req.method !== 'POST') {
     return Response.json({ error: 'Use POST' }, { status: 405 });
   }
@@ -18,8 +26,8 @@ export default async (req) => {
   }
 
   const client = new OpenRouter({
-    apiKey: process.env.OPENROUTER_API_KEY,
-    serverURL: process.env.OPENROUTER_BASE_URL,
+    apiKey: process.env.OPENROUTER_API_KEY || process.env.NETLIFY_AI_GATEWAY_KEY,
+    serverURL: process.env.OPENROUTER_BASE_URL || process.env.NETLIFY_AI_GATEWAY_URL,
   });
   const response = await client.chat.send({
     chatRequest: {
