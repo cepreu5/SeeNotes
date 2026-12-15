@@ -54,24 +54,30 @@ body:not(.app-ready) #kb-fab {
 body.open-notes-bar-visible #kb-loading-panel {
     bottom: calc(80px + var(--open-notes-bar-h) + 8px);
 }
+
 body.open-notes-bar-visible .board-filter-popup {
     bottom: calc(20px + var(--open-notes-bar-h) + 8px);
 }
+
 body.open-notes-bar-visible #scrollTopBtn {
     bottom: calc(20px + var(--open-notes-bar-h) + 8px);
 }
+
 body.open-notes-bar-visible #selection-bar {
     bottom: calc(0px + var(--open-notes-bar-h) + 8px);
 }
+
 /* Съобщенията („Прикачено: ...") излизат точно на долния ръб - иначе лентата ги закрива. */
 body.open-notes-bar-visible .toast-notification {
     bottom: calc(0px + var(--open-notes-bar-h) + 8px);
 }
+
 /* Иконата на асистента не се вдига от лентата (b5.70): тя се вижда само когато няма отворена бележка,
    а лентата се показва само при отворена бележка - значи двете никога не са на екрана заедно. */
 body.open-notes-bar-visible #add-note-fab {
     bottom: calc(10px + var(--open-notes-bar-h) + 8px);
 }
+
 /* Разпънатата бележка (b2.75; поправено в b3.40). Собственикът (24.10.2026): „extended mode на
    бележката трябва да се съобразява с наличието на лента, защото бутоните на бележката се скриват
    зад нея (когато я има)“.
@@ -1271,6 +1277,7 @@ code {
     line-height: 0;
     text-decoration: none;
 }
+
 :is(.note-content, #modal-body, .nw-modal-body) .nm-img-shot {
     display: block;
     width: 100%;
@@ -1296,6 +1303,7 @@ code {
     text-decoration: none;
     vertical-align: top;
 }
+
 :is(.note-content, #modal-body, .nw-modal-body) .nm-yt-card .nm-yt-thumb {
     display: block;
     width: 100%;
@@ -1303,6 +1311,7 @@ code {
     aspect-ratio: 16 / 9;
     object-fit: cover;
 }
+
 :is(.note-content, #modal-body, .nw-modal-body) .nm-yt-play {
     position: absolute;
     inset: 0;
@@ -1314,6 +1323,7 @@ code {
     background: rgba(0, 0, 0, 0.55);
     border: 2px solid rgba(255, 255, 255, 0.9);
 }
+
 :is(.note-content, #modal-body, .nw-modal-body) .nm-yt-play::after {
     content: '';
     position: absolute;
@@ -1558,8 +1568,8 @@ code {
     padding: 0;
 }
 
-.note-title-truncated .nm-inline-img.is-missing > *,
-.note-title-truncated .nm-inline-img.is-unavailable > * {
+.note-title-truncated .nm-inline-img.is-missing>*,
+.note-title-truncated .nm-inline-img.is-unavailable>* {
     display: none;
 }
 
@@ -2096,7 +2106,7 @@ code {
 
 /* --- Бутони за навигация в модала --- */
 .modal-nav-btn {
-    font-size: 24px;
+    font-size: 28px;
     /*font-weight: bold;*/
 }
 
@@ -2426,7 +2436,6 @@ code {
 
 /* Prevent text selection in board menu items */
 .board-filter-link
-
 /* Restore lift effect for active items in dropdown menu */
 
 
@@ -2618,7 +2627,7 @@ code {
         align-items: center;
     }
 
-    header > div:first-child {
+    header>div:first-child {
         order: 1;
     }
 
@@ -2686,7 +2695,7 @@ code {
         flex-wrap: nowrap;
     }
 
-/* Responsive layout for settings modal on small screens */
+    /* Responsive layout for settings modal on small screens */
 
     .zoom-control-wrapper {
         flex-direction: column;
@@ -2767,13 +2776,13 @@ code {
     order: 2;
 }
 
-    /* Ensure settings modal is above Ko-fi widget on mobile
+/* Ensure settings modal is above Ko-fi widget on mobile
     #settings-modal {
         z-index: 100000000 !important;
     } */
 
-    /* Превключва грида за сортиране в една колона на тесни екрани */
-    
+/* Превключва грида за сортиране в една колона на тесни екрани */
+
 
 
 /* Toast Notification */
@@ -3411,7 +3420,7 @@ code {
 }
 
 /* Хедърът и имената на дните не се свиват и не се скролират - те са постоянната рамка. */
-#calendar-container.calendar-scroll-box > div:first-child {
+#calendar-container.calendar-scroll-box>div:first-child {
     flex: 0 0 auto;
 }
 
@@ -3421,7 +3430,7 @@ code {
 }
 
 /* Мрежата живее в собствената си кутия и се скролира в нея, без да мърда страницата. */
-#calendar-container.calendar-scroll-box > .calendar-grid-scroll {
+#calendar-container.calendar-scroll-box>.calendar-grid-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -4211,7 +4220,7 @@ body.selection-locked .note.active-selection-note .note-content {
 
 /* Close: its own cell in row 1, so it is fully visible and clickable at every width, while the
    button row to its left shrinks and scrolls under its own edge. */
-.modal-header-toolbar > .modal-close {
+.modal-header-toolbar>.modal-close {
     grid-column: 3;
     grid-row: 1;
     justify-self: end;
@@ -4238,7 +4247,7 @@ body.selection-locked .note.active-selection-note .note-content {
 
 /* Base styles for individual toolbar components to ensure consistency */
 .modal-header-buttons button,
-.modal-header-toolbar > .modal-close,
+.modal-header-toolbar>.modal-close,
 .modal-nav-btn,
 .modal-header-btn {
     position: static !important;
@@ -4440,8 +4449,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 /* ▦ table fields: the content editor becomes text pieces + read-only table fields in place.
    The note textarea stays underneath (hidden) as the source of truth. */
-.is-table-split > :is(#note-edit-textarea, .nw-note-edit-textarea),
-.is-table-split > :is(#note-edit-textarea-backdrop, .nw-note-edit-textarea-backdrop) {
+.is-table-split> :is(#note-edit-textarea, .nw-note-edit-textarea),
+.is-table-split> :is(#note-edit-textarea-backdrop, .nw-note-edit-textarea-backdrop) {
     visibility: hidden;
 }
 
@@ -4548,7 +4557,7 @@ body.selection-locked .note.active-selection-note .note-content {
     margin: 6px 10px;
 }
 
-.note-table-field-seg > .note-table-field {
+.note-table-field-seg>.note-table-field {
     position: relative;
     z-index: 2;
     width: 100%;
@@ -5004,11 +5013,13 @@ body.selection-locked .note.active-selection-note .note-content {
     padding: 18px 8px;
     box-sizing: border-box;
 }
+
 .nm-clock-preview .clock {
     flex: 0 0 200px;
     transform: scale(.9);
     transform-origin: center;
 }
+
 .clock {
     width: 200px;
     height: 200px;
@@ -5159,8 +5170,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 /* b3.62: нищо в панела не може да излезе извън рамката му — на телефон полето за час и „Задай“
    излизаха от панела, когато браузърът поиска повече ширина за час и AM/PM. */
-.note-timer-picker > *,
-.note-timer-body > * {
+.note-timer-picker>*,
+.note-timer-body>* {
     min-width: 0;
     max-width: 100%;
 }
@@ -5338,24 +5349,28 @@ body.selection-locked .note.active-selection-note .note-content {
     -moz-appearance: textfield;
     outline: none;
 }
+
 .note-timer-custom-minutes::-webkit-inner-spin-button,
 .note-timer-custom-minutes::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
 }
+
 .note-timer-custom-minutes::placeholder {
-    color: rgba(255,255,255,.72);
+    color: rgba(255, 255, 255, .72);
     opacity: 1;
 }
+
 .note-timer-market-open svg {
     display: block;
     width: 19px;
     height: 19px;
     margin: 0 auto;
 }
+
 .note-timer-market-open {
     color: #1df52f;
-    border-color: rgba(29,245,47,.45);
+    border-color: rgba(29, 245, 47, .45);
 }
 
 .note-timer-stop {
@@ -5479,14 +5494,17 @@ body.selection-locked .note.active-selection-note .note-content {
     z-index: 1000;
     pointer-events: none;
 }
+
 #note-windows-layer:empty {
     display: none;
 }
+
 /* Скрита бележка (b2.70): прозорецът остава отворен, но не се вижда и не прихваща кликове.
    Класът 'visible' значи „отворена" и затова скриването НЕ го маха - то не е затваряне. */
 .note-window.note-window-hidden {
     display: none !important;
 }
+
 .note-window.modal-overlay,
 .note-window.modal-overlay.visible {
     background: transparent;
@@ -5495,17 +5513,21 @@ body.selection-locked .note.active-selection-note .note-content {
     pointer-events: none;
     display: block;
 }
+
 .note-window.modal-overlay .modal-content-box {
     position: absolute;
     pointer-events: none;
 }
+
 .note-window.modal-overlay.visible .modal-content-box {
     pointer-events: auto;
 }
+
 .note-window.note-window-moving .modal-content-box {
     transition: none;
     user-select: none;
 }
+
 /* --- Мобилна клавиатура (2.0x) -------------------------------------------------------------------
    При фокус в поле на бележката тя застава на горния ръб и се скъсява до мястото, което реално се
    вижда над клавиатурата. Досега таванът беше 55vh - число, което не знае колко е висока клавиатурата:
@@ -5532,6 +5554,7 @@ body.selection-locked .note.active-selection-note .note-content {
     height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
     max-height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
 }
+
 /* Разпъването по ширина, докато се пише (Настройки -> „Разпъване при редактиране", по подразбиране
    включено). Лявото стои на 0 по същата причина като top: инлайн left не се пипа, значи след
    клавиатурата бележката се връща на мястото си. */
@@ -5540,6 +5563,7 @@ body.selection-locked .note.active-selection-note .note-content {
     width: 100% !important;
     max-width: 100% !important;
 }
+
 /* The quiet trace after a background sync took the new text in, and the question when it could not. */
 .note-window-sync-trace {
     position: absolute;
@@ -5556,9 +5580,11 @@ body.selection-locked .note.active-selection-note .note-content {
     opacity: 1;
     transition: opacity 0.6s ease;
 }
+
 .note-window-sync-trace.is-fading {
     opacity: 0;
 }
+
 .note-window-sync-banner {
     display: flex;
     flex-wrap: wrap;
@@ -5574,9 +5600,11 @@ body.selection-locked .note.active-selection-note .note-content {
     position: relative;
     z-index: 10002;
 }
+
 .note-window-sync-banner span {
     flex: 1 1 160px;
 }
+
 .note-window-sync-banner button {
     font: inherit;
     padding: 3px 10px;
@@ -5586,11 +5614,13 @@ body.selection-locked .note.active-selection-note .note-content {
     color: #222;
     cursor: pointer;
 }
+
 /* "Close all notes": one more square in the boards menu grid, next to Reorder / Fullscreen. */
 #close-all-notes-btn {
     font-size: 1.5em;
     line-height: 1;
 }
+
 /* Single note mode (b1.83): the shade under the top note window, as the one modal had it before b1.82.
    It sits inside #note-windows-layer right below the top window (main.js places it), so it takes
    every press meant for the list, the boards or any other note window; a press on it closes the note. */
@@ -5603,6 +5633,7 @@ body.selection-locked .note.active-selection-note .note-content {
     -webkit-backdrop-filter: blur(5px);
     backdrop-filter: blur(5px);
 }
+
 #single-note-overlay.visible {
     display: block;
 }
@@ -5631,9 +5662,11 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Слоят на прозорците не приема кликове; лентата приема своите. */
     pointer-events: auto;
 }
+
 #open-notes-bar.is-visible {
     display: flex;
 }
+
 .open-notes-bar-strip {
     flex: 1 1 auto;
     min-width: 0;
@@ -5647,11 +5680,13 @@ body.selection-locked .note.active-selection-note .note-content {
     scrollbar-width: none;
     -ms-overflow-style: none;
 }
+
 .open-notes-bar-strip::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
 }
+
 .open-notes-bar-tile {
     position: relative;
     flex: 0 0 40px;
@@ -5689,6 +5724,7 @@ body.selection-locked .note.active-selection-note .note-content {
     -webkit-tap-highlight-color: transparent;
     transition: transform 0.15s ease;
 }
+
 /* Плъзганата плочка: леко повдигната над останалите, за да се вижда коя се мести. Сянката е през
    filter, а не през box-shadow: плочката е с overflow: hidden (миниатюрата се реже по ъглите), значи
    външна сянка на самата кутия не се вижда. */
@@ -5699,6 +5735,7 @@ body.selection-locked .note.active-selection-note .note-content {
     cursor: grabbing;
     filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
 }
+
 /* Кантът и контурът се рисуват на ::after, а НЕ като box-shadow на самата плочка: когато плочката
    има миниатюра, <img> покрива цялата ѝ площ и сянката на елемента остава ПОД картинката - точно
    там, където контурът трябва да се вижда, той изчезва. ::after е последната нарисувана кутия в
@@ -5716,11 +5753,13 @@ body.selection-locked .note.active-selection-note .note-content {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
     transition: box-shadow 0.15s ease;
 }
+
 /* Активната бележка: жълт контур 2px, изцяло върху плочката. Под жълтото има тънка тъмна линия -
    иначе жълтото изчезва върху бледа жълта бележка (#FBFF86 е цвят по подразбиране). */
 .open-notes-bar-tile.is-active::after {
     box-shadow: inset 0 0 0 2px #FFD400, inset 0 0 0 3px rgba(0, 0, 0, 0.45);
 }
+
 .open-notes-bar-letters {
     position: absolute;
     inset: 0;
@@ -5743,6 +5782,7 @@ body.selection-locked .note.active-selection-note .note-content {
     padding: 0 1px;
     user-select: none;
 }
+
 .open-notes-bar-thumb {
     position: absolute;
     inset: 0;
@@ -5753,6 +5793,7 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Картинката е под контура (::after е с по-висок z-index), за да не закрива жълтото. */
     z-index: 1;
 }
+
 /* Съдържанието на плочката не приема показалеца (b2.88): жестът винаги попада върху САМАТА плочка,
    а не върху <img>. Иначе дълъг натиск върху плочка със снимка отваряше родното меню на картинката
    (собственикът, 25.10.2026: „ако на плочката има снимка ... се показва стандартното меню за
@@ -5766,19 +5807,24 @@ body.selection-locked .note.active-selection-note .note-content {
     -webkit-user-drag: none;
     pointer-events: none;
 }
+
 .open-notes-bar-tile.has-thumb .open-notes-bar-thumb {
     display: block;
 }
+
 .open-notes-bar-tile.has-thumb .open-notes-bar-letters {
     display: none;
 }
+
 /* Скрита бележка: плочката е приглушена - клик на нея я връща на екрана. */
 .open-notes-bar-tile.is-hidden {
     opacity: 0.55;
 }
+
 .open-notes-bar-tile.is-hidden:hover {
     opacity: 0.8;
 }
+
 .open-notes-bar-hide,
 .open-notes-bar-close {
     flex: 0 0 40px;
@@ -5795,15 +5841,18 @@ body.selection-locked .note.active-selection-note .note-content {
     color: #fff;
     cursor: pointer;
 }
+
 .open-notes-bar-hide {
     background: #455A64;
     color: #fff;
     cursor: pointer;
 }
+
 .open-notes-bar-hide:hover,
 .open-notes-bar-close:hover {
     background: #607D8B;
 }
+
 /* Блурът, вдигнат от самата лента (дълго натискане / Ctrl+клик на бутона за затваряне), се вижда
    на бутона: жълтият контур е същият цвят като контура на активната плочка, значи се разчита без
    обяснение. По-тъмният фон пази бутона различен и когато мишката не е върху него. */
@@ -5812,6 +5861,7 @@ body.selection-locked .note.active-selection-note .note-content {
     background: #37474F;
     box-shadow: inset 0 0 0 2px #FFD400, inset 0 0 0 3px rgba(0, 0, 0, 0.45);
 }
+
 .open-notes-bar-hide svg,
 .open-notes-bar-close svg {
     width: 22px;
@@ -5836,14 +5886,17 @@ body.selection-locked .note.active-selection-note .note-content {
     justify-content: center;
     cursor: pointer;
 }
+
 /* В края на лентата стрелката нататък е неактивна, но остава на мястото си - иначе плочките подскачат. */
 .open-notes-bar-scroll:disabled {
     opacity: .35;
     cursor: default;
 }
+
 .open-notes-bar-scroll[hidden] {
     display: none;
 }
+
 .open-notes-bar-scroll svg {
     width: 10px;
     height: 10px;
@@ -5859,6 +5912,7 @@ body.selection-locked .note.active-selection-note .note-content {
         opacity: 0.2;
     }
 }
+
 /* --- МАСОВ ИЗБОР НА БЕЛЕЖКИ (b2.36) --- */
 /* Отметката е елемент в реда на кабарчето, точно преди кръгчето за закачане, и заема неговото
    място: на избраните карти кръгчето се скрива с display: none, а отметката е неговият пряк
@@ -6185,9 +6239,18 @@ body.selection-locked .note.active-selection-note .note-content {
     appearance: none;
 }
 
-.nm-inline-menu-row:hover { background: #ece9e2; }
-.nm-inline-menu-row:active { background: #e4e0d7; }
-.nm-inline-menu-row:focus-visible { outline: 2px solid #3a6ff0; outline-offset: 1px; }
+.nm-inline-menu-row:hover {
+    background: #ece9e2;
+}
+
+.nm-inline-menu-row:active {
+    background: #e4e0d7;
+}
+
+.nm-inline-menu-row:focus-visible {
+    outline: 2px solid #3a6ff0;
+    outline-offset: 1px;
+}
 
 /* Преглед: първият ред, синият - същият ход като днешния клик върху плочката. */
 .nm-inline-menu-row.is-preview {
@@ -6196,7 +6259,9 @@ body.selection-locked .note.active-selection-note .note-content {
     color: #2d5ad0;
 }
 
-.nm-inline-menu-row.is-preview:hover { background: rgba(58, 111, 240, .16); }
+.nm-inline-menu-row.is-preview:hover {
+    background: rgba(58, 111, 240, .16);
+}
 
 .nm-inline-menu-chip {
     display: block;
@@ -6217,7 +6282,9 @@ body.selection-locked .note.active-selection-note .note-content {
     color: #2d5ad0;
 }
 
-.nm-inline-menu-row.is-insert:hover { background: #e4ebfc; }
+.nm-inline-menu-row.is-insert:hover {
+    background: #e4ebfc;
+}
 
 /* Махни: маха само това място от текста, файлът остава в лентата. */
 .nm-inline-menu-row.is-remove {
@@ -6226,7 +6293,9 @@ body.selection-locked .note.active-selection-note .note-content {
     color: #9d3f37;
 }
 
-.nm-inline-menu-row.is-remove:hover { background: rgba(180, 83, 74, .14); }
+.nm-inline-menu-row.is-remove:hover {
+    background: rgba(180, 83, 74, .14);
+}
 
 /* Отказ: връща ширината от отварянето на менюто. Неутрален, за да не се бърка с „Махни", което
    маха снимката от текста (червеното е запазено за него). */
@@ -6237,7 +6306,9 @@ body.selection-locked .note.active-selection-note .note-content {
     font-weight: 600;
 }
 
-.nm-inline-menu-row.is-cancel:hover { background: #e8e5dd; }
+.nm-inline-menu-row.is-cancel:hover {
+    background: #e8e5dd;
+}
 
 .nm-inline-menu-row:disabled,
 .nm-inline-menu-row.is-disabled {
@@ -6348,7 +6419,7 @@ body.selection-locked .note.active-selection-note .note-content {
     overflow-y: auto;
 }
 
-:is(#modal-body, .nw-modal-body).nm-edit-with-strip > .nm-attach-strip {
+:is(#modal-body, .nw-modal-body).nm-edit-with-strip>.nm-attach-strip {
     flex: 0 0 auto;
     margin-top: 6px;
     padding: 6px 0 2px;
@@ -6508,14 +6579,14 @@ header {
     /* Заглавието отстъпва първо: не се свива под 90px, за да не остане накъсан иконом */
     /* Заглавието пази естествената си ширина и НЕ се свива — иначе остава накъсано до 100px.
        Когато не се побира, syncHeaderTitleFit() го скрива с .title-hidden. */
-    header > div:first-child {
+    header>div:first-child {
         order: 1;
         flex: 0 0 auto;
         min-width: 0;
         overflow: hidden;
     }
 
-    header > div:first-child h1 {
+    header>div:first-child h1 {
         font-size: 1.5rem;
         white-space: nowrap;
         overflow: hidden;
@@ -6546,7 +6617,7 @@ header {
 }
 
 /* Няма място за заглавието — скрива се, за да остане полето поне 20 знака. Класът се слага от JS. */
-header.title-hidden > div:first-child {
+header.title-hidden>div:first-child {
     /* !important, защото блокът на заглавието носи inline style="display:flex" в HTML-а */
     display: none !important;
 }
@@ -6872,19 +6943,23 @@ header.title-hidden > div:first-child {
     cursor: pointer;
     z-index: 20;
 }
+
 .note-debug-json-btn:hover,
 .note-debug-json-btn:focus-visible {
     background: #fff;
     outline: 2px solid rgba(0, 0, 0, .35);
 }
+
 .clock .note-clock-debug-json {
     position: absolute;
     top: -7px;
     right: -7px;
 }
+
 .note-week-calendar-header.has-debug-json {
     grid-template-columns: 24px minmax(0, 1fr) 24px 18px 24px 28px;
 }
+
 .note-week-debug-json {
     justify-self: end;
 }
@@ -6906,6 +6981,7 @@ header.title-hidden > div:first-child {
 .note-window textarea {
     color: #fff !important;
 }
+
 .note-window #note-edit-textarea,
 .note-window textarea {
     caret-color: #fff;
