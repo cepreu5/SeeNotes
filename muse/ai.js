@@ -29,8 +29,20 @@
       });
       b.querySelector('#ai-insert').addEventListener('click', () => {
         if (lastEditor && lastResult) {
-          lastEditor.value =
-            lastEditor.value.replace(/\s+$/, '') + '\n\n' + lastResult + '\n';
+          const pos =
+            typeof lastEditor.selectionStart === 'number'
+              ? lastEditor.selectionStart
+              : lastEditor.value.length;
+          const before = lastEditor.value.slice(0, pos);
+          const after = lastEditor.value.slice(pos);
+          const insert =
+            (before && !before.endsWith('\n') ? '\n\n' : '') +
+            lastResult +
+            '\n';
+          lastEditor.value = before + insert + after;
+          lastEditor.focus();
+          const caret = before.length + insert.length;
+          lastEditor.setSelectionRange(caret, caret);
           lastEditor.dispatchEvent(new Event('input', { bubbles: true }));
           b.remove();
         }
