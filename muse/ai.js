@@ -1,65 +1,133 @@
-// AI бутон в редактора на бележки (само muse/): обобщава отворената бележка
-// през /.netlify/functions/ai (DeepSeek през OpenRouter).
+// AI бутон в редактора на бележки (само muse/): обобщение или извличане на
+// разходи в таблица през /.netlify/functions/ai (DeepSeek през OpenRouter).
 (function () {
-  function showResult(text) {
-    let box = document.getElementById('ai-result-box');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'ai-result-box';
-      box.style.cssText =
+  let lastResult = '';
+  let lastEditor = null;
+
+  function box() {
+    let b = document.getElementById('ai-result-box');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'ai-result-box';
+      b.style.cssText =
         'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);' +
-        'max-width:min(92vw,560px);max-height:50vh;overflow:auto;z-index:99999;' +
+        'max-width:min(92vw,560px);max-height:60vh;overflow:auto;z-index:99999;' +
         'background:#1b2030;color:#eee;border:1px solid #4a5578;border-radius:12px;' +
-        'padding:14px 16px;font:15px/1.5 system-ui,sans-serif;white-space:pre-wrap;' +
+        'padding:14px 16px;font:15px/1.5 system-ui,sans-serif;' +
         'box-shadow:0 10px 30px rgba(0,0,0,.5)';
-      const close = document.createElement('button');
-      close.textContent = '×';
-      close.style.cssText =
-        'float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px';
-      close.addEventListener('click', () => box.remove());
-      box.appendChild(close);
-      const body = document.createElement('div');
-      body.id = 'ai-result-text';
-      box.appendChild(body);
-      document.body.appendChild(box);
+      b.innerHTML =
+        '<button id="ai-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+        '<div id="ai-result-text" style="white-space:pre-wrap"></div>' +
+        '<div id="ai-actions" style="margin-top:12px;display:none;gap:8px">' +
+        '<button id="ai-insert" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Добави в бележката</button>' +
+        '<button id="ai-copy" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">Копирай</button>' +
+        '</div>';
+      document.body.appendChild(b);
+      b.querySelector('#ai-close').addEventListener('click', () => b.remove());
+      b.querySelector('#ai-copy').addEventListener('click', () => {
+        navigator.clipboard && navigator.clipboard.writeText(lastResult);
+      });
+      b.querySelector('#ai-insert').addEventListener('click', () => {
+        if (lastEditor && lastResult) {
+          lastEditor.value =
+            lastEditor.value.replace(/\s+$/, '') + '\n\n' + lastResult + '\n';
+          lastEditor.dispatchEvent(new Event('input', { bubbles: true }));
+          b.remove();
+        }
+      });
     }
-    document.getElementById('ai-result-text').textContent = text;
+    return b;
   }
 
-  document.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.nw-ai-btn');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
+  function show(text, withActions) {
+    const b = box();
+    b.querySelector('#ai-result-text').textContent = text;
+    b.querySelector('#ai-actions').style.display = withActions ? 'flex' : 'none';
+    b.querySelector('#ai-insert').style.display = lastEditor ? '' : 'none';
+  }
 
-    const win = btn.closest('.note-window') || document;
-    const editor =
-      win.querySelector('#note-edit-textarea, textarea') ||
-      document.getElementById('note-edit-textarea');
-    const body = win.querySelector('.nw-modal-body');
-    const text = (
-      editor && editor.value ? editor.value : body ? body.innerText : ''
-    ).trim();
+  function menu(btn, run) {
+    document.getElementById('ai-menu')?.remove();
+    const m = document.createElement('div');
+    m.id = 'ai-menu';
+    m.style.cssText =
+      'position:fixed;z-index:99999;background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:10px;padding:6px;' +
+      'font:15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    const r = btn.getBoundingClientRect();
+    m.style.left = Math.max(8, r.left - 80) + 'px';
+    m.style.top = r.bottom + 6 + 'px';
+    [['summary', 'Обобщение'], ['expenses', 'Разходи в таблица']].forEach(
+      ([mode, label]) => {
+        const item = document.createElement('button');
+        item.textContent = label;
+        item.style.cssText =
+          'display:block;width:100%;text-align:left;background:none;border:none;' +
+          'color:#eee;padding:8px 12px;cursor:pointer;border-radius:6px';
+        item.addEventListener('click', () => {
+          m.remove();
+          run(mode);
+        });
+        m.appendChild(item);
+      }
+    );
+    document.body.appendChild(m);
+    setTimeout(
+      () =>
+        document.addEventListener(
+          'click',
+          () => document.getElementById('ai-menu')?.remove(),
+          { once: true, capture: true }
+        ),
+      0
+    );
+  }
 
-    if (!text) {
-      showResult('Бележката е празна.');
-      return;
-    }
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('.nw-ai-btn');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
 
-    btn.disabled = true;
-    showResult('Чакам отговор от модела...');
-    try {
-      const r = await fetch('/.netlify/functions/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+      const win = btn.closest('.note-window') || document;
+      const editor =
+        win.querySelector('#note-edit-textarea, textarea') ||
+        document.getElementById('note-edit-textarea');
+      const body = win.querySelector('.nw-modal-body');
+      const text = (
+        editor && editor.value ? editor.value : body ? body.innerText : ''
+      ).trim();
+      lastEditor = editor && editor.value ? editor : null;
+
+      if (!text) {
+        show('Бележката е празна.', false);
+        return;
+      }
+
+      menu(btn, async (mode) => {
+        btn.disabled = true;
+        show('Чакам отговор от модела...', false);
+        try {
+          const r = await fetch('/.netlify/functions/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, mode }),
+          });
+          const data = await r.json().catch(() => ({}));
+          lastResult = data.result || '';
+          show(
+            data.result || data.error || 'Грешка: ' + r.status,
+            Boolean(data.result)
+          );
+        } catch (err) {
+          show('Грешка при връзката: ' + err.message, false);
+        } finally {
+          btn.disabled = false;
+        }
       });
-      const data = await r.json().catch(() => ({}));
-      showResult(data.result || data.error || 'Грешка: ' + r.status);
-    } catch (err) {
-      showResult('Грешка при връзката: ' + err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  }, true);
+    },
+    true
+  );
 })();
