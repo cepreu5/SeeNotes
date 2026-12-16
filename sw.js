@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b1.14';
+const CACHE_NAME = 'nomn-b1.15';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -402,8 +402,10 @@ self.addEventListener('fetch', (event) => {
               return new Response(
                 '<!doctype html><meta charset="utf-8"><title>CX Notes</title>' +
                 '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
-                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes</div>' +
-                '<script>setTimeout(function(){try{window.close()}catch(e){}},250)<\/script>',
+                'background:#111;color:#eee;font:16px system-ui,sans-serif">' +
+                '<div id="msg" style="display:none">Записано в CX Notes</div>' +
+                '<script>try{window.open("","_self");window.close()}catch(e){}' +
+                'setTimeout(function(){var m=document.getElementById("msg");if(m)m.style.display="block";},300)<\/script>',
                 { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
               );
             }

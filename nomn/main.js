@@ -6928,7 +6928,6 @@ async function handleShareTarget(externalData = null) {
 // --- Support for LaunchQueue (Modern browsers like Chrome/Edge) ---
 if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (launchParams) => {
-        appendShareDebug({ stage: 'launchQueue', note: 'launchQueue', targetURL: launchParams.targetURL || '', files: launchParams.files ? launchParams.files.length : 0 });
         if (launchParams.targetURL) {
             const url = new URL(launchParams.targetURL);
             const shareId = url.searchParams.get('share_id');
