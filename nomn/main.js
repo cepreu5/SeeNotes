@@ -6951,7 +6951,23 @@ if ('launchQueue' in window) {
         }
         if (launchParams.files && launchParams.files.length > 0 && !shareHandlingInProgress) {
             const pending = await takePendingShare();
-            if (pending) await handleShareTarget(pending);
+            if (pending) {
+                await handleShareTarget(pending);
+                return;
+            }
+            const directFiles = [];
+            for (const fh of launchParams.files) {
+                try { directFiles.push(await fh.getFile()); } catch (e) { }
+            }
+            if (directFiles.length > 0 && typeof showModal === 'function') {
+                noteId++;
+                noteNumord++;
+                showModal({ raw: '📷', format: null, color: getDefaultNoteBg(), boardId: currentBoardFilter, id: noteId, isNewNote: true });
+                setTimeout(() => { document.getElementById('note-edit-btn')?.click(); }, 150);
+                if (!IS_DEMO_MODE && typeof attachFilesToModal === 'function') {
+                    setTimeout(() => { attachFilesToModal(directFiles); }, 300);
+                }
+            }
         }
     });
 }
