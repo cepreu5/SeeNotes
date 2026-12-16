@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b1.16';
+const CACHE_NAME = 'nomn-b1.14';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -402,13 +402,8 @@ self.addEventListener('fetch', (event) => {
               return new Response(
                 '<!doctype html><meta charset="utf-8"><title>CX Notes</title>' +
                 '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
-                'background:transparent;color:#eee;font:15px system-ui,sans-serif">' +
-                '<div id="msg" style="display:none;background:#1b2030;border:1px solid #4a5578;border-radius:12px;padding:18px 24px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.45)">' +
-                '<div style="margin-bottom:12px">Записано в CX Notes</div>' +
-                '<button onclick="try{window.open(\'\',\'_self\');window.close()}catch(e){}" style="padding:6px 16px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">OK</button>' +
-                '</div>' +
-                '<script>try{window.open("","_self");window.close()}catch(e){}' +
-                'setTimeout(function(){try{window.resizeTo(320,180)}catch(e){}var m=document.getElementById("msg");if(m)m.style.display="block";},150)<\/script>',
+                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes</div>' +
+                '<script>setTimeout(function(){try{window.close()}catch(e){}},250)<\/script>',
                 { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
               );
             }
