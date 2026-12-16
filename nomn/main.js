@@ -432,7 +432,7 @@ if ('serviceWorker' in navigator) {
 
 // Връщане към приложението след замразяване: ако е останало неприето споделяне, взимаме го.
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') handleShareTarget();
+    if (document.visibilityState === 'visible' && !shareHandlingInProgress) handleShareTarget();
 });
 // --- Debug Listener for Service Worker logs ---
 // const swDebugChannel = new BroadcastChannel('sw_debug_channel');
@@ -6879,7 +6879,7 @@ async function handleShareTarget(externalData = null) {
     }
     // Какво е взело приложението — влиза в същия дебъг панел, за да се вижда на телефона дали
     // файлът е стигнал до бележката, а не само до service worker-а.
-    appendShareDebug({
+    await appendShareDebug({
         stage: 'app',
         note: 'приложението взе споделянето',
         sid: data && data.sid ? data.sid : '?',

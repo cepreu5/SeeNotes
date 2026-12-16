@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b1.13';
+const CACHE_NAME = 'nomn-b1.14';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -12,8 +12,8 @@ const ASSETS_TO_CACHE = [
   './manifest.webmanifest',
   './style.css',
   './mainn.js',
+  './ai.js',
   './fs.js',
-  './a1.js',
   './languages.json',
   './lang/i18n-bg.json',
   './lang/i18n-en.json',
@@ -36,17 +36,17 @@ const ASSETS_TO_CACHE = [
   './CXNotes384.png',
   './CXNotes192.png',
   './CXNotes512.png',
-  './Board.png',
-  './Frame.png',
-  './Frame.jpg',
-  './Note.jpg',
-  './stl1_1.png',
-  './stl2_1.png',
-  './stl3_1.png',
-  './wy1_1.png',
-  './wb1_1.png',
-  './wg1_1.png',
-  './wr1_1.png',
+  './skin/Board.png',
+  './skin/Frame.png',
+  './skin/Frame.jpg',
+  './skin/notebg.jpg',
+  './skin/note5.png',
+  './skin/note6.png',
+  './skin/note7.png',
+  './skin/note4.png',
+  './skin/note3.png',
+  './skin/note1.png',
+  './skin/note2.png',
   './msm/msm-assist.png',
   './user-icon.png',
   './msm/1.png',
@@ -294,7 +294,10 @@ self.addEventListener('fetch', (event) => {
           const text = (formData.get('shared_text') || '').toString();
           const sharedUrl = (formData.get('shared_url') || '').toString();
           const allImageParts = formData.getAll('shared_image');
-          const imageFiles = allImageParts.filter(f => f && f.size > 0);
+          let imageFiles = allImageParts.filter(f => f && f.size > 0);
+          if (imageFiles.length > 1 && imageFiles.some(f => f.type && f.type !== 'image/bmp' && f.type.startsWith('image/'))) {
+            imageFiles = imageFiles.filter(f => !(f.name === 'shared_image.bmp' && f.type === 'image/bmp'));
+          }
           const sid = 'sh-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 
           // Всички части, както са дошли — преди филтъра по размер. Част с размер 0
