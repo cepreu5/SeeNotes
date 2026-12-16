@@ -6928,16 +6928,30 @@ async function handleShareTarget(externalData = null) {
 // --- Support for LaunchQueue (Modern browsers like Chrome/Edge) ---
 if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (launchParams) => {
-        if (!launchParams.targetURL) return;
-        const url = new URL(launchParams.targetURL);
-        const params = {
-            shared_title: url.searchParams.get('shared_title'),
-            shared_text: url.searchParams.get('shared_text'),
-            shared_url: url.searchParams.get('shared_url'),
-            shared_image: url.searchParams.get('shared_image')
-        };
-        if (params.shared_title || params.shared_text || params.shared_url || (params.shared_image && parseInt(params.shared_image, 10) > 0)) {
-            handleShareTarget(params);
+        if (launchParams.targetURL) {
+            const url = new URL(launchParams.targetURL);
+            const shareId = url.searchParams.get('share_id');
+            if (shareId) {
+                const payload = await takePendingShare(shareId);
+                if (payload) {
+                    await handleShareTarget(payload);
+                    return;
+                }
+            }
+            const params = {
+                shared_title: url.searchParams.get('shared_title'),
+                shared_text: url.searchParams.get('shared_text'),
+                shared_url: url.searchParams.get('shared_url'),
+                shared_image: url.searchParams.get('shared_image')
+            };
+            if (params.shared_title || params.shared_text || params.shared_url || (params.shared_image && parseInt(params.shared_image, 10) > 0)) {
+                await handleShareTarget(params);
+                return;
+            }
+        }
+        if (launchParams.files && launchParams.files.length > 0 && !shareHandlingInProgress) {
+            const pending = await takePendingShare();
+            if (pending) await handleShareTarget(pending);
         }
     });
 }
