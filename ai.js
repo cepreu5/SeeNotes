@@ -3,7 +3,25 @@
 (function () {
   let lastResult = '';
   let lastEditor = null;
-  const t = (key, fallback) => (typeof _ === 'function' && _(key)) || fallback;
+  const BG_STRINGS = {
+    aiInsertToNote: 'Добави в бележката',
+    aiCopy: 'Копирай',
+    aiModeSummary: 'Обобщение',
+    aiModeExpenses: 'Разходи в таблица',
+    aiModeTranslate: 'Превод',
+    aiRefuse: 'Отказ',
+    aiApprove: 'Одобрявам',
+    aiEmptyNote: 'Бележката е празна.',
+    aiConfirmSelected: 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет',
+    aiConfirmNote: 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет',
+    aiWaiting: 'Чакам отговор от модела...',
+    aiErrorStatus: 'Грешка: ',
+    aiConnectionError: 'Грешка при връзката: '
+  };
+  const t = (key, fallback) => {
+    const lang = (localStorage.getItem('language') || 'en').toLowerCase();
+    return (lang.startsWith('bg') && BG_STRINGS[key]) ? BG_STRINGS[key] : fallback;
+  };
   function box() {
     let b = document.getElementById('ai-result-box');
     if (!b) {
