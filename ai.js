@@ -93,12 +93,9 @@
     const m = document.createElement('div');
     m.id = 'ai-menu';
     m.style.cssText =
-      'position:fixed;z-index:99999;background:#1b2030;color:#eee;' +
+      'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:10px;padding:6px;' +
       'font:15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
-    const r = btn.getBoundingClientRect();
-    m.style.left = Math.max(8, r.left - 80) + 'px';
-    m.style.top = r.bottom + 6 + 'px';
     [['summary', t('aiModeSummary', 'Summary')], ['expenses', t('aiModeExpenses', 'Expenses table')], ['translate', t('aiModeTranslate', 'Translate')]].forEach(
       ([mode, label]) => {
         const item = document.createElement('button');

@@ -1,2 +1,2 @@
 [functions]
-  directory = "muse/netlify/functions"
+  directory = "netlify/functions"

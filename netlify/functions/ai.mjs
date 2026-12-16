@@ -1,13 +1,14 @@
 import { OpenRouter } from '@openrouter/sdk';
 
-const ALLOWED_ORIGIN = 'https://cx-notes.netlify.app';
+const ALLOWED_ORIGINS = ['https://cx-notes.netlify.app', 'https://cx-notes.cx-apps.site'];
 
 export default async (req) => {
   const origin = req.headers.get('origin') || '';
   const referer = req.headers.get('referer') || '';
-  if (origin !== ALLOWED_ORIGIN && !referer.startsWith(ALLOWED_ORIGIN + '/')) {
+  const isAllowed = ALLOWED_ORIGINS.some(o => origin === o || referer.startsWith(o + '/'));
+  if (!isAllowed) {
     return Response.json(
-      { error: 'Тази функция приема заявки само от cx-notes.netlify.app.' },
+      { error: 'Тази функция приема заявки само от cx-notes.netlify.app и cx-notes.cx-apps.site.' },
       { status: 403 }
     );
   }
