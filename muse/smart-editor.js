@@ -3,9 +3,16 @@
 // (parent.smartBridge в smart.js), за да няма второ копие на базата.
 (function () {
     var bridge = (window.parent !== window && window.parent.smartBridge) || null;
-    var listEl = document.getElementById('smart-list');
-    var emptyEl = document.getElementById('smart-empty');
-    var searchEl = document.getElementById('smart-search');
+    var openTestBtn = document.getElementById('smart-open-test');
+    var TEST_KEY = 'smartTestNote';
+    var TEST_DEFAULT = {
+        notetxt: 'Тестова бележка|Това е тестова бележка в Smart редактора.\n\n' +
+            '**Удебелен текст** и обикновен текст.\n\n' +
+            '- първа точка\n- втора точка\n\n' +
+            '| Продукт | Цена |\n|---|---:|\n| Хляб | 1.50 |\n| Мляко | 2.30 |\n\n' +
+            '1.50 + 2.30',
+        text_span: '', title_span: '', datemod: 0
+    };
     var modal = document.getElementById('smart-modal');
     var box = modal.querySelector('.modal-content-box');
     var bodyEl = modal.querySelector('.nw-modal-body');
@@ -59,37 +66,19 @@
         return d.toLocaleDateString('bg-BG') + ' ' + d.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
     }
 
-    function renderList() {
-        var q = (searchEl.value || '').trim().toLowerCase();
-        listEl.innerHTML = '';
-        var shown = 0;
-        notes.forEach(function (n, i) {
-            if (q && (n.title + ' ' + n.boardName).toLowerCase().indexOf(q) === -1) return;
-            shown++;
-            var row = document.createElement('button');
-            row.className = 'smart-note-row';
-            var dot = document.createElement('span');
-            dot.className = 'dot';
-            dot.style.background = n.colorCss || '#888';
-            var t = document.createElement('span');
-            t.className = 't';
-            t.textContent = (n.pass ? '🔒 ' : '') + n.title;
-            var b = document.createElement('span');
-            b.className = 'b';
-            b.textContent = n.boardName;
-            row.appendChild(dot); row.appendChild(t); row.appendChild(b);
-            row.addEventListener('click', function () { openNote(i); });
-            listEl.appendChild(row);
-        });
-        emptyEl.style.display = shown ? 'none' : 'block';
-        emptyEl.textContent = bridge
-            ? (notes.length ? 'Няма бележки за това търсене.' : 'Няма бележки.')
-            : 'Smart се отваря от приложението с бутона с бухала.';
+    function loadTestNote() {
+        try {
+            var raw = localStorage.getItem(TEST_KEY);
+            if (raw) {
+                var parsed = JSON.parse(raw);
+                if (parsed && typeof parsed.notetxt === 'string') return parsed;
+            }
+        } catch (e) { /* празна тестова бележка */ }
+        return JSON.parse(JSON.stringify(TEST_DEFAULT));
     }
 
-    function refreshList() {
-        notes = bridge ? bridge.listNotes() : [];
-        renderList();
+    function storeTestNote() {
+        try { localStorage.setItem(TEST_KEY, JSON.stringify(currentNote)); } catch (e) { /* без запис */ }
     }
 
     function setEditUi(on) {
@@ -105,30 +94,26 @@
     function showView() {
         setEditUi(false);
         editState = null;
-        bodyEl.innerHTML = bridge.renderHtml(currentNote);
+        if (bridge) bodyEl.innerHTML = bridge.renderHtml(currentNote);
+        else bodyEl.textContent = String(currentNote.notetxt || '').replace('|', '\n');
     }
 
-    function openNote(i) {
-        if (i < 0 || i >= notes.length) return;
-        var ref = notes[i];
-        var note = bridge.getNote(ref.gdid, ref.id);
-        if (!note) { toast('Бележката не е намерена.'); refreshList(); return; }
-        currentIndex = i;
-        currentNote = note;
-        boardNameEl.textContent = note.boardName || '';
-        dateEl.textContent = fmtDate(note.datemod);
-        if (note.colorCss) box.style.backgroundColor = note.colorCss;
-        prevBtn.style.display = i > 0 ? 'flex' : 'none';
-        nextBtn.style.display = i < notes.length - 1 ? 'flex' : 'none';
-        if (note.pass) {
-            setEditUi(false);
-            editBtn.style.display = 'none';
-            bodyEl.innerHTML = '';
-            bodyEl.textContent = '🔒 Заключена бележка — засега се отваря от основния редактор.';
-        } else {
-            editBtn.style.display = '';
-            showView();
-        }
+    function openTestNote() {
+        var stored = loadTestNote();
+        currentNote = {
+            id: 'smart-test', gdid: '', boardid: '',
+            boardName: 'Smart · тестова бележка',
+            notetxt: stored.notetxt, text_span: stored.text_span || '',
+            title_span: stored.title_span || '', datemod: stored.datemod || 0,
+            pass: false, status: 0
+        };
+        boardNameEl.textContent = currentNote.boardName;
+        dateEl.textContent = fmtDate(currentNote.datemod);
+        box.style.backgroundColor = '';
+        prevBtn.style.display = 'none';
+        nextBtn.style.display = 'none';
+        editBtn.style.display = '';
+        showView();
         modal.classList.add('visible');
         bodyEl.scrollTop = 0;
     }
@@ -153,12 +138,12 @@
         setEditUi(false);
         currentNote = null;
         currentIndex = -1;
-        refreshList();
     }
 
     function startEdit() {
         if (!currentNote || currentNote.pass) return;
-        editState = bridge.toEdit(currentNote);
+        editState = bridge ? bridge.toEdit(currentNote)
+            : { hasTitle: false, title: '', body: String(currentNote.notetxt || ''), titleFormats: [], bodyFormats: [], maskedLinks: [] };
         bodyEl.innerHTML = '';
         if (editState.hasTitle) {
             var t = document.createElement('textarea');
@@ -183,29 +168,23 @@
     async function save() {
         if (!editing || !currentNote) return;
         var t = titleField(), b = bodyField();
-        var data = bridge.fromEdit(editState, t ? t.value : '', b ? b.value : '');
-        saveBtn.disabled = true;
-        try {
-            var ok = await bridge.save(currentNote.gdid, currentNote.id, data);
-            if (!ok) { toast('Бележката не е намерена за запис.'); return; }
-            toast('Записано.');
-            var fresh = bridge.getNote(currentNote.gdid, currentNote.id);
-            if (fresh) currentNote = fresh;
-            dateEl.textContent = fmtDate(currentNote.datemod);
-            refreshList();
-            if (localStorage.getItem('closeAfterSave') === 'true') {
-                setEditUi(false);
-                modal.classList.remove('visible');
-                modal.classList.remove('smart-expanded');
-                currentNote = null;
-                currentIndex = -1;
-            } else {
-                showView();
-            }
-        } catch (e) {
-            toast('Грешка при запис: ' + (e && e.message ? e.message : e));
-        } finally {
-            saveBtn.disabled = false;
+        var data = bridge
+            ? bridge.fromEdit(editState, t ? t.value : '', b ? b.value : '')
+            : { notetxt: b ? b.value : '', text_span: '', title_span: '' };
+        currentNote.notetxt = data.notetxt;
+        currentNote.text_span = data.text_span;
+        currentNote.title_span = data.title_span;
+        currentNote.datemod = Date.now();
+        storeTestNote();
+        toast('Записано в тестовата бележка.');
+        dateEl.textContent = fmtDate(currentNote.datemod);
+        if (localStorage.getItem('closeAfterSave') === 'true') {
+            setEditUi(false);
+            modal.classList.remove('visible');
+            modal.classList.remove('smart-expanded');
+            currentNote = null;
+        } else {
+            showView();
         }
     }
 
@@ -252,6 +231,7 @@
         }
         if (!expr.trim()) return;
         try {
+            if (!bridge) { toast('Калкулаторът работи при отворен Smart от приложението.'); return; }
             var line = bridge.calculate(expr, checkList);
             if (ta) {
                 var trimmed = ta.value.replace(/\s+$/, '');
@@ -267,8 +247,6 @@
         }
     }
 
-    prevBtn.addEventListener('click', async function () { if (await checkUnsaved()) openNote(currentIndex - 1); });
-    nextBtn.addEventListener('click', async function () { if (await checkUnsaved()) openNote(currentIndex + 1); });
     bulletBtn.addEventListener('mousedown', function (e) { e.preventDefault(); toggleList('bullet'); });
     numberedBtn.addEventListener('mousedown', function (e) { e.preventDefault(); toggleList('numbered'); });
     editBtn.addEventListener('click', startEdit);
@@ -304,23 +282,11 @@
 
     deleteBtn.addEventListener('click', async function () {
         if (!currentNote) return;
-        var inTrash = currentNote.status === 1;
-        var ok = await confirmBox(inTrash
-            ? 'Бележката да се изтрие окончателно?'
-            : 'Бележката да се премести в Кошче?');
+        var ok = await confirmBox('Тестовата бележка да се върне към началния си текст?');
         if (!ok) return;
-        try {
-            await bridge.deleteNote(currentNote.gdid, currentNote.id);
-            toast(inTrash ? 'Бележката е изтрита.' : 'Бележката е преместена в Кошче.');
-            setEditUi(false);
-            modal.classList.remove('visible');
-            modal.classList.remove('smart-expanded');
-            currentNote = null;
-            currentIndex = -1;
-            refreshList();
-        } catch (e) {
-            toast('Грешка при изтриване: ' + (e && e.message ? e.message : e));
-        }
+        try { localStorage.removeItem(TEST_KEY); } catch (e) { /* нищо */ }
+        toast('Тестовата бележка е нулирана.');
+        openTestNote();
     });
 
     var calcLong = false, calcTimer = null;
@@ -347,10 +313,10 @@
     calcBtn.addEventListener('touchstart', calcPressStart, { passive: true });
     calcBtn.addEventListener('touchend', calcPressEnd);
 
-    searchEl.addEventListener('input', renderList);
+    openTestBtn.addEventListener('click', openTestNote);
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && modal.classList.contains('visible')) closeModal();
     });
 
-    refreshList();
+    openTestNote();
 })();
