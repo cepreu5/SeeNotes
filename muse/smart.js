@@ -72,3 +72,112 @@
         if (fab) window.openSmartOverlay();
     });
 })();
+
+// Мост към приложението за Smart редактора (smart.html в overlay-а).
+// Данните и записът остават в приложението: Smart получава копие на бележката,
+// а записът минава през същия път като смяната на отметка (карта, модал, източници).
+window.smartBridge = (function () {
+    function findNote(gdid, id) {
+        return (allNotesData || []).find(n =>
+            (gdid && n.gdid && String(n.gdid) === String(gdid)) ||
+            (id !== undefined && id !== null && n.id !== undefined && String(n.id) === String(id)));
+    }
+    function boardName(boardid) {
+        const b = (boardsData || []).find(x => String(x.gdid) === String(boardid) || String(x.id) === String(boardid));
+        return b ? (b.title || '') : '';
+    }
+    function noteTitle(note) {
+        const text = String(note.notetxt || note.text || '');
+        const pipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(text) : text.indexOf('|');
+        const head = pipe !== -1 ? text.substring(0, pipe) : text;
+        return head.split('\n')[0].replace(/[*_~`#]/g, '').trim() || '(без заглавие)';
+    }
+    return {
+        listNotes: function () {
+            return (allNotesData || [])
+                .filter(n => n && n.status !== 1)
+                .slice()
+                .sort((a, b) => (b.datemod || 0) - (a.datemod || 0))
+                .map(n => ({
+                    id: n.id, gdid: n.gdid, boardid: n.boardid,
+                    boardName: boardName(n.boardid),
+                    title: noteTitle(n),
+                    datemod: n.datemod || 0,
+                    colorCss: (typeof getNoteColorCss === 'function') ? getNoteColorCss(n.color) : '',
+                    pass: n.pass === true
+                }));
+        },
+        getNote: function (gdid, id) {
+            const n = findNote(gdid, id);
+            if (!n) return null;
+            return {
+                id: n.id, gdid: n.gdid, boardid: n.boardid,
+                boardName: boardName(n.boardid),
+                notetxt: n.notetxt !== undefined ? n.notetxt : (n.text || ''),
+                text_span: n.text_span || '', title_span: n.title_span || '',
+                color: n.color, colorCss: (typeof getNoteColorCss === 'function') ? getNoteColorCss(n.color) : '',
+                pass: n.pass === true, datemod: n.datemod || 0, status: n.status
+            };
+        },
+        renderHtml: function (note) {
+            return getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
+        },
+        // Същата подготовка за редактиране като enableNoteEditing (заглавие/тяло, формати, линкове).
+        toEdit: function (note) {
+            const text = String(note.notetxt || '');
+            let bodyFormats = parseFormatsString(note.text_span);
+            const titleFormats = parseFormatsString(note.title_span);
+            const pipeIdx = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(text) : text.indexOf('|');
+            if (pipeIdx !== -1) {
+                const titleRaw = text.substring(0, pipeIdx);
+                const bodyRaw = text.substring(pipeIdx + 1);
+                if (bodyFormats.length) {
+                    bodyFormats = parseFormatsString(nmShiftFormatsToBody(stringifyFormatsArray(bodyFormats), pipeIdx + 1, bodyRaw.length));
+                }
+                const linkSlots = reserveLinkMarkerSlots(titleRaw + '\n' + bodyRaw);
+                const t = preEdit(titleRaw, titleFormats, -1, linkSlots);
+                const b = preEdit(bodyRaw, bodyFormats, -1, linkSlots);
+                return { hasTitle: true, title: t.text, body: b.text, titleFormats: t.formats, bodyFormats: b.formats, maskedLinks: linkSlots };
+            }
+            const r = preEdit(text, bodyFormats);
+            return { hasTitle: false, title: '', body: r.text, titleFormats: [], bodyFormats: r.formats, maskedLinks: r.maskedLinks || [] };
+        },
+        // Същото обратно преобразуване като saveEditedNote.
+        fromEdit: function (state, title, body) {
+            if (state.hasTitle) {
+                const t = postEdit(title, state.titleFormats, state.maskedLinks);
+                const b = postEdit(body, state.bodyFormats, state.maskedLinks);
+                return {
+                    notetxt: t.text + '|' + b.text,
+                    text_span: nmRaiseFormatsBy(stringifyFormatsArray(b.formats), t.text.length + 1),
+                    title_span: stringifyFormatsArray(t.formats)
+                };
+            }
+            const r = postEdit(body, state.bodyFormats, state.maskedLinks);
+            return { notetxt: r.text, text_span: stringifyFormatsArray(r.formats), title_span: '' };
+        },
+        save: async function (gdid, id, data) {
+            const noteObj = findNote(gdid, id);
+            if (!noteObj) return false;
+            noteObj.notetxt = data.notetxt;
+            noteObj.text_span = data.text_span;
+            noteObj.title_span = data.title_span;
+            // Версия, дата, карта, отворен модал и запис по източниците — както при отметка.
+            await saveNoteCheckboxChange(noteObj);
+            return true;
+        },
+        deleteNote: async function (gdid, id) {
+            const noteObj = findNote(gdid, id);
+            if (!noteObj) return false;
+            if (noteObj.status === 1) await permanentlyDeleteNote(gdid, id);
+            else await moveNoteToTrash(gdid, id);
+            return true;
+        },
+        calculate: function (expression, checkList) {
+            const sanitized = extractAndFormat(expression, checkList);
+            const result = new Function('return ' + sanitized)();
+            if (typeof result !== 'number' || !isFinite(result)) throw new Error('Not a number: ' + result);
+            return sanitized + ' = ' + result.toFixed(2);
+        }
+    };
+})();
