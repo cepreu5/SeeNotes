@@ -616,6 +616,55 @@
         }
     });
 
+    // --- Debug: JSON записът на бележката ---
+    var debugBtn = document.getElementById('smart-debug-btn');
+    var debugPanel = document.createElement('div');
+    debugPanel.style.cssText = 'position:absolute;inset:36px 8px 8px 8px;background:#111;color:#d6ffd6;' +
+        'border-radius:8px;z-index:10060;display:none;flex-direction:column;box-shadow:0 4px 20px rgba(0,0,0,0.4);';
+    var debugHead = document.createElement('div');
+    debugHead.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 10px;' +
+        'border-bottom:1px solid #333;color:#fff;font-size:13px;';
+    debugHead.innerHTML = '<span>JSON запис на бележката</span>';
+    var debugBtns = document.createElement('span');
+    var debugCopy = document.createElement('button');
+    debugCopy.textContent = 'Копирай';
+    debugCopy.style.cssText = 'margin-right:8px;cursor:pointer;';
+    var debugClose = document.createElement('button');
+    debugClose.textContent = '×';
+    debugClose.style.cssText = 'cursor:pointer;';
+    debugBtns.appendChild(debugCopy);
+    debugBtns.appendChild(debugClose);
+    debugHead.appendChild(debugBtns);
+    var debugPre = document.createElement('pre');
+    debugPre.style.cssText = 'margin:0;padding:10px;overflow:auto;flex:1;font-size:12px;line-height:1.45;' +
+        'white-space:pre-wrap;word-break:break-word;user-select:text;';
+    debugPanel.appendChild(debugHead);
+    debugPanel.appendChild(debugPre);
+    box.appendChild(debugPanel);
+    debugBtn.addEventListener('click', function () {
+        var record = currentNote ? JSON.parse(JSON.stringify(currentNote)) : null;
+        if (editing && editState) {
+            var t = titleField(), b = bodyField();
+            record = record || {};
+            record._editing = {
+                title: t ? t.value : null,
+                body: b ? b.value : null,
+                titleFormats: editState.titleFormats,
+                bodyFormats: editState.bodyFormats
+            };
+        }
+        debugPre.textContent = JSON.stringify(record, null, 2);
+        debugPanel.style.display = 'flex';
+    });
+    debugClose.addEventListener('click', function () { debugPanel.style.display = 'none'; });
+    debugCopy.addEventListener('click', function () {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(debugPre.textContent).then(function () {
+            debugCopy.textContent = '✓';
+            setTimeout(function () { debugCopy.textContent = 'Копирай'; }, 2000);
+        }).catch(function () { toast('Копирането не успя.'); });
+    });
+
     previewBtn.addEventListener('click', function () {
         if (!editing) return;
         if (!previewing) {
