@@ -424,8 +424,10 @@
         var w = currentNote && currentNote.uiState && currentNote.uiState.size
             ? currentNote.uiState.size.w : 0;
         if (w) {
+            // Както в основната програма: зададената ширина, но style.css я ограничава
+            // до max-width: 90% — затова отстрани остава разстояние до края на екрана.
             box.style.width = w + 'px';
-            box.style.maxWidth = '100%';
+            box.style.maxWidth = '';
         } else {
             box.style.width = '95%';
             box.style.maxWidth = '95%';
