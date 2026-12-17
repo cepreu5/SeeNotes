@@ -287,8 +287,8 @@
             editToolbar.appendChild(b);
             return b;
         };
-        add('↩️', 'Отмяна (Ctrl+Z)', 'is-undo', doUndo);
-        add('↪️', 'Повтаряне (Ctrl+Shift+Z)', 'is-redo', doRedo);
+        add('↶', 'Отмяна (Ctrl+Z)', 'is-undo', doUndo);
+        add('↷', 'Повтаряне (Ctrl+Shift+Z)', 'is-redo', doRedo);
         add('B', 'Удебелен текст', 'is-bold', function () { wrapFormat('**'); });
         add('I', 'Наклонен текст', 'is-italic', function () { wrapFormat('*'); });
         add('U', 'Подчертан текст', 'is-underline', function () { wrapFormat('__'); });
@@ -297,13 +297,13 @@
         numberedBtn.style.display = 'flex';
         editToolbar.appendChild(bulletBtn);
         editToolbar.appendChild(numberedBtn);
-        add('⬅️', 'Един знак наляво · задръж: начало на реда, пак: начало на текста', 'is-caret-left',
+        add('←', 'Един знак наляво · задръж: начало на реда, пак: начало на текста', 'is-caret-left',
             function (e) { moveCaret(-1, !!(e.ctrlKey || e.metaKey)); },
             function () { moveCaret(-1, true); });
-        add('➡️', 'Един знак надясно · задръж: край на реда, пак: край на текста', 'is-caret-right',
+        add('→', 'Един знак надясно · задръж: край на реда, пак: край на текста', 'is-caret-right',
             function (e) { moveCaret(1, !!(e.ctrlKey || e.metaKey)); },
             function () { moveCaret(1, true); });
-        add('📊', 'Подравняване на таблицата при курсора · задръж: всички таблици', 'is-table',
+        add('▦', 'Подравняване на таблицата при курсора · задръж: всички таблици', 'is-table',
             function (e) { alignTable(!!(e.ctrlKey || e.metaKey)); },
             function () { alignTable(true); });
         headerToolbar.appendChild(editToolbar);
@@ -606,7 +606,7 @@
     closeBtn.addEventListener('click', closeModal);
     expandBtn.addEventListener('click', function () { modal.classList.toggle('smart-expanded'); });
 
-    copyBtn.innerHTML = '📄';
+    copyBtn.innerHTML = '⧉';
     copyBtn.addEventListener('click', function () {
         var sel = window.getSelection();
         var text = (sel && sel.toString().trim() && bodyEl.contains(sel.anchorNode))
@@ -615,7 +615,7 @@
         if (!text || !navigator.clipboard) return;
         navigator.clipboard.writeText(text).then(function () {
             copyBtn.innerHTML = '✓';
-            setTimeout(function () { copyBtn.innerHTML = '📄'; }, 3000);
+            setTimeout(function () { copyBtn.innerHTML = '⧉'; }, 3000);
         }).catch(function () { toast('Копирането не успя.'); });
     });
 
@@ -656,7 +656,7 @@
     colorBtn.id = 'modal-color-btn';
     colorBtn.className = 'modal-header-btn';
     colorBtn.title = 'Цветове';
-    colorBtn.innerHTML = '🎨';
+    colorBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="gray" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>';
     colorBtn.style.cssText = 'cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0.7;';
     colorBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
     headerButtons.insertBefore(colorBtn, expandBtn && expandBtn.parentNode === headerButtons ? expandBtn : null);
