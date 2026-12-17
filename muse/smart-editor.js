@@ -127,13 +127,34 @@
 
     function snapshot() {
         var t = titleField(), b = bodyField();
-        return { title: t ? t.value : '', body: b ? b.value : '' };
+        return {
+            title: t ? t.value : '', body: b ? b.value : '',
+            titleFormats: JSON.parse(JSON.stringify(editState ? editState.titleFormats || [] : [])),
+            bodyFormats: JSON.parse(JSON.stringify(editState ? editState.bodyFormats || [] : [])),
+            caret: b ? b.selectionStart : 0
+        };
     }
     function applySnapshot(snap) {
         var t = titleField(), b = bodyField();
-        if (t) t.value = snap.title;
-        if (b) b.value = snap.body;
-        if (b) b.focus();
+        if (t) { t.value = snap.title; t.dataset.lastVal = snap.title; }
+        if (b) { b.value = snap.body; b.dataset.lastVal = snap.body; }
+        if (editState) {
+            editState.titleFormats = snap.titleFormats || [];
+            editState.bodyFormats = snap.bodyFormats || [];
+        }
+        refreshBackdrops();
+        if (b) { b.focus(); b.setSelectionRange(snap.caret || 0, snap.caret || 0); }
+    }
+    function refreshBackdrops() {
+        [titleField(), bodyField()].forEach(function (f) {
+            if (!f) return;
+            var wrap = f.parentNode;
+            var bd = wrap ? wrap.querySelector('.smart-edit-backdrop') : null;
+            if (!bd) return;
+            var key = f.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
+            bd.innerHTML = backdropHtml(f.value, editState ? editState[key] : []);
+            bd.scrollTop = f.scrollTop;
+        });
     }
     function pushUndo() {
         undoStack.push(snapshot());
@@ -146,6 +167,19 @@
         var u = editToolbar.querySelector('.is-undo'), r = editToolbar.querySelector('.is-redo');
         if (u) u.classList.toggle('is-disabled', !undoStack.length);
         if (r) r.classList.toggle('is-disabled', !redoStack.length);
+    }
+
+    var lastEditSnapshot = null;
+    function pushUndoSnapshot() {
+        if (!lastEditSnapshot) { lastEditSnapshot = snapshot(); return; }
+        var cur = snapshot();
+        if (JSON.stringify(cur) !== JSON.stringify(lastEditSnapshot)) {
+            undoStack.push(lastEditSnapshot);
+            if (undoStack.length > 100) undoStack.shift();
+            redoStack = [];
+            updateUndoButtons();
+        }
+        lastEditSnapshot = cur;
     }
     function doUndo() {
         if (!undoStack.length) return;
@@ -160,24 +194,30 @@
         updateUndoButtons();
     }
 
-    function wrapFormat(marker) {
+    var stickyFormats = {};
+    var openedDatemod = 0;
+    function toggleFormat(type) {
         var ta = activeField();
-        if (!ta) return;
-        pushUndo();
+        if (!ta || !editState || !bridge) return;
+        var key = ta.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
         var start = ta.selectionStart, end = ta.selectionEnd;
-        var sel = ta.value.slice(start, end);
-        var before = ta.value.slice(Math.max(0, start - marker.length), start);
-        var after = ta.value.slice(end, end + marker.length);
-        if (sel && before === marker && after === marker) {
-            ta.setRangeText(sel, start - marker.length, end + marker.length, 'select');
-        } else if (sel.startsWith(marker) && sel.endsWith(marker) && sel.length > marker.length * 2) {
-            ta.setRangeText(sel.slice(marker.length, -marker.length), start, end, 'select');
-        } else {
-            ta.setRangeText(marker + sel + marker, start, end, 'select');
-            if (!sel) ta.setSelectionRange(start + marker.length, start + marker.length);
+        if (start === end) {
+            stickyFormats[type] = !stickyFormats[type];
+            toast(stickyFormats[type] ? 'Форматът е включен за писане.' : 'Форматът е изключен.');
+            ta.focus();
+            return;
         }
+        pushUndo();
+        var formats = editState[key] || [];
+        var covered = formats.some(function (f) {
+            return f.type === type && f.start <= start && f.end >= end;
+        });
+        editState[key] = covered
+            ? bridge.removeColorRange(formats, start, end, type)
+            : bridge.addFormatRange(formats, start, end, type);
+        refreshBackdrops();
         ta.focus();
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.setSelectionRange(start, end);
     }
 
     function moveCaret(dir, toEdge) {
@@ -289,10 +329,10 @@
         };
         add('↶', 'Отмяна (Ctrl+Z)', 'is-undo', doUndo);
         add('↷', 'Повтаряне (Ctrl+Shift+Z)', 'is-redo', doRedo);
-        add('B', 'Удебелен текст', 'is-bold', function () { wrapFormat('**'); });
-        add('I', 'Наклонен текст', 'is-italic', function () { wrapFormat('*'); });
-        add('U', 'Подчертан текст', 'is-underline', function () { wrapFormat('__'); });
-        add('S', 'Зачеркнат текст', 'is-strike', function () { wrapFormat('~~'); });
+        add('B', 'Удебелен текст', 'is-bold', function () { toggleFormat(1); });
+        add('I', 'Наклонен текст', 'is-italic', function () { toggleFormat(2); });
+        add('U', 'Подчертан текст', 'is-underline', function () { toggleFormat(3); });
+        add('S', 'Зачеркнат текст', 'is-strike', function () { toggleFormat(7); });
         bulletBtn.style.display = 'flex';
         numberedBtn.style.display = 'flex';
         editToolbar.appendChild(bulletBtn);
@@ -467,6 +507,7 @@
         var note = bridge.getNote(gdid, id);
         if (!note) { toast('Бележката не е намерена.'); openTestNote(); return; }
         currentNote = note;
+        openedDatemod = note.datemod || 0;
         applyModalWidth();
         boardNameEl.textContent = bridge.boardName ? bridge.boardName(note.boardid) : '';
         dateEl.textContent = fmtDate(note.datemod);
@@ -546,14 +587,50 @@
         editStartTitle = editState.hasTitle ? editState.title : '';
         editStartBody = editState.body;
         previewing = false;
-        undoStack = []; redoStack = [];
+        undoStack = []; redoStack = []; stickyFormats = {}; lastEditSnapshot = null;
         setEditUi(true);
         buildEditToolbar();
         [titleField(), ta].forEach(function (f) {
             if (!f) return;
+            f.dataset.lastVal = f.value;
             f.addEventListener('input', function () {
+                var key = f.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
+                var text = f.value;
+                var lastVal = f.dataset.lastVal !== undefined ? f.dataset.lastVal : text;
+                var diff = text.length - lastVal.length;
+                var pos = f.selectionStart;
+                var formats = editState[key] || [];
+                if (diff > 0) {
+                    var P = pos - diff, L = diff;
+                    var inserted = text.substr(P, L);
+                    formats.forEach(function (fm) {
+                        if (fm.type === 6 && P >= fm.start && P <= fm.end) {
+                            if (inserted.indexOf('\n') === -1) fm.end += L;
+                            else if (P === fm.start) { fm.start += L; fm.end += L; }
+                            else fm.end = P;
+                            return;
+                        }
+                        if (P <= fm.start) { fm.start += L; fm.end += L; }
+                        else if (P < fm.end) { fm.end += L; }
+                    });
+                    Object.keys(stickyFormats).forEach(function (type) {
+                        if (stickyFormats[type] && bridge) {
+                            formats = bridge.addFormatRange(formats, P, P + L, Number(type));
+                        }
+                    });
+                } else if (diff < 0) {
+                    var L2 = Math.abs(diff), P2 = pos;
+                    formats.forEach(function (fm) {
+                        if (fm.start > P2 + L2) fm.start -= L2; else if (fm.start > P2) fm.start = P2;
+                        if (fm.end > P2 + L2) fm.end -= L2; else if (fm.end > P2) fm.end = P2;
+                    });
+                    formats = formats.filter(function (fm) { return fm.end > fm.start; });
+                }
+                editState[key] = formats;
+                f.dataset.lastVal = text;
+                refreshBackdrops();
                 clearTimeout(undoTimer);
-                undoTimer = setTimeout(function () { /* историята се пази при действия */ }, 600);
+                undoTimer = setTimeout(function () { pushUndoSnapshot(); }, 800);
             });
             f.addEventListener('keydown', function (e) {
                 if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -579,10 +656,19 @@
         currentNote.datemod = Date.now();
         previewing = false;
         if (isRealNote()) {
-            await bridge.save(currentNote.gdid, currentNote.id, {
+            var res = await bridge.save(currentNote.gdid, currentNote.id, {
                 notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
-                color: currentNote.color
+                color: currentNote.color, openedDatemod: openedDatemod
             });
+            if (res && res.conflict) {
+                var ok = await confirmBox('Бележката е променена на друго място, откакто е отворена. Да се презапише с твоя вариант?');
+                if (!ok) { toast('Записът е отменен.'); return; }
+                res = await bridge.save(currentNote.gdid, currentNote.id, {
+                    notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
+                    color: currentNote.color, force: true
+                });
+            }
+            openedDatemod = currentNote.datemod;
             toast('Бележката е записана.');
         } else {
             storeTestNote();
@@ -927,10 +1013,17 @@
         } else {
             previewing = false;
             var keepTitle = draftTitle, keepBody = draftBody;
+            var keepTitleFormats = editState ? editState.titleFormats : [];
+            var keepBodyFormats = editState ? editState.bodyFormats : [];
             startEdit();
+            if (editState) {
+                editState.titleFormats = keepTitleFormats;
+                editState.bodyFormats = keepBodyFormats;
+            }
             var t2 = titleField(), b2 = bodyField();
-            if (t2) t2.value = keepTitle;
-            if (b2) { b2.value = keepBody; b2.focus(); }
+            if (t2) { t2.value = keepTitle; t2.dataset.lastVal = keepTitle; }
+            if (b2) { b2.value = keepBody; b2.dataset.lastVal = keepBody; b2.focus(); }
+            refreshBackdrops();
         }
     });
 

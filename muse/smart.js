@@ -179,6 +179,10 @@ window.smartBridge = (function () {
         save: async function (gdid, id, data) {
             const noteObj = findNote(gdid, id);
             if (!noteObj) return false;
+            // Конфликт: бележката е променена (друго устройство/прозорец), откакто е отворена.
+            if (!data.force && data.openedDatemod && noteObj.datemod !== data.openedDatemod) {
+                return { conflict: true, datemod: noteObj.datemod };
+            }
             noteObj.notetxt = data.notetxt;
             noteObj.text_span = data.text_span;
             noteObj.title_span = data.title_span;
@@ -197,6 +201,9 @@ window.smartBridge = (function () {
         textColors: function () { return api.noteTextColors.slice(); },
         noteColors: function () { return api.noteColorMap.slice(); },
         hexToColorInt: function (hex) { return api.hexToColorInt(hex); },
+        addFormatRange: function (formats, start, end, type) {
+            return api.addNoteFormatRange(formats || [], start, end, type);
+        },
         addColorRange: function (formats, start, end, type, colorInt) {
             return api.addNoteColorRange(formats || [], start, end, type, colorInt);
         },

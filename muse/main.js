@@ -37639,6 +37639,7 @@ window.cxSmartApi = {
     reserveLinkMarkerSlots: reserveLinkMarkerSlots,
     getNoteColorCss: getNoteColorCss,
     hexToColorInt: hexToColorInt,
+    addNoteFormatRange: addNoteFormatRange,
     addNoteColorRange: addNoteColorRange,
     removeNoteFormatRange: removeNoteFormatRange,
     saveNoteCheckboxChange: saveNoteCheckboxChange,
