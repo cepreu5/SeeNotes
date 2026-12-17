@@ -158,17 +158,52 @@ window.smartBridge = (function () {
             return { hasTitle: false, title: '', body: r.text, titleFormats: [], bodyFormats: r.formats, maskedLinks: r.maskedLinks || [] };
         },
         // Същото обратно преобразуване като saveEditedNote.
+
+        // --...-- изчиства форматите в обхвата и маркерите изчезват, както в основния модул.
+        // postEdit го пропуска при бележка с таблица, затова го правим тук, извън редовете на таблицата.
+        clearMarkers: function (text, formats) {
+            let t = String(text || '');
+            let fmts = (formats || []).map(f => ({ ...f }));
+            const tableLines = new Set();
+            t.split('\n').forEach((line, i) => { if (/^\s*\|.*\|\s*$/.test(line)) tableLines.add(i); });
+            const lineOf = pos => t.slice(0, pos).split('\n').length - 1;
+            let from = 0;
+            while (true) {
+                const start = t.indexOf('--', from);
+                if (start === -1) break;
+                const end = t.indexOf('--', start + 2);
+                if (end === -1) break;
+                if (tableLines.has(lineOf(start)) || tableLines.has(lineOf(end))) { from = start + 2; continue; }
+                const rangeEnd = end + 2;
+                fmts = fmts.filter(f => !(f.start < rangeEnd && f.end > start));
+                const shift = (pos, len) => {
+                    fmts.forEach(f => {
+                        if (f.start > pos + len) f.start -= len; else if (f.start > pos) f.start = pos;
+                        if (f.end > pos + len) f.end -= len; else if (f.end > pos) f.end = pos;
+                    });
+                };
+                t = t.substring(0, end) + t.substring(end + 2);
+                shift(end, 2);
+                t = t.substring(0, start) + t.substring(start + 2);
+                shift(start, 2);
+                from = start;
+            }
+            return { text: t, formats: fmts.filter(f => f.end > f.start) };
+        },
         fromEdit: function (state, title, body) {
             if (state.hasTitle) {
-                const t = api.postEdit(title, state.titleFormats, state.maskedLinks);
-                const b = api.postEdit(body, state.bodyFormats, state.maskedLinks);
+                const ct = this.clearMarkers(title, state.titleFormats);
+                const cb = this.clearMarkers(body, state.bodyFormats);
+                const t = api.postEdit(ct.text, ct.formats, state.maskedLinks);
+                const b = api.postEdit(cb.text, cb.formats, state.maskedLinks);
                 return {
                     notetxt: t.text + '|' + b.text,
                     text_span: api.nmRaiseFormatsBy(api.stringifyFormatsArray(b.formats), t.text.length + 1),
                     title_span: api.stringifyFormatsArray(t.formats)
                 };
             }
-            const r = api.postEdit(body, state.bodyFormats, state.maskedLinks);
+            const cb2 = this.clearMarkers(body, state.bodyFormats);
+            const r = api.postEdit(cb2.text, cb2.formats, state.maskedLinks);
             return { notetxt: r.text, text_span: api.stringifyFormatsArray(r.formats), title_span: '' };
         },
         takePendingNote: function () {
