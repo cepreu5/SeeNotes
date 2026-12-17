@@ -6982,7 +6982,7 @@ header.title-hidden>div:first-child {
 .note-window .nw-modal-body *,
 .note-window #note-edit-textarea,
 .note-window textarea {
-    color: #fff !important;
+    color: #fff;
 }
 
 .note-window #note-edit-textarea,

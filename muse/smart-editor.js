@@ -309,12 +309,6 @@
         editState = null;
         if (bridge) {
             bodyEl.innerHTML = bridge.renderHtml(currentNote);
-            bodyEl.querySelectorAll('[style]').forEach(function (el) {
-                ['color', 'background-color'].forEach(function (prop) {
-                    var v = el.style.getPropertyValue(prop);
-                    if (v) el.style.setProperty(prop, v, 'important');
-                });
-            });
         }
         else bodyEl.textContent = String(currentNote.notetxt || '').replace('|', '\n');
     }
@@ -342,8 +336,8 @@
             var style = '';
             ranges.forEach(function (f) {
                 if (f.start <= s && f.end >= e) {
-                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ' !important;';
-                    else style += 'background-color:' + colorIntCss(f.paramint) + ' !important;';
+                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
+                    else style += 'background-color:' + colorIntCss(f.paramint) + ';';
                 }
             });
             var seg = escapeHtml(text.slice(s, e));
