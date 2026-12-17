@@ -61,10 +61,28 @@
     function confirmBox(text) {
         return new Promise(function (resolve) {
             var c = document.getElementById('smart-confirm');
+            var yes = document.getElementById('smart-confirm-yes');
+            var no = document.getElementById('smart-confirm-no');
             document.getElementById('smart-confirm-text').textContent = text;
+            yes.textContent = 'Да';
+            no.style.display = '';
             c.style.display = 'flex';
-            document.getElementById('smart-confirm-yes').onclick = function () { c.style.display = 'none'; resolve(true); };
-            document.getElementById('smart-confirm-no').onclick = function () { c.style.display = 'none'; resolve(false); };
+            yes.onclick = function () { c.style.display = 'none'; resolve(true); };
+            no.onclick = function () { c.style.display = 'none'; resolve(false); };
+        });
+    }
+
+    // Грешка, която чака OK — не изчезва сама като toast-а.
+    function alertBox(text) {
+        return new Promise(function (resolve) {
+            var c = document.getElementById('smart-confirm');
+            var yes = document.getElementById('smart-confirm-yes');
+            var no = document.getElementById('smart-confirm-no');
+            document.getElementById('smart-confirm-text').textContent = text;
+            yes.textContent = 'OK';
+            no.style.display = 'none';
+            c.style.display = 'flex';
+            yes.onclick = function () { c.style.display = 'none'; resolve(true); };
         });
     }
 
@@ -482,7 +500,7 @@
         } catch (err) {
             // Подготовката през приложението се провали: редактираме суровия текст,
             // вместо бутонът да не прави нищо. Грешката се показва, за да се види причината.
-            toast('Грешка при отваряне за редактиране: ' + (err && err.message ? err.message : err));
+            alertBox('Грешка при отваряне за редактиране: ' + (err && err.message ? err.message : err));
             editState = { hasTitle: false, title: '', body: String(currentNote.notetxt || ''),
                 titleFormats: [], bodyFormats: [], maskedLinks: [] };
         }
