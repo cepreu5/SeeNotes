@@ -558,30 +558,27 @@
         applyNoteBg(noteBgCss());
         prevBtn.style.display = 'none';
         nextBtn.style.display = 'none';
-        editBtn.style.display = note.pass === true ? 'none' : '';
-        if (note.pass === true) toast('Бележката е заключена.');
         showView();
         modal.classList.add('visible');
         bodyEl.scrollTop = 0;
     }
-    function persistColor() {
-        if (isRealNote()) {
-            bridge.save(currentNote.gdid, currentNote.id, {
-                notetxt: currentNote.notetxt, text_span: currentNote.text_span,
-                title_span: currentNote.title_span, color: currentNote.color
-            });
-        } else {
-            storeTestNote();
-        }
-    }
 
     function titleField() { return document.getElementById('smart-edit-title'); }
     function bodyField() { return document.getElementById('note-edit-textarea'); }
+    var editStartState = '';
+    function currentEditState() {
+        var t = titleField(), b = bodyField();
+        return JSON.stringify({
+            title: previewing ? draftTitle : (t ? t.value : ''),
+            body: previewing ? draftBody : (b ? b.value : ''),
+            titleFormats: editState ? editState.titleFormats : [],
+            bodyFormats: editState ? editState.bodyFormats : [],
+            color: currentNote ? currentNote.color : ''
+        });
+    }
     function isDirty() {
         if (!editing) return false;
-        if (previewing) return draftTitle !== editStartTitle || draftBody !== editStartBody;
-        var t = titleField(), b = bodyField();
-        return (t ? t.value : '') !== editStartTitle || (b ? b.value : '') !== editStartBody;
+        return currentEditState() !== editStartState;
     }
 
     async function checkUnsaved() {
@@ -600,16 +597,12 @@
 
     function startEdit() {
         if (!currentNote) { toast('Няма отворена бележка.'); return; }
-        if (currentNote.pass === true) { toast('Бележката е заключена.'); return; }
         try {
             editState = bridge ? bridge.toEdit(currentNote)
                 : { hasTitle: false, title: '', body: String(currentNote.notetxt || ''), titleFormats: [], bodyFormats: [], maskedLinks: [] };
         } catch (err) {
-            // Подготовката през приложението се провали: редактираме суровия текст,
-            // вместо бутонът да не прави нищо. Грешката се показва, за да се види причината.
             alertBox('Грешка при отваряне за редактиране: ' + (err && err.message ? err.message : err));
-            editState = { hasTitle: false, title: '', body: String(currentNote.notetxt || ''),
-                titleFormats: [], bodyFormats: [], maskedLinks: [] };
+            return;
         }
         bodyEl.innerHTML = '';
         if (editState.hasTitle) {
@@ -630,6 +623,8 @@
         attachBackdrop(ta, 'bodyFormats');
         editStartTitle = editState.hasTitle ? editState.title : '';
         editStartBody = editState.body;
+        editStartState = '';
+        setTimeout(function () { editStartState = currentEditState(); }, 0);
         previewing = false;
         undoStack = []; redoStack = []; stickyFormats = {}; lastEditSnapshot = null;
         setEditUi(true);
@@ -687,8 +682,14 @@
         ta.focus();
     }
 
+    var saving = false;
     async function save() {
-        if (!editing || !currentNote) return;
+        if (!editing || !currentNote || saving) return;
+        if (!isDirty()) { toast('Няма промени за запис.'); showView(); return; }
+        saving = true;
+        try { await saveInner(); } finally { saving = false; }
+    }
+    async function saveInner() {
         var t = titleField(), b = bodyField();
         var titleVal = previewing ? draftTitle : (t ? t.value : '');
         var bodyVal = previewing ? draftBody : (b ? b.value : '');
@@ -733,6 +734,7 @@
     function toggleList(kind) {
         var ta = bodyField();
         if (!ta) return;
+        pushUndo();
         var start = ta.selectionStart, end = ta.selectionEnd;
         var text = ta.value;
         var lineStart = text.lastIndexOf('\n', start - 1) + 1;
@@ -910,28 +912,13 @@
                 var idx = bridge.noteColors().indexOf(c);
                 currentNote.color = idx !== -1 ? idx : c;
                 applyNoteBg(c);
-                persistColor();
                 palette.style.display = 'none';
             }));
         });
-        var noteReset = swatch('#fff', 'Стандартен фон', function () {
-            if (!currentNote) return;
-            currentNote.color = '';
-            applyNoteBg('');
-            persistColor();
-            palette.style.display = 'none';
-        });
-        noteReset.textContent = '×';
-        noteReset.style.color = '#777';
-        noteReset.style.display = 'flex';
-        noteReset.style.alignItems = 'center';
-        noteReset.style.justifyContent = 'center';
-        noteGrid.appendChild(noteReset);
         noteGrid.appendChild(customSwatch(function (hex) {
             if (!currentNote) return;
-            currentNote.color = hex;
+            currentNote.color = bridge.hexToColorInt ? bridge.hexToColorInt(hex) : hex;
             applyNoteBg(hex);
-            persistColor();
         }));
     }
     function closePalette() {

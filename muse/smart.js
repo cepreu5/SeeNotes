@@ -197,7 +197,7 @@ window.smartBridge = (function () {
                 const t = api.postEdit(ct.text, ct.formats, state.maskedLinks);
                 const b = api.postEdit(cb.text, cb.formats, state.maskedLinks);
                 return {
-                    notetxt: t.text + '|' + b.text,
+                    notetxt: t.text ? t.text + '|' + b.text : b.text,
                     text_span: api.nmRaiseFormatsBy(api.stringifyFormatsArray(b.formats), t.text.length + 1),
                     title_span: api.stringifyFormatsArray(t.formats)
                 };
