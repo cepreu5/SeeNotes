@@ -21,7 +21,6 @@
     var editBtn = document.getElementById('smart-edit-btn');
     var saveBtn = document.getElementById('smart-save-btn');
     var previewBtn = document.getElementById('smart-preview-btn');
-    var colorBtn = document.getElementById('smart-color-btn');
     var searchBtn = document.getElementById('smart-search-btn');
     var moduleCloseBtn = document.getElementById('smart-module-close');
     var headerButtons = modal.querySelector('.modal-header-buttons');
@@ -44,7 +43,6 @@
     var nextBtn = pick('next-note-btn');
     var bulletBtn = pick('bullet-list-btn');
     var numberedBtn = pick('numbered-list-btn');
-    var calcBtn = pick('calculate-modal-btn');
     var copyBtn = pick('copy-modal-btn');
     var pasteBtn = pick('paste-modal-btn');
     var deleteBtn = pick('delete-modal-btn');
@@ -96,7 +94,7 @@
         bulletBtn.style.display = on ? 'flex' : 'none';
         numberedBtn.style.display = on ? 'flex' : 'none';
         pasteBtn.style.display = on ? 'flex' : 'none';
-        copyBtn.style.display = on ? 'none' : 'flex';
+        copyBtn.style.display = 'flex';
         editBtn.style.display = on ? 'none' : 'flex';
         saveBtn.style.display = on ? 'flex' : 'none';
         previewBtn.style.display = on ? 'flex' : 'none';
@@ -445,43 +443,6 @@
         ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    var calcSnapshot = '';
-    async function calculate(checkList) {
-        var ta = bodyField();
-        var expr = '';
-        if (ta && ta.selectionEnd > ta.selectionStart) expr = ta.value.slice(ta.selectionStart, ta.selectionEnd);
-        if (!expr.trim()) {
-            var sel = window.getSelection();
-            if (sel && sel.toString().trim() && bodyEl.contains(sel.anchorNode)) expr = sel.toString();
-        }
-        if (!expr.trim() && calcSnapshot) expr = calcSnapshot;
-        calcSnapshot = '';
-        if (!expr.trim()) {
-            try {
-                expr = (await navigator.clipboard.readText()).trim();
-            } catch (e) {
-                toast('Неуспешно четене от клипборда.');
-                return;
-            }
-        }
-        if (!expr.trim()) return;
-        try {
-            if (!bridge) { toast('Калкулаторът работи при отворен Smart от приложението.'); return; }
-            var line = bridge.calculate(expr, checkList);
-            if (ta) {
-                var trimmed = ta.value.replace(/\s+$/, '');
-                ta.value = (trimmed ? trimmed + '\n' : '') + line;
-                ta.focus();
-                ta.setSelectionRange(ta.value.length, ta.value.length);
-                ta.dispatchEvent(new Event('input', { bubbles: true }));
-            } else {
-                bodyEl.appendChild(document.createTextNode('\n' + line));
-            }
-        } catch (e) {
-            toast('Невалиден израз: ' + expr.trim());
-        }
-    }
-
     bulletBtn.addEventListener('mousedown', function (e) { e.preventDefault(); toggleList('bullet'); });
     numberedBtn.addEventListener('mousedown', function (e) { e.preventDefault(); toggleList('numbered'); });
     editBtn.addEventListener('click', startEdit);
@@ -524,29 +485,136 @@
         openTestNote();
     });
 
-    var calcLong = false, calcTimer = null;
-    calcBtn.addEventListener('pointerdown', function () {
-        var ta = bodyField();
-        if (ta && ta.selectionEnd > ta.selectionStart) calcSnapshot = ta.value.slice(ta.selectionStart, ta.selectionEnd);
-        else {
-            var sel = window.getSelection();
-            calcSnapshot = (sel && bodyEl.contains(sel.anchorNode)) ? sel.toString() : '';
-        }
-    }, { capture: true });
-    calcBtn.addEventListener('click', function (e) {
-        if (calcLong) { calcLong = false; return; }
-        calculate(!!e.ctrlKey);
-    });
-    function calcPressStart() {
-        calcLong = false;
-        calcTimer = setTimeout(function () { calcLong = true; calculate(true); }, 500);
+    // --- Цветове: капка в горния тулбар и палитра с три секции, както в основния редактор ---
+    var colorBtn = document.createElement('div');
+    colorBtn.id = 'modal-color-btn';
+    colorBtn.className = 'modal-header-btn';
+    colorBtn.title = 'Цветове';
+    colorBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="gray" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>';
+    colorBtn.style.cssText = 'cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0.7;';
+    colorBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    headerButtons.insertBefore(colorBtn, expandBtn && expandBtn.parentNode === headerButtons ? expandBtn : null);
+
+    var palette = document.createElement('div');
+    palette.id = 'color-palette-dropdown';
+    palette.style.cssText = 'position:absolute;top:40px;right:40px;background:#fff;border:1px solid #ccc;' +
+        'padding:10px;display:none;grid-template-columns:auto;gap:4px;z-index:10050;border-radius:8px;' +
+        'box-shadow:0 4px 15px rgba(0,0,0,0.2);max-height:calc(100vh - 80px);overflow-y:auto;';
+    box.appendChild(palette);
+
+    var colorTarget = null;
+    function snapColorTarget() {
+        var f = activeField();
+        colorTarget = (editing && f) ? { field: f, start: f.selectionStart, end: f.selectionEnd } : null;
     }
-    function calcPressEnd() { clearTimeout(calcTimer); }
-    calcBtn.addEventListener('mousedown', calcPressStart);
-    calcBtn.addEventListener('mouseup', calcPressEnd);
-    calcBtn.addEventListener('mouseleave', calcPressEnd);
-    calcBtn.addEventListener('touchstart', calcPressStart, { passive: true });
-    calcBtn.addEventListener('touchend', calcPressEnd);
+    function applyTextColor(type, colorHex) {
+        var t = colorTarget;
+        if (!t || !t.field || !editState) { toast('Цветът на текста се задава при редактиране, върху маркиран текст.'); return; }
+        if (t.start === t.end) { toast('Маркирай текст първо.'); return; }
+        pushUndo();
+        var key = (t.field === titleField()) ? 'titleFormats' : 'bodyFormats';
+        editState[key] = colorHex === null
+            ? bridge.removeColorRange(editState[key], t.start, t.end, type)
+            : bridge.addColorRange(editState[key], t.start, t.end, type, bridge.hexToColorInt(colorHex));
+        toast(type === 4 ? 'Цвят на текста е зададен.' : 'Фон на текста е зададен.');
+    }
+    function swatch(color, title, onClick) {
+        var sw = document.createElement('div');
+        sw.style.cssText = 'width:22px;height:22px;background:' + color + ';cursor:pointer;border-radius:50%;' +
+            'border:1px solid #ccc;box-shadow:inset 0 0 2px rgba(0,0,0,0.2);box-sizing:border-box;';
+        sw.title = title || color;
+        sw.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        sw.addEventListener('click', function (e) { e.stopPropagation(); onClick(); });
+        return sw;
+    }
+    function customSwatch(onPick) {
+        var sw = document.createElement('div');
+        sw.style.cssText = 'width:22px;height:22px;cursor:pointer;border-radius:50%;border:1px solid #ccc;' +
+            'background:conic-gradient(red, yellow, lime, aqua, blue, magenta, red);box-sizing:border-box;position:relative;';
+        sw.title = 'Произволен цвят';
+        var input = document.createElement('input');
+        input.type = 'color';
+        input.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;';
+        input.addEventListener('input', function () { onPick(input.value.toUpperCase()); });
+        sw.appendChild(input);
+        return sw;
+    }
+    function paletteSection(label) {
+        var lab = document.createElement('div');
+        lab.textContent = label;
+        lab.style.cssText = 'font-size:11px;color:#555;margin:2px 0 0 0;';
+        var grid = document.createElement('div');
+        grid.style.cssText = 'display:grid;grid-template-columns:repeat(8, 22px);gap:8px;margin-bottom:4px;';
+        palette.appendChild(lab);
+        palette.appendChild(grid);
+        return grid;
+    }
+    function buildPalette() {
+        palette.innerHTML = '';
+        var closeRow = document.createElement('div');
+        closeRow.style.cssText = 'display:flex;justify-content:flex-end;';
+        var pc = document.createElement('div');
+        pc.textContent = '✕';
+        pc.title = 'Затвори';
+        pc.style.cssText = 'width:20px;height:20px;cursor:pointer;border-radius:50%;display:flex;' +
+            'align-items:center;justify-content:center;color:#777;font-size:14px;';
+        pc.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        pc.addEventListener('click', function (e) { e.stopPropagation(); palette.style.display = 'none'; });
+        closeRow.appendChild(pc);
+        palette.appendChild(closeRow);
+        if (!bridge) {
+            var msg = document.createElement('div');
+            msg.textContent = 'Цветовете работят при отворен Smart от приложението.';
+            msg.style.cssText = 'color:#555;font-size:13px;max-width:220px;';
+            palette.appendChild(msg);
+            return;
+        }
+        [[4, 'Цвят на текста'], [5, 'Фон на текста']].forEach(function (sec) {
+            var grid = paletteSection(sec[1]);
+            bridge.textColors().forEach(function (c) {
+                grid.appendChild(swatch(c, c, function () { applyTextColor(sec[0], c); }));
+            });
+            var reset = swatch('#fff', 'Стандартен цвят', function () { applyTextColor(sec[0], null); });
+            reset.textContent = '×';
+            reset.style.color = '#777';
+            reset.style.display = 'flex';
+            reset.style.alignItems = 'center';
+            reset.style.justifyContent = 'center';
+            grid.appendChild(reset);
+            grid.appendChild(customSwatch(function (hex) { applyTextColor(sec[0], hex); }));
+        });
+        var noteGrid = paletteSection('Фон на бележката');
+        bridge.noteColors().forEach(function (c) {
+            noteGrid.appendChild(swatch(c, c, function () {
+                if (!currentNote) return;
+                currentNote.colorCss = c;
+                box.style.backgroundColor = c;
+                storeTestNote();
+                palette.style.display = 'none';
+            }));
+        });
+        noteGrid.appendChild(customSwatch(function (hex) {
+            if (!currentNote) return;
+            currentNote.colorCss = hex;
+            box.style.backgroundColor = hex;
+            storeTestNote();
+        }));
+    }
+    colorBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (palette.style.display === 'none') {
+            snapColorTarget();
+            buildPalette();
+            palette.style.display = 'grid';
+        } else {
+            palette.style.display = 'none';
+        }
+    });
+    document.addEventListener('click', function (e) {
+        if (palette.style.display === 'grid' && !palette.contains(e.target) && !colorBtn.contains(e.target)) {
+            palette.style.display = 'none';
+        }
+    });
 
     previewBtn.addEventListener('click', function () {
         if (!editing) return;
@@ -572,15 +640,6 @@
             if (t2) t2.value = keepTitle;
             if (b2) { b2.value = keepBody; b2.focus(); }
         }
-    });
-
-    var SMART_COLORS = ['', '#f7ec6d', '#7df0d4', '#ffaddf', '#a8d8ff', '#ffd8a8', '#d3f9d8'];
-    colorBtn.addEventListener('click', function () {
-        if (!currentNote) return;
-        var idx = SMART_COLORS.indexOf(currentNote.colorCss || '');
-        currentNote.colorCss = SMART_COLORS[(idx + 1) % SMART_COLORS.length];
-        box.style.backgroundColor = currentNote.colorCss;
-        storeTestNote();
     });
 
     var searchBar = document.getElementById('smart-search-bar');

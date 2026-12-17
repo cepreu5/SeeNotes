@@ -161,11 +161,14 @@ window.smartBridge = (function () {
             else await moveNoteToTrash(gdid, id);
             return true;
         },
-        calculate: function (expression, checkList) {
-            const sanitized = extractAndFormat(expression, checkList);
-            const result = new Function('return ' + sanitized)();
-            if (typeof result !== 'number' || !isFinite(result)) throw new Error('Not a number: ' + result);
-            return sanitized + ' = ' + result.toFixed(2);
+        textColors: function () { return NOTE_TEXT_COLORS.slice(); },
+        noteColors: function () { return noteColorMap.slice(); },
+        hexToColorInt: function (hex) { return hexToColorInt(hex); },
+        addColorRange: function (formats, start, end, type, colorInt) {
+            return addNoteColorRange(formats || [], start, end, type, colorInt);
+        },
+        removeColorRange: function (formats, start, end, type) {
+            return removeNoteFormatRange(formats || [], start, end, function (f) { return f.type === type; });
         }
     };
 })();
