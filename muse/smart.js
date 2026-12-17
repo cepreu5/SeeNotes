@@ -147,7 +147,7 @@ window.smartBridge = (function () {
                 const titleRaw = text.substring(0, pipeIdx);
                 const bodyRaw = text.substring(pipeIdx + 1);
                 if (bodyFormats.length) {
-                    bodyFormats = api.parseFormatsString(api.nmShiftFormatsToBody(api.api.stringifyFormatsArray(bodyFormats), pipeIdx + 1, bodyRaw.length));
+                    bodyFormats = api.parseFormatsString(api.nmShiftFormatsToBody(api.stringifyFormatsArray(bodyFormats), pipeIdx + 1, bodyRaw.length));
                 }
                 const linkSlots = api.reserveLinkMarkerSlots(titleRaw + '\n' + bodyRaw);
                 const t = api.preEdit(titleRaw, titleFormats, -1, linkSlots);
@@ -164,7 +164,7 @@ window.smartBridge = (function () {
                 const b = api.postEdit(body, state.bodyFormats, state.maskedLinks);
                 return {
                     notetxt: t.text + '|' + b.text,
-                    text_span: api.nmRaiseFormatsBy(api.api.stringifyFormatsArray(b.formats), t.text.length + 1),
+                    text_span: api.nmRaiseFormatsBy(api.stringifyFormatsArray(b.formats), t.text.length + 1),
                     title_span: api.stringifyFormatsArray(t.formats)
                 };
             }
