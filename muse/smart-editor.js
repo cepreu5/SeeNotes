@@ -882,36 +882,103 @@
         }
     });
 
+    // Търсене в бележката като в основната програма: лента в долния тулбар,
+    // съвпаденията се маркират в жълто, активното в оранжево.
     var searchBar = document.getElementById('smart-search-bar');
     var searchInput = document.getElementById('smart-search-input');
-    var searchCount = document.getElementById('smart-search-count');
-    function updateSearchCount() {
-        var q = searchInput.value.trim().toLowerCase();
-        if (!q || !currentNote) { searchCount.textContent = ''; return; }
-        var hay = String(currentNote.notetxt || '').toLowerCase();
-        var count = hay.split(q).length - 1;
-        searchCount.textContent = count ? count + ' съвпадения' : 'няма';
+    var searchMarks = [];
+    var searchIdx = -1;
+    function clearSearchMarks() {
+        searchMarks = [];
+        searchIdx = -1;
+        if (!editing && currentNote) showView();
+    }
+    function paintSearchMarks() {
+        searchMarks.forEach(function (m, i) {
+            m.style.backgroundColor = i === searchIdx ? '#ff9900' : '#ffff00';
+            m.style.boxShadow = i === searchIdx ? '0 0 5px rgba(0,0,0,0.3)' : 'none';
+        });
+        if (searchMarks[searchIdx]) {
+            searchMarks[searchIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+    function performSearch() {
+        var q = searchInput.value.trim();
+        if (!editing && currentNote) showView();
+        searchMarks = [];
+        searchIdx = -1;
+        if (q.length < 2 || editing) return;
+        var regex = new RegExp('(' + q.replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\$&') + ')', 'gi');
+        var walker = document.createTreeWalker(bodyEl, NodeFilter.SHOW_TEXT);
+        var nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(function (node) {
+            var text = node.textContent;
+            if (!regex.test(text)) return;
+            var fragment = document.createDocumentFragment();
+            var lastIdx = 0;
+            text.replace(regex, function (match, p1, offset) {
+                fragment.appendChild(document.createTextNode(text.substring(lastIdx, offset)));
+                var mark = document.createElement('mark');
+                mark.className = 'modal-search-highlight';
+                mark.textContent = match;
+                mark.style.cssText = 'background-color:#ffff00;color:black;padding:0;border-radius:2px;font-weight:bold;';
+                fragment.appendChild(mark);
+                searchMarks.push(mark);
+                lastIdx = offset + match.length;
+            });
+            fragment.appendChild(document.createTextNode(text.substring(lastIdx)));
+            node.parentNode.replaceChild(fragment, node);
+        });
+        if (searchMarks.length) {
+            searchIdx = 0;
+            paintSearchMarks();
+        }
     }
     searchBtn.addEventListener('click', function () {
         var show = searchBar.style.display === 'none';
         searchBar.style.display = show ? 'flex' : 'none';
-        if (show) { searchInput.focus(); updateSearchCount(); }
+        if (show) searchInput.focus();
+        else clearSearchMarks();
     });
-    searchInput.addEventListener('input', updateSearchCount);
+    searchInput.addEventListener('input', performSearch);
     document.getElementById('smart-search-close').addEventListener('click', function () {
         searchBar.style.display = 'none';
+        clearSearchMarks();
     });
     document.getElementById('smart-search-next').addEventListener('click', function () {
         var ta = bodyField();
         var q = searchInput.value;
-        if (!ta || !q) { updateSearchCount(); return; }
-        var from = ta.selectionEnd || 0;
-        var idx = ta.value.toLowerCase().indexOf(q.toLowerCase(), from);
-        if (idx === -1) idx = ta.value.toLowerCase().indexOf(q.toLowerCase());
-        if (idx === -1) { toast('Няма съвпадение.'); return; }
-        ta.focus();
-        ta.setSelectionRange(idx, idx + q.length);
+        if (editing && ta && q) {
+            var from = ta.selectionEnd || 0;
+            var idx = ta.value.toLowerCase().indexOf(q.toLowerCase(), from);
+            if (idx === -1) idx = ta.value.toLowerCase().indexOf(q.toLowerCase());
+            if (idx === -1) { toast('Няма съвпадение.'); return; }
+            ta.focus();
+            ta.setSelectionRange(idx, idx + q.length);
+            return;
+        }
+        if (searchMarks.length) {
+            searchIdx = (searchIdx + 1) % searchMarks.length;
+            paintSearchMarks();
+        }
     });
+
+    // При отворена клавиатура модалът се вдига горе и се скъсява до видимото място,
+    // както в основната програма, вместо клавиатурата да го закрива.
+    if (window.visualViewport) {
+        var dockToKeyboard = function () {
+            var vv = window.visualViewport;
+            if (vv.height < window.innerHeight - 80) {
+                modal.style.alignItems = 'flex-start';
+                box.style.maxHeight = (vv.height - 8) + 'px';
+            } else {
+                modal.style.alignItems = '';
+                box.style.maxHeight = '';
+            }
+        };
+        window.visualViewport.addEventListener('resize', dockToKeyboard);
+    }
 
     moduleCloseBtn.addEventListener('click', async function () {
         if (modal.classList.contains('visible') && !(await checkUnsaved())) return;

@@ -136,13 +136,12 @@
                 <button class="modal-close" data-key-title="closeButton" title="Close">&times;</button>
             </div>
             <div data-mwid="modal-body" class="nw-modal-body"></div>
-            <div id="smart-search-bar" style="display:none;align-items:center;gap:8px;padding:6px 2px;">
-                <input id="smart-search-input" type="search" placeholder="Търсене в бележката…" style="flex:1;padding:8px 12px;border-radius:10px;border:1px solid #999;font-size:16px;">
-                <span id="smart-search-count" style="font-size:14px;"></span>
-                <button id="smart-search-next" class="smart-footer-btn" title="Следващо съвпадение">↓</button>
-                <button id="smart-search-close" class="smart-footer-btn" title="Затвори търсенето">×</button>
-            </div>
             <div class="modal-footer-toolbar" id="smart-footer">
+                <div id="smart-search-bar" class="modal-search-bar" style="display:none;">
+                    <input id="smart-search-input" type="text" placeholder="Въведете текст" style="flex:1;border:none;padding:5px;font-size:14px;outline:none;background:transparent;width:100%;">
+                    <button id="smart-search-next" title="Следващо съвпадение" style="border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0 8px;color:#333;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></button>
+                    <button id="smart-search-close" title="Затвори търсенето" style="border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0 8px;color:#666;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                </div>
                 <div class="modal-note-footer"><span id="smart-note-date"></span></div>
                 <div id="smart-search-btn" class="modal-footer-btn" title="Търсене в бележката"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16" y2="16" /></svg></div>
                 <div id="smart-preview-btn" class="modal-footer-btn" title="Преглед" style="display:none;background-color:#4a90e2;"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></div>
