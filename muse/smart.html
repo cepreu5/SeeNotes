@@ -54,6 +54,7 @@
         #smart-modal .modal-header-toolbar, #smart-modal .modal-header-toolbar button,
         #smart-modal .modal-header-toolbar .modal-close, #smart-modal .modal-header-toolbar svg {
             color: #333 !important; }
+    .modal-header-buttons button, .modal-footer-btn { font-size: 19px; line-height: 1; }
     </style>
 </head>
 <body>
@@ -74,66 +75,28 @@
                 <div data-mwid="modal-board-name" class="nw-modal-board-name"></div>
                 <div class="modal-header-buttons">
                     <button data-mwid="prev-note-btn" class="modal-nav-btn nw-prev-note-btn"
-                        data-key-title="prevNoteTooltip" title="Previous note">&lt;</button>
+                        data-key-title="prevNoteTooltip" title="Previous note">⬅️</button>
                     <button data-mwid="next-note-btn" class="modal-nav-btn nw-next-note-btn"
-                        data-key-title="nextNoteTooltip" title="Next note">&gt;</button>
+                        data-key-title="nextNoteTooltip" title="Next note">➡️</button>
                     <button data-mwid="bullet-list-btn" class="modal-nav-btn nw-bullet-list-btn"
-                        data-key-title="bulletListTooltip" title="Bulleted list">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="8" y1="6" x2="21" y2="6"></line>
-                            <line x1="8" y1="12" x2="21" y2="12"></line>
-                            <line x1="8" y1="18" x2="21" y2="18"></line>
-                            <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                            <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                            <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                        </svg>
-                    </button>
+                        data-key-title="bulletListTooltip" title="Bulleted list">📋</button>
                     <button data-mwid="numbered-list-btn" class="modal-nav-btn nw-numbered-list-btn"
-                        data-key-title="numberedListTooltip" title="Numbered list">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="10" y1="6" x2="21" y2="6"></line>
-                            <line x1="10" y1="12" x2="21" y2="12"></line>
-                            <line x1="10" y1="18" x2="21" y2="18"></line>
-                            <path d="M4 6h1v4"></path>
-                            <path d="M4 10h2"></path>
-                            <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
-                        </svg>
-                    </button>
+                        data-key-title="numberedListTooltip" title="Numbered list">🔢</button>
                     <button data-mwid="ai-modal-btn" class="modal-nav-btn nw-ai-btn"
                         title="AI" style="font-weight:400;font-size:12px;">AI</button>
                     <button data-mwid="copy-modal-btn" class="nw-copy-modal-btn" data-key-title="copyTooltip"
-                        title="Copy content"></button>
+                        title="Copy content">📄</button>
                     <button data-mwid="paste-modal-btn" class="nw-paste-modal-btn"
-                        data-key-title="pasteFromClipboardTooltip" title="Paste from clipboard">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="8" y="3" width="8" height="4" rx="1"></rect>
-                            <path d="M7 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"></path>
-                            <path d="M13 13h8"></path>
-                            <path d="m18 9 4 4-4 4"></path>
-                        </svg>
-                    </button>
+                        data-key-title="pasteFromClipboardTooltip" title="Paste from clipboard">📥</button>
                     <button data-mwid="delete-modal-btn" class="nw-delete-modal-btn" data-key-title="deleteNoteTooltip"
-                        title="Delete note">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2"
-                            stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                            <line x1="4" y1="7" x2="20" y2="7" />
-                            <line x1="10" y1="11" x2="10" y2="17" />
-                            <line x1="14" y1="11" x2="14" y2="17" />
-                            <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
-                            <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
-                        </svg>
-                    </button>
+                        title="Delete note">🗑️</button>
                     <button data-mwid="modal-expand-btn" class="modal-header-btn nw-modal-expand-btn"
-                        data-key-title="modalExpandTooltip" title="Expand modal">&#9650;</button>
+                        data-key-title="modalExpandTooltip" title="Expand modal">↗️</button>
                 </div>
                 <!-- Close is its own grid cell below (see .modal-header-toolbar > .modal-close):
                      the button row may shrink and scroll sideways, the way out of the window never
                      leaves the window. -->
-                <button class="modal-close" data-key-title="closeButton" title="Close">&times;</button>
+                <button class="modal-close" data-key-title="closeButton" title="Close">❌</button>
             </div>
             <div data-mwid="modal-body" class="nw-modal-body"></div>
             <div class="modal-footer-toolbar" id="smart-footer">
@@ -143,11 +106,11 @@
                     <button id="smart-search-close" title="Затвори търсенето" style="border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0 8px;color:#666;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
                 </div>
                 <div class="modal-note-footer"><span id="smart-note-date"></span></div>
-                <div id="smart-search-btn" class="modal-footer-btn" title="Търсене в бележката"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16" y2="16" /></svg></div>
-                <div id="smart-preview-btn" class="modal-footer-btn" title="Преглед" style="display:none;background-color:#4a90e2;"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></div>
-                <div id="smart-edit-btn" class="modal-footer-btn" title="Редактиране" style="font-size:22px;line-height:1">✏️</div>
-                <div id="smart-save-btn" class="modal-footer-btn" title="Запис" style="display:none;"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg></div>
-                <div id="smart-debug-btn" class="modal-footer-btn" title="JSON запис на бележката">{ }</div>
+                <div id="smart-search-btn" class="modal-footer-btn" title="Търсене в бележката">🔍</div>
+                <div id="smart-preview-btn" class="modal-footer-btn" title="Преглед" style="display:none;background-color:#4a90e2;">👁️</div>
+                <div id="smart-edit-btn" class="modal-footer-btn" title="Редактиране" style="font-size:22px;line-height:1"><svg width="24" height="24" viewBox="0 0 24 24" style="transform:scaleX(-1)"><path d="M17 3a2.83 2.83 0 1 1 4 4L8.5 19.5 2 22l2.5-6.5L17 3z" fill="#48b7a2"/><path d="M15 5l4 4" stroke="#ff829e" stroke-width="2.4"/><path d="M2 22l2.5-6.5 4 4L2 22z" fill="#f4c98b"/><circle cx="3.4" cy="20.6" r="1.1" fill="#333"/></svg></div>
+                <div id="smart-save-btn" class="modal-footer-btn" title="Запис" style="display:none;">💾</div>
+                <div id="smart-debug-btn" class="modal-footer-btn" title="JSON запис на бележката">🐛</div>
                 <button id="smart-module-close" class="smart-footer-btn" title="Затвори Smart модула">🦉 ×</button>
             </div>
             <div class="modal-resize-handle"></div>
