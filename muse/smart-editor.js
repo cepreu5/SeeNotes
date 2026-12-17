@@ -194,6 +194,48 @@
         updateUndoButtons();
     }
 
+
+    // --...-- се визуализира веднага при писане, както в главния модул:
+    // маркерите изчезват и форматите в обхвата се махат на момента.
+    function applyClearMarkersLive(f, key) {
+        var t = f.value;
+        var caret = f.selectionStart;
+        var formats = editState[key] || [];
+        var tableLines = {};
+        t.split('\n').forEach(function (line, i) {
+            if (/^\s*\|.*\|\s*$/.test(line)) tableLines[i] = true;
+        });
+        var lineOf = function (pos) { return t.slice(0, pos).split('\n').length - 1; };
+        var from = 0, changed = false;
+        while (true) {
+            var start = t.indexOf('--', from);
+            if (start === -1) break;
+            var end = t.indexOf('--', start + 2);
+            if (end === -1) break;
+            if (tableLines[lineOf(start)] || tableLines[lineOf(end)]) { from = start + 2; continue; }
+            var rangeEnd = end + 2;
+            formats = formats.filter(function (fm) { return !(fm.start < rangeEnd && fm.end > start); });
+            var shift = function (pos, len) {
+                formats.forEach(function (fm) {
+                    if (fm.start > pos + len) fm.start -= len; else if (fm.start > pos) fm.start = pos;
+                    if (fm.end > pos + len) fm.end -= len; else if (fm.end > pos) fm.end = pos;
+                });
+                if (caret > pos + len) caret -= len; else if (caret > pos) caret = pos;
+            };
+            t = t.substring(0, end) + t.substring(end + 2);
+            shift(end, 2);
+            t = t.substring(0, start) + t.substring(start + 2);
+            shift(start, 2);
+            from = start;
+            changed = true;
+        }
+        if (changed) {
+            editState[key] = formats.filter(function (fm) { return fm.end > fm.start; });
+            f.value = t;
+            f.dataset.lastVal = t;
+            f.setSelectionRange(caret, caret);
+        }
+    }
     var stickyFormats = {};
     var openedDatemod = 0;
     var lastRealRef = null;
@@ -630,6 +672,7 @@
                 }
                 editState[key] = formats;
                 f.dataset.lastVal = text;
+                applyClearMarkersLive(f, key);
                 refreshBackdrops();
                 clearTimeout(undoTimer);
                 undoTimer = setTimeout(function () { pushUndoSnapshot(); }, 800);
