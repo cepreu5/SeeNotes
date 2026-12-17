@@ -311,6 +311,82 @@
         else bodyEl.textContent = String(currentNote.notetxt || '').replace('|', '\n');
     }
 
+    // --- Жив фон зад полетата при редактиране: цветовете на текста се виждат веднага ---
+    function escapeHtml(t) {
+        return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function colorIntCss(v) {
+        return '#' + ((v >>> 0).toString(16).slice(-6)).toUpperCase();
+    }
+    function backdropHtml(text, formats) {
+        var ranges = (formats || []).filter(function (f) { return f.type === 4 || f.type === 5; });
+        if (!ranges.length) return escapeHtml(text) + '\n';
+        var points = [0, text.length];
+        ranges.forEach(function (f) {
+            points.push(Math.max(0, Math.min(text.length, f.start)));
+            points.push(Math.max(0, Math.min(text.length, f.end)));
+        });
+        points = Array.from(new Set(points)).sort(function (a, b) { return a - b; });
+        var html = '';
+        for (var i = 0; i < points.length - 1; i++) {
+            var s = points[i], e = points[i + 1];
+            if (e <= s) continue;
+            var style = '';
+            ranges.forEach(function (f) {
+                if (f.start <= s && f.end >= e) {
+                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
+                    else style += 'background-color:' + colorIntCss(f.paramint) + ';';
+                }
+            });
+            var seg = escapeHtml(text.slice(s, e));
+            html += style ? '<span style="' + style + '">' + seg + '</span>' : seg;
+        }
+        return html + '\n';
+    }
+    function attachBackdrop(field, formatsKey) {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'position:relative;width:100%;';
+        field.parentNode.insertBefore(wrap, field);
+        wrap.appendChild(field);
+        var bd = document.createElement('div');
+        bd.className = 'smart-edit-backdrop';
+        bd.setAttribute('aria-hidden', 'true');
+        wrap.insertBefore(bd, field);
+        field.style.position = 'relative';
+        field.style.background = 'transparent';
+        field.style.color = 'transparent';
+        field.style.caretColor = '#000';
+        function sync() {
+            bd.innerHTML = backdropHtml(field.value, editState ? editState[formatsKey] : []);
+            bd.scrollTop = field.scrollTop;
+            bd.scrollLeft = field.scrollLeft;
+        }
+        field.addEventListener('input', sync);
+        field.addEventListener('scroll', sync);
+        field._syncBackdrop = sync;
+        sync();
+    }
+    function syncBackdrops() {
+        [titleField(), bodyField()].forEach(function (f) {
+            if (f && f._syncBackdrop) f._syncBackdrop();
+        });
+    }
+
+    // --- Фон на бележката: графичният фон (милиметрова хартия) се маха, когато има цвят ---
+    function applyNoteBg(color) {
+        if (color) {
+            box.style.backgroundColor = color;
+            box.style.backgroundImage = 'none';
+            box.classList.add('no-bg-image');
+            bodyEl.classList.add('no-bg-image');
+        } else {
+            box.style.backgroundColor = '';
+            box.style.backgroundImage = '';
+            box.classList.remove('no-bg-image');
+            bodyEl.classList.remove('no-bg-image');
+        }
+    }
+
     function openTestNote() {
         var stored = loadTestNote();
         currentNote = {
@@ -322,7 +398,7 @@
         };
         boardNameEl.textContent = currentNote.boardName;
         dateEl.textContent = fmtDate(currentNote.datemod);
-        box.style.backgroundColor = stored.colorCss || '';
+        applyNoteBg(stored.colorCss || '');
         prevBtn.style.display = 'none';
         nextBtn.style.display = 'none';
         editBtn.style.display = '';
@@ -373,6 +449,8 @@
         ta.value = editState.body;
         ta.style.minHeight = '45vh';
         bodyEl.appendChild(ta);
+        if (titleField()) attachBackdrop(titleField(), 'titleFormats');
+        attachBackdrop(ta, 'bodyFormats');
         editStartTitle = editState.hasTitle ? editState.title : '';
         editStartBody = editState.body;
         previewing = false;
@@ -516,6 +594,7 @@
         editState[key] = colorHex === null
             ? bridge.removeColorRange(editState[key], t.start, t.end, type)
             : bridge.addColorRange(editState[key], t.start, t.end, type, bridge.hexToColorInt(colorHex));
+        syncBackdrops();
         toast(type === 4 ? 'Цвят на текста е зададен.' : 'Фон на текста е зададен.');
     }
     function swatch(color, title, onClick) {
@@ -559,7 +638,7 @@
         pc.style.cssText = 'width:20px;height:20px;cursor:pointer;border-radius:50%;display:flex;' +
             'align-items:center;justify-content:center;color:#777;font-size:14px;';
         pc.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        pc.addEventListener('click', function (e) { e.stopPropagation(); palette.style.display = 'none'; });
+        pc.addEventListener('click', function (e) { e.stopPropagation(); closePalette(); });
         closeRow.appendChild(pc);
         palette.appendChild(closeRow);
         if (!bridge) {
@@ -588,17 +667,40 @@
             noteGrid.appendChild(swatch(c, c, function () {
                 if (!currentNote) return;
                 currentNote.colorCss = c;
-                box.style.backgroundColor = c;
+                applyNoteBg(c);
                 storeTestNote();
                 palette.style.display = 'none';
             }));
         });
+        var noteReset = swatch('#fff', 'Графичен фон (милиметрова хартия)', function () {
+            if (!currentNote) return;
+            currentNote.colorCss = '';
+            applyNoteBg('');
+            storeTestNote();
+            palette.style.display = 'none';
+        });
+        noteReset.textContent = '×';
+        noteReset.style.color = '#777';
+        noteReset.style.display = 'flex';
+        noteReset.style.alignItems = 'center';
+        noteReset.style.justifyContent = 'center';
+        noteGrid.appendChild(noteReset);
         noteGrid.appendChild(customSwatch(function (hex) {
             if (!currentNote) return;
             currentNote.colorCss = hex;
-            box.style.backgroundColor = hex;
+            applyNoteBg(hex);
             storeTestNote();
         }));
+    }
+    function closePalette() {
+        if (palette.style.display === 'none') return;
+        palette.style.display = 'none';
+        var t = colorTarget;
+        if (t && t.released && t.field && t.field.isConnected) {
+            t.released = false;
+            try { t.field.setSelectionRange(t.start, t.end); } catch (err) { /* нищо */ }
+            if (t.wasFocused) { try { t.field.focus({ preventScroll: true }); } catch (err) { /* нищо */ } }
+        }
     }
     colorBtn.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -606,13 +708,20 @@
             snapColorTarget();
             buildPalette();
             palette.style.display = 'grid';
+            var t = colorTarget;
+            if (touchPointer && t && t.field && t.start !== t.end) {
+                t.wasFocused = document.activeElement === t.field;
+                try { t.field.blur(); } catch (err) { /* нищо */ }
+                try { t.field.setSelectionRange(t.start, t.start); } catch (err) { /* нищо */ }
+                t.released = true;
+            }
         } else {
-            palette.style.display = 'none';
+            closePalette();
         }
     });
     document.addEventListener('click', function (e) {
         if (palette.style.display === 'grid' && !palette.contains(e.target) && !colorBtn.contains(e.target)) {
-            palette.style.display = 'none';
+            closePalette();
         }
     });
 
@@ -663,6 +772,29 @@
             debugCopy.textContent = '✓';
             setTimeout(function () { debugCopy.textContent = 'Копирай'; }, 2000);
         }).catch(function () { toast('Копирането не успя.'); });
+    });
+
+
+    // Системното меню при маркиране на текст се ограничава, както в основния редактор:
+    // на сензорен екран contextmenu се потиска при маркиран текст в бележката и докато
+    // палитрата е отворена. На компютър десният клик в редактора остава.
+    var touchPointer = typeof window.matchMedia === 'function'
+        && window.matchMedia('(pointer: coarse)').matches;
+    document.addEventListener('contextmenu', function (e) {
+        if (palette.style.display === 'grid') {
+            if (palette.contains(e.target)) { e.preventDefault(); return; }
+            if (touchPointer) e.preventDefault();
+            return;
+        }
+        if (!touchPointer) return;
+        var t = e.target;
+        if (t && (t === bodyField() || t === titleField())
+            && t.selectionStart !== t.selectionEnd) {
+            e.preventDefault();
+            return;
+        }
+        var sel = window.getSelection();
+        if (sel && sel.toString() && bodyEl.contains(sel.anchorNode)) e.preventDefault();
     });
 
     previewBtn.addEventListener('click', function () {
