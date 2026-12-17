@@ -432,7 +432,7 @@ if ('serviceWorker' in navigator) {
 
 // Връщане към приложението след замразяване: ако е останало неприето споделяне, взимаме го.
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') handleShareTarget();
+    if (document.visibilityState === 'visible' && !shareHandlingInProgress) handleShareTarget();
 });
 // --- Debug Listener for Service Worker logs ---
 // const swDebugChannel = new BroadcastChannel('sw_debug_channel');
@@ -1948,8 +1948,35 @@ async function decryptLicenseToken() {
  */
 // Singleton promise to prevent multiple concurrent refresh attempts
 let refreshPromise = null;
+let silentRefreshRequiresInteraction = false;
+let lastManualLoginNoticeTime = 0;
+
+function hasLocalIndexedDbSession() {
+    const idbEnabled = (typeof useIndexedDb !== 'undefined' ? useIndexedDb : true) && localStorage.getItem('useIndexedDb') !== 'false';
+    return Boolean(idbEnabled && typeof dbExists !== 'undefined' && dbExists);
+}
+
+function suspendSyncForManualLogin(showNotice = true) {
+    isSyncSuspended = true;
+    if (typeof updateModeButton === 'function') updateModeButton();
+    if (showNotice && typeof showToast === 'function') {
+        const now = Date.now();
+        if (now - lastManualLoginNoticeTime > 60000) {
+            lastManualLoginNoticeTime = now;
+            showToast(_('syncSuspendedTooltip') || _('sessionExpired') || 'Session expired. Staying in local mode — click the sync icon to reconnect.', 4500);
+        }
+    }
+}
 
 async function refreshAuthToken(forcePopup = false, quiet = false) {
+    if (!forcePopup && silentRefreshRequiresInteraction) {
+        if (!quiet) notifyManualGoogleLoginRequired();
+        return { pass: false, error: { error: 'interaction_required' } };
+    }
+    if (!forcePopup && isSyncSuspended && !quiet) {
+        notifyManualGoogleLoginRequired();
+        return { pass: false, error: { error: 'sync_suspended' } };
+    }
     if (refreshPromise) return refreshPromise;
     refreshPromise = new Promise(async (resolve, reject) => {
         console.log("Refreshing auth token (quiet: " + quiet + ")...");
@@ -1979,12 +2006,16 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                 resolve({ pass: false, error: gisError });
                 return;
             }
+            let settled = false;
             const client = google.accounts.oauth2.initTokenClient({
                 client_id: CLIENT_ID,
                 scope: SCOPES,
                 callback: async (tokenResponse) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(requestTimeout);
                     if (tokenResponse && tokenResponse.access_token) {
+                        silentRefreshRequiresInteraction = false;
                         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
                         try {
                             const userInfoResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -2019,7 +2050,7 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                         if (sessionStorage.getItem('google_auth_token')) {
                             sessionStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
                         }
-                        const rememberMe = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') === 'true';
+                        const rememberMe = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') !== 'false';
                         if (rememberMe) {
                             localStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
                         } else if (!sessionStorage.getItem('google_auth_token')) {
@@ -2033,30 +2064,43 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                         resolve({ pass: true, tokenData: tokenWithTimestamp });
                     } else {
                         console.warn("Token refresh failed or closed:", tokenResponse);
-                        if (tokenResponse && (tokenResponse.error === 'interaction_required' || tokenResponse.error === 'access_denied')) {
-                            if (!quiet) {
-                                if (typeof showToast === 'function') {
-                                    showToast(_('sessionExpired') || "Session expired. Please sign in again.", 5000);
-                                }
-                                setTimeout(() => {
-                                    if (!isSyncSuspended && typeof initLoginPage === 'function') initLoginPage();
-                                }, 1500);
-                            }
+                        const errCode = tokenResponse && tokenResponse.error;
+                        if (!forcePopup && (errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
+                            silentRefreshRequiresInteraction = true;
+                        }
+                        if (!quiet && (!tokenResponse || errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
+                            notifyManualGoogleLoginRequired();
                         }
                         resolve({ pass: false, error: tokenResponse });
                     }
                 },
+                error_callback: (err) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(requestTimeout);
+                    console.warn("Token refresh GIS error:", err);
+                    if (!forcePopup) {
+                        silentRefreshRequiresInteraction = true;
+                    }
+                    if (!quiet) {
+                        notifyManualGoogleLoginRequired();
+                    }
+                    resolve({ pass: false, error: err });
+                }
             });
             const loginHint = sessionStorage.getItem('google_auth_email_hint') ||
                 localStorage.getItem('google_login_hint') ||
                 cachedLicenseEmailHint ||
                 (cachedLicenseData && cachedLicenseData.email_hint);
             const tokenOptions = {
-                prompt: ''
+                prompt: forcePopup ? 'select_account' : ''
             };
             if (loginHint) tokenOptions.hint = loginHint;
             const requestTimeout = setTimeout(() => {
+                if (settled) return;
+                settled = true;
                 console.warn("Token refresh timed out.");
+                if (!forcePopup) silentRefreshRequiresInteraction = true;
                 resolve({ pass: false, error: { error: 'timeout' } });
             }, 10000);
             client.requestAccessToken(tokenOptions);
@@ -2101,11 +2145,17 @@ function startBackgroundTokenRefresh() {
 }
 
 function notifyManualGoogleLoginRequired() {
-    if (typeof showToast === 'function') {
+    if (hasLocalIndexedDbSession()) {
+        suspendSyncForManualLogin(true);
+        return;
+    }
+    const now = Date.now();
+    if (typeof showToast === 'function' && now - lastManualLoginNoticeTime > 60000) {
+        lastManualLoginNoticeTime = now;
         showToast(_('sessionExpired') || "Session expired. Please sign in again.", 5000);
     }
     setTimeout(() => {
-        if (typeof initLoginPage === 'function') initLoginPage();
+        if (!hasLocalIndexedDbSession() && typeof initLoginPage === 'function') initLoginPage();
     }, 1500);
 }
 
@@ -2119,7 +2169,7 @@ let lastBackgroundRefreshFailedTime = 0;
 function scheduleProactiveTokenRefresh() {
     if (proactiveRefreshTimer) clearInterval(proactiveRefreshTimer);
     const checkAndRefreshToken = async () => {
-        if (isOffline || isSyncSuspended || document.hidden) return;
+        if (isOffline || isSyncSuspended || silentRefreshRequiresInteraction || document.hidden) return;
         if (Date.now() - lastBackgroundRefreshFailedTime < 300000) return;
         const storedToken = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
         if (!storedToken) return;
@@ -2138,6 +2188,9 @@ function scheduleProactiveTokenRefresh() {
                 } else {
                     console.warn("Token refresh did not succeed. Setting 5m cooldown.");
                     lastBackgroundRefreshFailedTime = Date.now();
+                    if (silentRefreshRequiresInteraction && hasLocalIndexedDbSession()) {
+                        suspendSyncForManualLogin(false);
+                    }
                 }
             } catch (e) {
                 console.warn("Token refresh failed. Setting 5m cooldown:", e);
@@ -3489,7 +3542,8 @@ async function readFolderConfigFromAppData() {
         if (response.status === 401) {
             const refresh = await refreshAuthToken(false);
             if (refresh && refresh.pass) {
-                response = await doFetch(refresh.tokenData.access_token);
+                activeToken = refresh.tokenData.access_token;
+                response = await doFetch(activeToken);
             }
         }
         if (!response.ok) {
@@ -3508,7 +3562,7 @@ async function readFolderConfigFromAppData() {
         const fileResponse = await fetch(
             `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             {
-                headers: { 'Authorization': `Bearer ${tokenData.access_token}` }
+                headers: { 'Authorization': `Bearer ${activeToken}` }
             }
         );
 
@@ -3519,6 +3573,7 @@ async function readFolderConfigFromAppData() {
 
         // Кешираме в localStorage за производителност
         localStorage.setItem('activeFolderId', config.activeFolderId);
+        if (config.activeFolderName) localStorage.setItem('active_folder_name', config.activeFolderName);
         localStorage.setItem('folderSetupMode', config.folderSetupMode);
         localStorage.setItem('folderSetupDone', config.folderSetupDone ? 'true' : 'false');
 
@@ -3534,7 +3589,7 @@ async function readFolderConfigFromAppData() {
  */
 async function writeFolderConfigToAppData(config) {
     try {
-        const tokenData = getStoredTokenData();
+        let tokenData = getStoredTokenData();
         if (!tokenData || !tokenData.access_token) {
             console.log('[writeFolderConfig] No token available');
             return false;
@@ -3573,7 +3628,10 @@ async function writeFolderConfigToAppData(config) {
                 `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`,
                 {
                     method: 'PATCH',
-                    headers: { 'Authorization': `Bearer ${tokenData.access_token}` },
+                    headers: {
+                        'Authorization': `Bearer ${tokenData.access_token}`,
+                        'Content-Type': 'application/json'
+                    },
                     body: configContent
                 }
             );
@@ -3591,7 +3649,10 @@ async function writeFolderConfigToAppData(config) {
                 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
                 {
                     method: 'POST',
-                    headers: { 'Authorization': `Bearer ${tokenData.access_token}` },
+                    headers: {
+                        'Authorization': `Bearer ${tokenData.access_token}`,
+                        'Content-Type': 'multipart/related; boundary=boundary'
+                    },
                     body: `--boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--boundary\r\nContent-Type: application/json\r\n\r\n${configContent}\r\n--boundary--`
                 }
             );
@@ -4045,8 +4106,11 @@ async function completeInitialFolderSetup() {
 // =================================================================================
 async function authCallback(tokenResponse) {
     if (tokenResponse && tokenResponse.access_token) {
+        silentRefreshRequiresInteraction = false;
+        lastBackgroundRefreshFailedTime = 0;
         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
-        const rememberMe = document.getElementById('rememberMe')?.checked;
+        const rememberMeEl = document.getElementById('rememberMe');
+        const rememberMe = rememberMeEl ? rememberMeEl.checked : (localStorage.getItem('rememberMe') !== 'false');
         const storage = rememberMe ? localStorage : sessionStorage;
         storage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
         try {
@@ -4149,7 +4213,7 @@ async function gisLoaded() {
 document.addEventListener('DOMContentLoaded', async () => {
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
-        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') === 'true';
+        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
     }
     const kbFabButton = document.getElementById('kb-fab');
     if (kbFabButton) {
@@ -6278,12 +6342,19 @@ function notesDbRecoveryMessage() {
  * @param {boolean} incremental - Ако е true, не изчиства store-a преди запис (put).
  * @returns {Promise<void>}
  */
+function isGuideDemoNote(n) {
+    return !!(n && (n.guideDemo || n.id === 'guide-demo-note' || n.gdid === 'guide-demo-note'));
+}
 async function bulkPutDB(storeName, data, incremental = false) {
     // Ако данните не са масив, ги превръщаме в такъв.
     if (data && !Array.isArray(data)) {
         data = [data];
     }
     if (!data || data.length === 0) return;
+    if (storeName === NOTE_STORE_NAME) {
+        data = data.filter(item => !isGuideDemoNote(item));
+        if (incremental && data.length === 0) return;
+    }
     const db = await openNotesDB();
     return new Promise((resolve, reject) => {
         try {
@@ -6808,7 +6879,7 @@ async function handleShareTarget(externalData = null) {
     }
     // Какво е взело приложението — влиза в същия дебъг панел, за да се вижда на телефона дали
     // файлът е стигнал до бележката, а не само до service worker-а.
-    appendShareDebug({
+    await appendShareDebug({
         stage: 'app',
         note: 'приложението взе споделянето',
         sid: data && data.sid ? data.sid : '?',
@@ -6857,16 +6928,46 @@ async function handleShareTarget(externalData = null) {
 // --- Support for LaunchQueue (Modern browsers like Chrome/Edge) ---
 if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (launchParams) => {
-        if (!launchParams.targetURL) return;
-        const url = new URL(launchParams.targetURL);
-        const params = {
-            shared_title: url.searchParams.get('shared_title'),
-            shared_text: url.searchParams.get('shared_text'),
-            shared_url: url.searchParams.get('shared_url'),
-            shared_image: url.searchParams.get('shared_image')
-        };
-        if (params.shared_title || params.shared_text || params.shared_url || (params.shared_image && parseInt(params.shared_image, 10) > 0)) {
-            handleShareTarget(params);
+        if (launchParams.targetURL) {
+            const url = new URL(launchParams.targetURL);
+            const shareId = url.searchParams.get('share_id');
+            if (shareId) {
+                const payload = await takePendingShare(shareId);
+                if (payload) {
+                    await handleShareTarget(payload);
+                    return;
+                }
+            }
+            const params = {
+                shared_title: url.searchParams.get('shared_title'),
+                shared_text: url.searchParams.get('shared_text'),
+                shared_url: url.searchParams.get('shared_url'),
+                shared_image: url.searchParams.get('shared_image')
+            };
+            if (params.shared_title || params.shared_text || params.shared_url || (params.shared_image && parseInt(params.shared_image, 10) > 0)) {
+                await handleShareTarget(params);
+                return;
+            }
+        }
+        if (launchParams.files && launchParams.files.length > 0 && !shareHandlingInProgress) {
+            const pending = await takePendingShare();
+            if (pending) {
+                await handleShareTarget(pending);
+                return;
+            }
+            const directFiles = [];
+            for (const fh of launchParams.files) {
+                try { directFiles.push(await fh.getFile()); } catch (e) { }
+            }
+            if (directFiles.length > 0 && typeof showModal === 'function') {
+                noteId++;
+                noteNumord++;
+                showModal({ raw: '📷', format: null, color: getDefaultNoteBg(), boardId: currentBoardFilter, id: noteId, isNewNote: true });
+                setTimeout(() => { document.getElementById('note-edit-btn')?.click(); }, 150);
+                if (!IS_DEMO_MODE && typeof attachFilesToModal === 'function') {
+                    setTimeout(() => { attachFilesToModal(directFiles); }, 300);
+                }
+            }
         }
     });
 }
@@ -8970,9 +9071,10 @@ async function initLoginPage() {
     }
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
-        rememberMeCheckbox.addEventListener('change', () => {
+        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
+        rememberMeCheckbox.onchange = () => {
             localStorage.setItem('rememberMe', rememberMeCheckbox.checked);
-        });
+        };
     }
     const authorizeBtn = document.getElementById('authorize_button');
     if (authorizeBtn) {
@@ -9028,9 +9130,11 @@ async function handleAuthClick() {
             }
         });
     }
+    silentRefreshRequiresInteraction = false;
+    lastBackgroundRefreshFailedTime = 0;
     if (tokenClient) {
-        const rememberMe = localStorage.getItem('rememberMe') === 'true';
-        const loginHint = localStorage.getItem('google_login_hint');
+        const rememberMe = localStorage.getItem('rememberMe') !== 'false';
+        const loginHint = localStorage.getItem('google_login_hint') || sessionStorage.getItem('google_auth_email_hint');
         if (rememberMe && loginHint) {
             tokenClient.requestAccessToken({ hint: loginHint, scope: SCOPES });
         } else {
@@ -10259,8 +10363,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
         showAppUI();
 
         if (currentBoardFilter !== 'calendar' && currentBoardFilter !== 'calendar_monthly' && currentBoardFilter !== 'calendar_weekly') {
-            const addNoteFab = document.getElementById('add-note-fab');
-            if (addNoteFab) addNoteFab.style.display = 'flex';
+            updateAddNoteFabVisibility();
         }
 
         // Показваме бутона за инсталиране, ако има такъв
@@ -10302,7 +10405,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             dbSourceGlobal = 1; // 1: Google Drive
             dbNoteIdTypeGlobal = 'gdid';
         }
-        initializeLoad(!skipUiReset); // Resets state and shows the loader screen (skipped on manual refresh)
+        if (!skipUiReset) initializeLoad(true); // Resets state and shows the loader screen (skipped on manual refresh)
         if (isInitialSetupNeeded) {
             const loaderTitleEl = document.getElementById('loader-title');
             if (loaderTitleEl) loaderTitleEl.innerHTML = (_('dataFolderSelectionTitle') || '<b><big>CX Notes</big></b>');
@@ -10373,7 +10476,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             }
         }
         if (loaderFolderInfo) loaderFolderInfo.textContent = `(${activeFolderName})`;
-        if (loaderContainer) loaderContainer.style.display = 'block';
+        if (!skipUiReset && loaderContainer) loaderContainer.style.display = 'block';
         const loaderTitle = document.getElementById('loader-title'); // Element to display loader title
         updateModeButton(); // Актуализираме иконата за режим веднага
         if (useIndexedDb && dbExists && boardsCountInDb > 0) {
@@ -10464,6 +10567,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                     // Archive + IndexedDB mode
                     console.log("Mode: Archive + IndexedDB");
                     if (!dbExists || boardsCountInDb === 0) {
+                        if (skipUiReset) initializeLoad(true);
                         // DB is empty or does not exist, prompt for creation from archive
                         const confirmed = await showConfirmation(_('confirmCreateDbFromArh')); // "Искате ли да се създаде локална база?"
                         if (confirmed) {
@@ -10542,6 +10646,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                 // --- РЕЖИМ 2: С IndexedDB
                 console.log("Mode: Using IndexedDB");
                 if (!dbExists || boardsCountInDb === 0) {
+                    if (skipUiReset) initializeLoad(true);
                     // Първоначално създаване на базата данни
                     console.log("DB is empty or does not exist. Performing initial data load.");
                     if (loaderTitle) loaderTitle.textContent = _('dbManagementTitle');
@@ -10726,8 +10831,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             await applyBoardAfterRefresh();
 
             if (currentBoardFilter !== 'calendar' && currentBoardFilter !== 'calendar_monthly' && currentBoardFilter !== 'calendar_weekly') {
-                const addNoteFab = document.getElementById('add-note-fab');
-                if (addNoteFab) addNoteFab.style.display = 'flex';
+                updateAddNoteFabVisibility();
             }
             if (window.showInstallButton) window.showInstallButton();
             if (!isOffline) loadSettingsFromGDrive(true);
@@ -10863,7 +10967,12 @@ async function fetchAllDataLocal() {
     boardsData = bData || [];
     trackMaxBoardIds(boardsData);
     mediaData = mData || [];
-    allNotesData = nData || [];
+    const rawNotes = nData || [];
+    const leftoverDemo = rawNotes.filter(isGuideDemoNote);
+    allNotesData = rawNotes.filter(n => !isGuideDemoNote(n));
+    if (leftoverDemo.length && typeof deleteFromDB === 'function') {
+        leftoverDemo.forEach(n => { const k = n.gdid || n.id; if (k) deleteFromDB(NOTE_STORE_NAME, k).catch(() => { }); });
+    }
     trackMaxIds(allNotesData);
     dbSourceGlobal = dbSource;
     dbNoteIdTypeGlobal = dbNoteIdType;
@@ -11979,7 +12088,7 @@ function noteDataFromCard(noteElement) {
 }
 
 function setNoteOpenPanel(noteObj, panel) {
-    if (!noteObj) return Promise.resolve();
+    if (!noteObj || isGuideDemoNote(noteObj)) return Promise.resolve();
     const wanted = panel === 'clock' ? 'cl' : (panel === 'calendar' ? 'cal' : null);
     const current = getNoteUiState(noteObj.uiState).pan || null;
     if (current === wanted) return Promise.resolve();
@@ -11994,7 +12103,7 @@ function setNoteOpenPanel(noteObj, panel) {
     // не променяме файла в Drive/локалната папка и не използваме localStorage.
     const key = String(noteObj.gdid || noteObj.id || '');
     const previous = noteOpenPanelQueues.get(key) || Promise.resolve();
-    const task = previous.catch(() => {}).then(async () => {
+    const task = previous.catch(() => { }).then(async () => {
         if (!useIndexedDb) return;
         try {
             await bulkPutDB(NOTE_STORE_NAME, [noteObj], true);
@@ -12508,7 +12617,7 @@ function raiseNoteWindow(win) {
 // Like defaultNoteBg it lives in local storage; the profile carries it because 'singleNoteMode' is in
 // appSettingsKeys: only a profile save writes it (the checkbox does not), loading a profile applies it.
 function isSingleNoteMode() {
-    return localStorage.getItem('singleNoteMode') === 'true';
+    return localStorage.getItem('singleNoteMode') !== 'false';
 }
 
 // Блур от лентата (b3.65): дълго натискане или Ctrl/⌘+клик върху бутона за затваряне на всички
@@ -15484,7 +15593,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         if (e.target.closest('.nm-clock-preview-face, .nm-clock-preview') ||
             modalBody.dataset.nmClockPreview === 'true') return;
 
-        const clickToEditEnabled = localStorage.getItem('clickToEdit') !== 'false'; // Default true
+        const clickToEditEnabled = localStorage.getItem('clickToEdit') === 'true'; // Default false
         if (!clickToEditEnabled || options.readonly) return;
 
         // Calculate character index from click position
@@ -15685,10 +15794,62 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 overflowY: 'auto'
             });
 
-            // Close glyph in the popup's top-right corner. The white dot inside the text
-            // sections stays what it is: the standard colour.
+            // Header row: 3 copied-color squares (when saved), Copy button, and Close glyph.
             const closeRow = document.createElement('div');
-            Object.assign(closeRow.style, { display: 'flex', justifyContent: 'flex-end' });
+            Object.assign(closeRow.style, { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px' });
+            const COPIED_COLORS_KEY = 'copiedPaletteColors';
+            const readCopiedColors = () => {
+                try {
+                    const raw = localStorage.getItem(COPIED_COLORS_KEY);
+                    return raw ? JSON.parse(raw) : null;
+                } catch (e) { return null; }
+            };
+            const copiedPreviewBox = document.createElement('div');
+            Object.assign(copiedPreviewBox.style, { display: 'none', alignItems: 'center', gap: '3px', marginRight: '2px' });
+            const copiedSquares = [0, 1, 2].map(() => {
+                const sq = document.createElement('div');
+                Object.assign(sq.style, {
+                    width: '14px', height: '14px', borderRadius: '3px', border: '1px solid #bbb',
+                    boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '10px', lineHeight: '1', color: '#777', backgroundColor: '#fff'
+                });
+                copiedPreviewBox.appendChild(sq);
+                return sq;
+            });
+            const brushButtons = {};
+            const refreshCopiedColorsUI = () => {
+                const saved = readCopiedColors();
+                if (!saved) {
+                    copiedPreviewBox.style.display = 'none';
+                    Object.values(brushButtons).forEach(b => { b.style.opacity = '0.35'; b.style.pointerEvents = 'none'; });
+                    return;
+                }
+                copiedPreviewBox.style.display = 'flex';
+                const applySquare = (sq, hex, fallbackTitle) => {
+                    if (hex) {
+                        sq.textContent = '';
+                        sq.style.backgroundColor = hex;
+                        sq.title = `${fallbackTitle}: ${hex}`;
+                    } else {
+                        sq.textContent = '×';
+                        sq.style.backgroundColor = '#fff';
+                        sq.title = `${fallbackTitle}: ${_('standardColor') || 'Standard colour'}`;
+                    }
+                };
+                applySquare(copiedSquares[0], saved.textColor !== null && saved.textColor !== undefined ? normalizeHexColor(colorIntToHex(saved.textColor)) : '', _('textColorLabel') || 'Text colour');
+                applySquare(copiedSquares[1], saved.textBg !== null && saved.textBg !== undefined ? normalizeHexColor(colorIntToHex(saved.textBg)) : '', _('textBackgroundLabel') || 'Text background');
+                applySquare(copiedSquares[2], saved.noteBg || '', _('noteBackgroundLabel') || 'Note background');
+                Object.values(brushButtons).forEach(b => { b.style.opacity = '0.85'; b.style.pointerEvents = 'auto'; });
+            };
+            const paletteCopyBtn = document.createElement('div');
+            paletteCopyBtn.id = 'color-palette-copy';
+            Object.assign(paletteCopyBtn.style, {
+                width: '20px', height: '20px', cursor: 'pointer', borderRadius: '4px', boxSizing: 'border-box',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666'
+            });
+            paletteCopyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+            paletteCopyBtn.title = _('paletteCopyTooltip') || 'Copy colors (text, text background, note background)';
+            paletteCopyBtn.addEventListener('mousedown', (e) => e.preventDefault());
             const paletteClose = document.createElement('div');
             paletteClose.id = 'color-palette-close';
             paletteClose.className = 'color-palette-close';
@@ -15700,26 +15861,43 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             paletteClose.title = _('paletteCloseTooltip') || 'Close';
             paletteClose.addEventListener('mousedown', (e) => e.preventDefault());
             paletteClose.onclick = (e) => { e.stopPropagation(); closePaletteDropdown(); };
+            closeRow.appendChild(copiedPreviewBox);
+            closeRow.appendChild(paletteCopyBtn);
             closeRow.appendChild(paletteClose);
             palette.appendChild(closeRow);
-
+            const brushIconSvg = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/><path d="M14.5 17.5L4.5 15"/></svg>`;
             // Three sections, each a grid of 8 dots x 2 rows: text colour, text background, note background.
             const addPaletteSection = (labelKey, labelFallback, kind) => {
+                const labelRow = document.createElement('div');
+                Object.assign(labelRow.style, { display: 'flex', alignItems: 'center', gap: '6px', margin: '2px 0 0 0' });
                 const label = document.createElement('div');
                 label.className = 'color-palette-label';
                 label.textContent = _(labelKey) || labelFallback;
-                Object.assign(label.style, { fontSize: '11px', color: '#555', margin: '2px 0 0 0' });
+                Object.assign(label.style, { fontSize: '11px', color: '#555' });
+                const brushBtn = document.createElement('div');
+                brushBtn.className = 'color-palette-brush';
+                brushBtn.innerHTML = brushIconSvg;
+                brushBtn.title = _('paletteApplyBrushTooltip') || 'Apply saved color';
+                Object.assign(brushBtn.style, {
+                    width: '18px', height: '18px', cursor: 'pointer', display: 'flex', alignItems: 'center',
+                    justifyContent: 'center', color: '#555', borderRadius: '4px', opacity: '0.35', pointerEvents: 'none'
+                });
+                brushBtn.addEventListener('mousedown', (e) => e.preventDefault());
+                brushButtons[kind] = brushBtn;
+                labelRow.appendChild(label);
+                labelRow.appendChild(brushBtn);
                 const grid = document.createElement('div');
                 grid.className = 'color-palette-grid';
                 grid.dataset.kind = kind;
                 Object.assign(grid.style, { display: 'grid', gridTemplateColumns: 'repeat(8, 22px)', gap: '8px', marginBottom: '4px' });
-                palette.appendChild(label);
+                palette.appendChild(labelRow);
                 palette.appendChild(grid);
                 return grid;
             };
             const markSwatch = (sw, on) => {
                 sw.style.border = on ? '2px solid #555' : '1px solid #ccc';
                 sw.style.transform = on ? 'scale(1.1)' : '';
+                sw.style.borderRadius = on ? '4px' : '50%';
                 sw.classList.toggle('is-selected', on);
             };
 
@@ -15781,7 +15959,29 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                         markSwatch(sw, on);
                     });
                     const custom = grid.querySelector('.color-swatch-custom');
-                    if (custom) markSwatch(custom, current !== null && !found);
+                    const customInput = custom ? custom.querySelector('input[type="color"]') : null;
+                    const resetSwatch = grid.querySelector('.color-swatch-default');
+                    const isCustom = (current !== null && !found);
+                    if (resetSwatch) {
+                        if (isCustom) {
+                            const hex = normalizeHexColor(colorIntToHex(current));
+                            resetSwatch.dataset.isCustom = '1';
+                            resetSwatch.dataset.customHex = hex;
+                            resetSwatch.textContent = '';
+                            resetSwatch.style.backgroundColor = hex;
+                            resetSwatch.title = hex;
+                            markSwatch(resetSwatch, true);
+                            if (customInput && /^#[0-9A-F]{6}$/.test(hex)) customInput.value = hex;
+                        } else {
+                            resetSwatch.dataset.isCustom = '';
+                            resetSwatch.dataset.customHex = '';
+                            resetSwatch.textContent = '×';
+                            resetSwatch.style.backgroundColor = 'white';
+                            resetSwatch.title = _('standardColor') || 'Standard colour';
+                            markSwatch(resetSwatch, false);
+                        }
+                    }
+                    if (custom) markSwatch(custom, false);
                 });
             };
             const applyTextColor = (type, colorInt, keepTarget) => {
@@ -15827,6 +16027,11 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 resetSwatch.addEventListener('mousedown', (e) => e.preventDefault());
                 resetSwatch.onclick = (e) => {
                     e.stopPropagation();
+                    if (resetSwatch.dataset.isCustom === '1') {
+                        if (input && /^#[0-9A-F]{6}$/.test(resetSwatch.dataset.customHex || '')) input.value = resetSwatch.dataset.customHex;
+                        if (input) input.click();
+                        return;
+                    }
                     applyTextColor(type, null, true);
                 };
                 grid.appendChild(resetSwatch);
@@ -15862,6 +16067,36 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
 
             if (typeof noteColorMap !== 'undefined') {
                 const noteGrid = addPaletteSection('noteBackgroundLabel', 'Note background', 'note-background');
+                const noteSwatches = [];
+                const lastStdIdx = noteColorMap.length - 1;
+                const customSwatch = document.createElement('div');
+                Object.assign(customSwatch.style, {
+                    width: '22px', height: '22px', cursor: 'pointer', borderRadius: '50%', border: '1px solid #ccc',
+                    background: 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)', boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative'
+                });
+                customSwatch.title = _('customColor') || 'Custom color';
+                const colorInput = document.createElement('input');
+                colorInput.type = 'color';
+                Object.assign(colorInput.style, {
+                    position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
+                });
+                let isPenultimateCustom = false;
+                const refreshNoteBgSwatches = () => {
+                    const curHex = normalizeHexColor(modalBody.dataset.color || modalContentBox.style.backgroundColor || getDefaultNoteBg());
+                    const stdIdx = noteColorMap.findIndex(col => normalizeHexColor(col) === curHex);
+                    isPenultimateCustom = (stdIdx === -1 && /^#[0-9A-F]{6}$/.test(curHex));
+                    noteSwatches.forEach((sw, idx) => {
+                        const isCustomSlot = (idx === lastStdIdx && isPenultimateCustom);
+                        const bg = isCustomSlot ? curHex : noteColorMap[idx];
+                        const isSelected = isCustomSlot || idx === stdIdx;
+                        sw.style.backgroundColor = bg;
+                        sw.title = isCustomSlot ? curHex : (_(`color${idx}`) || noteColorMap[idx]);
+                        sw.style.borderRadius = isSelected ? '4px' : '50%';
+                        markSwatch(sw, isSelected);
+                    });
+                    if (/^#[0-9A-F]{6}$/.test(curHex)) colorInput.value = curHex;
+                };
                 noteColorMap.forEach((c, idx) => {
                     const swatch = document.createElement('div');
                     Object.assign(swatch.style, {
@@ -15874,53 +16109,82 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                         boxShadow: 'inset 0 0 2px rgba(0,0,0,0.2)',
                         boxSizing: 'border-box'
                     });
-                    swatch.title = _(`color${idx}`) || c;
-                    if (idx === colorIndex) {
-                        swatch.style.border = '2px solid #555';
-                        swatch.style.transform = 'scale(1.1)';
-                    }
                     swatch.onclick = (e) => {
                         e.stopPropagation();
-                        // Update UI
+                        if (idx === lastStdIdx && isPenultimateCustom) {
+                            const curHex = normalizeHexColor(modalBody.dataset.color || modalContentBox.style.backgroundColor || getDefaultNoteBg());
+                            if (/^#[0-9A-F]{6}$/.test(curHex)) colorInput.value = curHex;
+                            colorInput.click();
+                            return;
+                        }
                         modalContentBox.style.backgroundColor = c;
                         modalBody.dataset.color = c;
                         modalBody.dataset.colorIndex = idx;
                         setDefaultNoteBg(c); // last background becomes the default for new notes
+                        refreshNoteBgSwatches();
                         closePaletteDropdown();
                     };
+                    noteSwatches.push(swatch);
                     noteGrid.appendChild(swatch);
                 });
-
-                // --- Добавяне на бутон за избор на произволен цвят ---
-                const customSwatch = document.createElement('div');
-                Object.assign(customSwatch.style, {
-                    width: '22px', height: '22px', cursor: 'pointer', borderRadius: '50%', border: '1px solid #ccc',
-                    background: 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)', boxSizing: 'border-box',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative'
-                });
-                customSwatch.title = _('customColor') || 'Custom color';
-
-                const colorInput = document.createElement('input');
-                colorInput.type = 'color';
-                Object.assign(colorInput.style, {
-                    position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
-                });
-
                 colorInput.oninput = (e) => {
                     const hex = e.target.value.toUpperCase();
                     modalContentBox.style.backgroundColor = hex;
                     modalBody.dataset.color = hex;
                     modalBody.dataset.colorIndex = -1; // -1 показва, че е потребителски цвят
                     setDefaultNoteBg(hex); // last background becomes the default for new notes
+                    refreshNoteBgSwatches();
                 };
-
                 colorInput.onchange = () => {
                     closePaletteDropdown();
                 };
-
                 customSwatch.appendChild(colorInput);
                 noteGrid.appendChild(customSwatch);
+                refreshNoteBgSwatches();
+                palette._refreshNoteBgSwatches = refreshNoteBgSwatches;
             }
+            paletteCopyBtn.onclick = (e) => {
+                e.stopPropagation();
+                snapColorTarget();
+                const t = colorTarget && colorTarget.field && colorTarget.field.isConnected ? colorTarget : null;
+                const field = t ? t.field : (typeof getActiveModalEditor === 'function' ? getActiveModalEditor() : null);
+                const textColor = field ? getNoteEditColorAt(field, 4, t ? t.start : undefined, t ? t.end : undefined) : null;
+                const textBg = field ? getNoteEditColorAt(field, 5, t ? t.start : undefined, t ? t.end : undefined) : null;
+                const noteBg = normalizeHexColor(modalBody.dataset.color || modalContentBox.style.backgroundColor || getDefaultNoteBg());
+                localStorage.setItem(COPIED_COLORS_KEY, JSON.stringify({ textColor, textBg, noteBg }));
+                refreshCopiedColorsUI();
+            };
+            if (brushButtons['text-color']) {
+                brushButtons['text-color'].onclick = (e) => {
+                    e.stopPropagation();
+                    const saved = readCopiedColors();
+                    if (!saved) return;
+                    applyTextColor(4, saved.textColor ?? null, true);
+                };
+            }
+            if (brushButtons['text-background']) {
+                brushButtons['text-background'].onclick = (e) => {
+                    e.stopPropagation();
+                    const saved = readCopiedColors();
+                    if (!saved) return;
+                    applyTextColor(5, saved.textBg ?? null, true);
+                };
+            }
+            if (brushButtons['note-background']) {
+                brushButtons['note-background'].onclick = (e) => {
+                    e.stopPropagation();
+                    const saved = readCopiedColors();
+                    if (!saved || !saved.noteBg) return;
+                    const hex = normalizeHexColor(saved.noteBg);
+                    const stdIdx = typeof noteColorMap !== 'undefined' ? noteColorMap.findIndex(col => normalizeHexColor(col) === hex) : -1;
+                    modalContentBox.style.backgroundColor = hex;
+                    modalBody.dataset.color = hex;
+                    modalBody.dataset.colorIndex = stdIdx >= 0 ? stdIdx : -1;
+                    setDefaultNoteBg(hex);
+                    if (typeof palette._refreshNoteBgSwatches === 'function') palette._refreshNoteBgSwatches();
+                };
+            }
+            refreshCopiedColorsUI();
             modalContentBox.appendChild(palette);
 
             colorBtn.addEventListener('click', (e) => {
@@ -15930,6 +16194,8 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     releaseNativeSelection();
                     palette.style.display = 'grid';
                     refreshTextColorMarks();
+                    if (typeof palette._refreshNoteBgSwatches === 'function') palette._refreshNoteBgSwatches();
+                    refreshCopiedColorsUI();
                 } else {
                     closePaletteDropdown();
                 }
@@ -16542,16 +16808,175 @@ function toggleModalSearch(modalContentBox, modalBody) {
 const fullscreenExpandIconSvg = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>`;
 const fullscreenCompressIconSvg = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6m10-10h-6V4m0 6l7-7M3 21l7-7"></path></svg>`;
 
-// The squares of the board menu that are not boards: Reorder, Fullscreen, Close-all-notes and Product tour.
-function isBoardMenuUtilId(id) {
-    return id === 'reorder' || id === 'fullscreen' || id === 'close-all-notes' || id === 'product-tour';
+// The squares of the board menu that are not boards: Reorder, Fullscreen, Close-all-notes, Color filter and Product tour.
+function isAggregateBoardFilter(boardId) {
+    const id = boardId !== undefined ? boardId : currentBoardFilter;
+    if (!id) return false;
+    if (typeof id === 'string' && id.startsWith('color:')) return true;
+    return ['all', 'reminder', 'new-updates', 'search-results', 'with-photos', 'with-videos', 'with-sounds', 'with-other', 'expired', 'trash'].includes(id);
 }
-// Left to right: Reorder, Fullscreen, Close-all-notes, Product tour.
+function updateAddNoteFabVisibility() {
+    const addNoteFab = document.getElementById('add-note-fab');
+    if (!addNoteFab) return;
+    const isCal = currentBoardFilter === 'calendar' || currentBoardFilter === 'calendar_monthly' || currentBoardFilter === 'calendar_weekly';
+    addNoteFab.style.display = (isCal || isAggregateBoardFilter(currentBoardFilter)) ? 'none' : 'flex';
+}
+function isBoardMenuUtilId(id) {
+    return id === 'reorder' || id === 'fullscreen' || id === 'close-all-notes' || id === 'color-filter' || id === 'product-tour';
+}
+// Left to right: Reorder, Fullscreen, Close-all-notes, Color filter, Product tour.
 function boardMenuUtilRank(id) {
     if (id === 'reorder') return 0;
     if (id === 'fullscreen') return 1;
     if (id === 'close-all-notes') return 2;
-    return 3;
+    if (id === 'color-filter') return 3;
+    return 4;
+}
+let activeColorFilterHex = null;
+function normalizeHexColor(c) {
+    if (!c) return '';
+    const s = String(c).trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (m) return '#' + [m[1], m[2], m[3]].map(v => Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+    return s.toUpperCase();
+}
+function getNoteCardBgHex(noteEl) {
+    if (!noteEl) return '';
+    const raw = noteEl.dataset ? noteEl.dataset.c : undefined;
+    if (raw !== undefined && raw !== '') {
+        const val = isNaN(raw) ? raw : Number(raw);
+        return normalizeHexColor(getNoteColorCss(val, getDefaultNoteBg()));
+    }
+    return normalizeHexColor(noteEl.style?.backgroundColor || getDefaultNoteBg());
+}
+function countNotesByBgHex(targetHex) {
+    if (!targetHex || !notesContainer) return 0;
+    const upper = targetHex.toUpperCase();
+    let count = 0;
+    notesContainer.querySelectorAll('.note:not(.boards-note):not(.promo-note)').forEach(n => {
+        if (parseInt(n.dataset.s || '0', 10) === 1 || n.dataset.xv === '1') return;
+        if (getNoteCardBgHex(n) === upper) count++;
+    });
+    return count;
+}
+function getContrastTextColor(hex) {
+    const h = normalizeHexColor(hex);
+    if (!/^#[0-9A-F]{6}$/.test(h)) return '#000';
+    const r = parseInt(h.slice(1, 3), 16), g = parseInt(h.slice(3, 5), 16), b = parseInt(h.slice(5, 7), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff';
+}
+const colorDropIconSvg = `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+    <defs><linearGradient id="boardColorDropGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff5252"/><stop offset="35%" stop-color="#ffeb3b"/><stop offset="70%" stop-color="#4caf50"/><stop offset="100%" stop-color="#2196f3"/></linearGradient></defs>
+    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="url(#boardColorDropGrad)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>`;
+function toggleBoardColorFilterPalette(anchorEl) {
+    const existing = document.getElementById('board-color-filter-palette');
+    if (existing) { existing.remove(); return; }
+    const palette = document.createElement('div');
+    palette.id = 'board-color-filter-palette';
+    Object.assign(palette.style, {
+        position: 'fixed', backgroundColor: 'white', border: '1px solid #ccc', padding: '10px',
+        display: 'grid', gridTemplateColumns: 'auto', gap: '4px', zIndex: '10050',
+        borderRadius: '8px', boxShadow: '0 4px 15px rgba(0,0,0,0.2)', maxHeight: 'calc(100vh - 80px)', overflowY: 'auto'
+    });
+    const closeRow = document.createElement('div');
+    Object.assign(closeRow.style, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
+    const label = document.createElement('div');
+    label.className = 'color-palette-label';
+    label.textContent = _('noteBackgroundLabel') || 'Note background';
+    Object.assign(label.style, { fontSize: '11px', color: '#555' });
+    const paletteClose = document.createElement('div');
+    paletteClose.className = 'color-palette-close';
+    Object.assign(paletteClose.style, {
+        width: '20px', height: '20px', cursor: 'pointer', borderRadius: '50%', boxSizing: 'border-box',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#777', fontSize: '14px', lineHeight: '1'
+    });
+    paletteClose.textContent = '✕';
+    paletteClose.title = _('paletteCloseTooltip') || 'Close';
+    const rightControls = document.createElement('div');
+    Object.assign(rightControls.style, { display: 'flex', alignItems: 'center', gap: '4px' });
+    let savedNoteBg = '';
+    try {
+        const rawCopied = localStorage.getItem('copiedPaletteColors');
+        const parsedCopied = rawCopied ? JSON.parse(rawCopied) : null;
+        if (parsedCopied && parsedCopied.noteBg) savedNoteBg = normalizeHexColor(parsedCopied.noteBg);
+    } catch (e) { /* ignore */ }
+    if (savedNoteBg) {
+        const savedSq = document.createElement('div');
+        Object.assign(savedSq.style, {
+            width: '14px', height: '14px', borderRadius: '3px', border: '1px solid #bbb',
+            backgroundColor: savedNoteBg, cursor: 'pointer', boxSizing: 'border-box'
+        });
+        savedSq.title = savedNoteBg;
+        savedSq.onclick = (e) => { e.stopPropagation(); applySelectedColor(savedNoteBg); };
+        rightControls.appendChild(savedSq);
+    }
+    rightControls.appendChild(paletteClose);
+    closeRow.appendChild(label);
+    closeRow.appendChild(rightControls);
+    palette.appendChild(closeRow);
+    const noteGrid = document.createElement('div');
+    noteGrid.className = 'color-palette-grid';
+    noteGrid.dataset.kind = 'note-background';
+    Object.assign(noteGrid.style, { display: 'grid', gridTemplateColumns: 'repeat(8, 22px)', gap: '8px', marginTop: '4px' });
+    const applySelectedColor = async (hex) => {
+        const norm = normalizeHexColor(hex);
+        if (!norm) return;
+        activeColorFilterHex = norm;
+        cleanup();
+        await renderUI({ rerenderOnlyMenu: true });
+        await filterNotesByBoard(`color:${norm}`, true);
+    };
+    if (typeof noteColorMap !== 'undefined') {
+        noteColorMap.forEach((c, idx) => {
+            const swatch = document.createElement('div');
+            Object.assign(swatch.style, {
+                width: '22px', height: '22px', backgroundColor: c, cursor: 'pointer', borderRadius: '50%',
+                border: activeColorFilterHex === normalizeHexColor(c) ? '2px solid #555' : '1px solid #ccc',
+                boxShadow: 'inset 0 0 2px rgba(0,0,0,0.2)', boxSizing: 'border-box'
+            });
+            swatch.title = _(`color${idx}`) || c;
+            swatch.onclick = (e) => { e.stopPropagation(); applySelectedColor(c); };
+            noteGrid.appendChild(swatch);
+        });
+    }
+    const customSwatch = document.createElement('div');
+    Object.assign(customSwatch.style, {
+        width: '22px', height: '22px', cursor: 'pointer', borderRadius: '50%', border: '1px solid #ccc',
+        background: 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)', boxSizing: 'border-box',
+        position: 'relative', overflow: 'hidden'
+    });
+    customSwatch.title = _('customColor') || 'Custom Color';
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    Object.assign(colorInput.style, { position: 'absolute', opacity: '0', left: '0', top: '0', width: '100%', height: '100%', cursor: 'pointer' });
+    colorInput.value = activeColorFilterHex || getDefaultNoteBg();
+    colorInput.onchange = (e) => applySelectedColor(e.target.value);
+    customSwatch.appendChild(colorInput);
+    noteGrid.appendChild(customSwatch);
+    palette.appendChild(noteGrid);
+    document.body.appendChild(palette);
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : { left: 10, bottom: 50, right: 50 };
+    const pw = palette.offsetWidth || 240;
+    const ph = palette.offsetHeight || 100;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8));
+    const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - ph - 8));
+    palette.style.left = `${left}px`;
+    palette.style.top = `${top}px`;
+    const onDocClick = (e) => { if (!palette.contains(e.target) && (!anchorEl || !anchorEl.contains(e.target))) cleanup(); };
+    const onKeyDown = (e) => { if (e.key === 'Escape') cleanup(); };
+    const cleanup = () => {
+        palette.remove();
+        document.removeEventListener('click', onDocClick, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+    };
+    paletteClose.onclick = (e) => { e.stopPropagation(); cleanup(); };
+    setTimeout(() => {
+        document.addEventListener('click', onDocClick, true);
+        document.addEventListener('keydown', onKeyDown, true);
+    }, 0);
 }
 // Product tour square: a play sign inside a circle — „пусни тура отначало".
 const productTourIconSvg = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
@@ -16871,8 +17296,8 @@ function showAllBoardsModal(onSelectCallback = null, hint = '', options = {}) {
     const headerButtons = headerMenuContainer.querySelectorAll('.board-filter-link');
     const modalUtilWidth = Math.max(30, Math.floor((maxWidthForButtons - 10) / 2));
     headerButtons.forEach(button => {
-        // Pick-a-board mode (a note's "Move to board"): the close-all square and the tour have no place there.
-        if (onSelectCallback && (button.dataset.boardid === 'close-all-notes' || button.dataset.boardid === 'product-tour')) return;
+        // Pick-a-board mode (a note's "Move to board"): the close-all square, color filter and tour have no place there.
+        if (onSelectCallback && (button.dataset.boardid === 'close-all-notes' || button.dataset.boardid === 'color-filter' || button.dataset.boardid === 'product-tour')) return;
         const clone = button.cloneNode(true);
         // Only the header's own square keeps the id; the clone must not duplicate it.
         if (button.dataset.boardid === 'close-all-notes') clone.removeAttribute('id');
@@ -17109,7 +17534,8 @@ function getCalBellAudioCtx() {
 
 // Политиката за автостарт пуска звук само след жест: първото докосване отключва контекста с тих импулс.
 function unlockCalBellAudio() {
-    document.removeEventListener('pointerdown', unlockCalBellAudio, true);
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    ['click', 'touchend', 'keydown'].forEach(evt => document.removeEventListener(evt, unlockCalBellAudio, true));
     try {
         const ctx = getCalBellAudioCtx();
         if (!ctx) return;
@@ -17758,6 +18184,25 @@ function attachNoteCountdown(clockEl, noteId) {
             '-webkit-touch-callout:none !important;-webkit-tap-highlight-color:transparent !important;}';
         document.head.appendChild(style);
     }
+    let dateEl = clockEl.querySelector('.clock-date-display');
+    if (!dateEl) {
+        dateEl = document.createElement('div');
+        dateEl.className = 'clock-date-display';
+        clockEl.appendChild(dateEl);
+    }
+    const syncClockDate = () => {
+        if (!clockEl.isConnected) return false;
+        const now = new Date();
+        const lang = (typeof currentLang !== 'undefined' && currentLang) ? currentLang : (localStorage.getItem('language') || 'en');
+        const locale = lang === 'bg' ? 'bg-BG' : lang;
+        const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(now);
+        dateEl.innerHTML = `${weekday}<br>${now.getDate()}`;
+        return true;
+    };
+    syncClockDate();
+    const dateInterval = setInterval(() => {
+        if (!syncClockDate()) clearInterval(dateInterval);
+    }, 30000);
 
     const key = noteTimerKey(noteId);
 
@@ -17989,7 +18434,7 @@ function startCalendarBellClock() {
         calendarBellTick(Date.now());
         calBellInterval = setInterval(() => calendarBellTick(Date.now()), CAL_BELL_TICK_MS);
     }, calBellMsToRoundMinute());
-    document.addEventListener('pointerdown', unlockCalBellAudio, true);
+    ['click', 'touchend', 'keydown'].forEach(evt => document.addEventListener(evt, unlockCalBellAudio, true));
 }
 
 // Тънка кука за проверките с изкуствен часовник.
@@ -18091,12 +18536,13 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         boardId = firstAvailableBoard ? firstAvailableBoard.gdid : 'all';
     }
     const specialBoards = ['all', 'calendar', 'calendar_monthly', 'calendar_weekly', 'reminder', 'new-updates', 'search-results', 'with-photos', 'with-videos', 'with-sounds', 'with-other', 'expired', 'trash'];
-    const targetBoard = specialBoards.includes(boardId) ? null : boardsData.find(b => b.gdid == boardId || b.id == boardId);
+    const isSpecialBoard = specialBoards.includes(boardId) || (typeof boardId === 'string' && boardId.startsWith('color:'));
+    const targetBoard = isSpecialBoard ? null : boardsData.find(b => b.gdid == boardId || b.id == boardId);
     const buttonBoardId = targetBoard ? (targetBoard.gdid || targetBoard.id) : boardId;
     // --- Проверка за съществуващ борд ---
     // Ако boardId не е специален изглед ('all', 'calendar', 'reminder', 'new-updates')
     // и не съществува в boardsData, превключваме към 'all'.
-    if (!specialBoards.includes(boardId)) {
+    if (!isSpecialBoard) {
         // --- КОРЕКЦИЯ ЗА РЕЖИМИ НА РАБОТА ---
         // В режим "Архив" (useArhDb), бележките се свързват с борда по числов `id`.
         // В другите режими - по текстов `gdid`.
@@ -18170,12 +18616,15 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         const clearBtn = document.querySelector('.search-btn-clear');
         if (clearBtn) clearBtn.style.display = 'none';
     }
+    const prevBoardFilter = currentBoardFilter;
     // Задаваме правилния филтър (числов id за Архив/ID-базирана база, gdid за другите)
     // Използваме dbNoteIdTypeGlobal, ако е налично, за да определим типа на връзката
     const useIdFilter = (typeof dbNoteIdTypeGlobal !== 'undefined' && dbNoteIdTypeGlobal === 'id') || useArhDb;
     currentBoardFilter = specialBoards.includes(boardId) ? boardId : (useIdFilter ? boardsData.find(b => b.gdid == boardId || b.id == boardId)?.id : boardId);
-    // --- Скриваме контейнера с бележки преди смяна на борда, за да избегнем мигане ---
-    notesContainer.style.visibility = 'hidden';
+    // --- Скриваме контейнера с бележки преди смяна на борда, за да избегнем мигане (само при реална смяна на борд) ---
+    if (String(prevBoardFilter) !== String(currentBoardFilter)) {
+        notesContainer.style.visibility = 'hidden';
+    }
     // --- Маркираме избрания борд и задаваме визуалното състояние (active + height). ---
     markBoardMenuSelection(buttonBoardId);
     // Обновяваме етикета за борд във fullscreen mode
@@ -18302,8 +18751,7 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         notesContainer.style.display = 'flex';
         // scrollTopBtn visibility is handled by the scroll event
         // scrollTopBtn.style.display = 'block';
-        const addNoteFab = document.getElementById('add-note-fab');
-        if (addNoteFab) addNoteFab.style.display = 'flex';
+        updateAddNoteFabVisibility();
         adjustFullscreenSearchLayout();
         // b2.35: хедърът тъкмо е станал видим — връщаме менюто при избрания борд (при отворен календар
         // кликът е минал, докато менюто беше скрито, и скролирането в boardClick не е имало какво да мери).
@@ -18332,10 +18780,15 @@ const promoImagesList = [
     "1764554248286.jpg", "1764554317449.jpg", "1764554407319.jpg", "1764554540104.jpg"
 ];
 
+function getPromoBoardKey() {
+    if (!currentBoardFilter) return '';
+    return String(currentBoardFilter).startsWith('color:') ? 'color' : currentBoardFilter;
+}
 function updatePromoImage() {
     if (!promoNoteElement) return;
     // Safety check: if dismissed in current board, do not load new image
-    if (currentBoardFilter && localStorage.getItem(`dismissedPromo_${currentBoardFilter}`) === 'true') {
+    const promoBoardKey = getPromoBoardKey();
+    if (promoBoardKey && localStorage.getItem(`dismissedPromo_${promoBoardKey}`) === 'true') {
         return;
     }
     const img = promoNoteElement.querySelector('img');
@@ -18351,7 +18804,8 @@ function initPromoNote() {
     if (promoNoteElement || isFetchingPromo) return;
 
     // Early escape if dismissed in current board
-    if (currentBoardFilter && localStorage.getItem(`dismissedPromo_${currentBoardFilter}`) === 'true') {
+    const promoBoardKey = getPromoBoardKey();
+    if (promoBoardKey && localStorage.getItem(`dismissedPromo_${promoBoardKey}`) === 'true') {
         return;
     }
 
@@ -18381,8 +18835,9 @@ function initPromoNote() {
             if (e.target.classList.contains('promo-close')) {
                 promoNoteElement.style.display = 'none';
                 // Записваме, че в ТОЗИ борд снимката е затворена
-                if (currentBoardFilter) {
-                    localStorage.setItem(`dismissedPromo_${currentBoardFilter}`, 'true');
+                const promoBoardKey = getPromoBoardKey();
+                if (promoBoardKey) {
+                    localStorage.setItem(`dismissedPromo_${promoBoardKey}`, 'true');
                 }
                 return;
             }
@@ -18796,8 +19251,9 @@ function applyFilters() {
     const isTrash = currentBoardFilter === 'trash';
     // b3.54: „Невалидни“ - филтър, не папка: показва изтеклите бележки там, където си стоят.
     const isExpired = currentBoardFilter === 'expired';
+    const isColorFilter = typeof currentBoardFilter === 'string' && currentBoardFilter.startsWith('color:');
     // If none of the above special modes, it's a standard board filter (by ID)
-    const isStandard = !isAll && !isReminder && !isNewUpdates && !isWithPhotos && !isWithVideos && !isWithSounds && !isWithOther && !isTrash && !isExpired;
+    const isStandard = !isAll && !isReminder && !isNewUpdates && !isWithPhotos && !isWithVideos && !isWithSounds && !isWithOther && !isTrash && !isExpired && !isColorFilter;
     // --- ENHANCED ID FILTERING (Pre-calc) ---
     // Handle scenarios where notes use legacy ID but filter uses GDID (or vice versa)
     let validBoardIds = [currentBoardFilter];
@@ -18835,11 +19291,13 @@ function applyFilters() {
         });
     }
 
+    const trashedBoardIds = new Set((typeof getTrashedBoards === 'function' ? getTrashedBoards() : []).map(b => String(b.gdid || b.id)));
     for (const note of notes) {
         if (note.classList.contains('boards-note') || note.classList.contains('promo-note')) {
             continue;
         }
         const isDeleted = (parseInt(note.dataset.s || '0', 10) === 1);
+        const isEffectivelyDeleted = isDeleted || trashedBoardIds.has(String(note.dataset.b || ''));
         // b3.54: изтекла ли е картата - решава се от самата бележка при всяко рисуване. Белегът в
         // dataset (xv) е това, което филтрите четат, както останалите къси белези (s, b, tm, cda).
         const expiredNote = expiredByKey.get(getNoteCardKey(note)) || null;
@@ -18853,7 +19311,7 @@ function applyFilters() {
         } else if (isNewUpdates) {
             const noteStatus = parseInt(note.dataset.s || '0', 10);
             isVisibleByBoard = (noteStatus === 2 || note.classList.contains('new-update'));
-        } else if (isDeleted) {
+        } else if (isEffectivelyDeleted) {
             isVisibleByBoard = false;
         } else if (isAll) {
             isVisibleByBoard = true;
@@ -18873,6 +19331,9 @@ function applyFilters() {
         } else if (isExpired) {
             // Изтритите са в Кошчето, не тук: там те са преди всичко изтрити, затова и броят им не влиза.
             isVisibleByBoard = (note.dataset.xv === '1') && !isDeleted;
+        } else if (isColorFilter) {
+            const targetHex = currentBoardFilter.slice(6).toUpperCase();
+            isVisibleByBoard = (getNoteCardBgHex(note) === targetHex);
         }
         // Избор A (планът): изтекла бележка се крие навсякъде извън „Невалидни“ - и в собствения си
         // борд, и в „Всички“. Търсенето я намира (по-долу то не пита за борда), за да е достижима.
@@ -18894,7 +19355,7 @@ function applyFilters() {
         if (searchInBoardOnly && searchTerm !== '' && boardOnlyIds.length > 0) {
             inBoardScope = boardOnlyIds.some(id => note.dataset.b == id);
         }
-        if ((searchTerm !== '' ? (matchesSearch && inBoardScope && (!isDeleted || trashSearch)) : isVisibleByBoard)) {
+        if ((searchTerm !== '' ? (matchesSearch && inBoardScope && (!isEffectivelyDeleted || trashSearch)) : isVisibleByBoard)) {
             note.style.display = 'flex';
             visibleCount++;
             if (isNewUpdates && isDeleted) {
@@ -19042,8 +19503,9 @@ function applyFilters() {
 
     // --- PROMO NOTE LOGIC: INSERT AT RANDOM PLACE ---
     // Skip this entire logic during initial load to prevent flickering before UI is stable
-    if (!isInitialLoad && localStorage.getItem('hideAssistant') !== 'true') {
-        const isDismissedInBoard = currentBoardFilter && localStorage.getItem(`dismissedPromo_${currentBoardFilter}`) === 'true';
+    if (!isInitialLoad && !window.isGuideActive && localStorage.getItem('hideAssistant') !== 'true') {
+        const promoBoardKey = getPromoBoardKey();
+        const isDismissedInBoard = promoBoardKey && localStorage.getItem(`dismissedPromo_${promoBoardKey}`) === 'true';
 
         if (isDismissedInBoard) {
             if (promoNoteElement) promoNoteElement.style.display = 'none';
@@ -20485,6 +20947,21 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
         addBoardButtonEvents(trashLink, 'trash');
         allButtonLinks.push(trashLink);
     }
+    // --- ВИРТУАЛЕН БОРД „ЦВЯТ“ (филтър по цвят на фона) ---
+    if (activeColorFilterHex) {
+        const colorBoardId = `color:${activeColorFilterHex}`;
+        const colorCount = countNotesByBgHex(activeColorFilterHex);
+        const colorTitle = _('colorFilterBoardTitle') || 'Colored';
+        const colorBoardLink = document.createElement('span');
+        colorBoardLink.textContent = showCount ? `${colorTitle} (${colorCount})` : colorTitle;
+        colorBoardLink.classList.add('board-filter-link', 'color-filter-board-btn');
+        if (currentBoardFilter === colorBoardId) colorBoardLink.classList.add('active');
+        colorBoardLink.dataset.boardid = colorBoardId;
+        colorBoardLink.style.backgroundColor = activeColorFilterHex;
+        colorBoardLink.style.color = getContrastTextColor(activeColorFilterHex);
+        addBoardButtonEvents(colorBoardLink, colorBoardId);
+        allButtonLinks.push(colorBoardLink);
+    }
     allButtonLinks.forEach(link => {
         if (link && link.dataset && link.dataset.boardid) {
             applySystemBoardButtonStyle(link, link.dataset.boardid);
@@ -20552,6 +21029,25 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
     allButtonLinks.push(closeAllLink);
     updateCloseAllNotesButtons();
 
+    // --- БУТОН „ФИЛТЪР ПО ЦВЯТ“ ---
+    const colorFilterLink = document.createElement('span');
+    colorFilterLink.classList.add('board-filter-link', 'color-filter-btn');
+    colorFilterLink.dataset.boardid = 'color-filter';
+    colorFilterLink.style.backgroundColor = '#546E7A';
+    colorFilterLink.style.color = '#fff';
+    colorFilterLink.style.cursor = 'pointer';
+    colorFilterLink.style.display = 'flex';
+    colorFilterLink.style.alignItems = 'center';
+    colorFilterLink.style.justifyContent = 'center';
+    colorFilterLink.innerHTML = colorDropIconSvg;
+    colorFilterLink.title = _('colorFilterTooltip') || 'Filter by background color';
+    colorFilterLink.setAttribute('aria-label', colorFilterLink.title);
+    colorFilterLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleBoardColorFilterPalette(colorFilterLink);
+    });
+    allButtonLinks.push(colorFilterLink);
     // --- БУТОН „ПУСНИ ДЕМО-ТУРА" (след Затвори всички бележки) ---
     // Повторно пускане на продуктовия тур: същият квадрат стига и до плаващото меню,
     // защото то клонира бутоните на хедъра.
@@ -20741,7 +21237,7 @@ const appSettingsKeys = [
     'showBoardNoteCount', 'showWeeklyCalendar', 'showDatemod', 'singleNoteMode', 'showNewBoard', 'oneTapLink',
     'clickToEdit', 'closeAfterSave', 'automatedTimer', 'notesBgrd', 'imgBgrd', 'defaultNoteBg', 'expandOnEdit',
     'useGoogleDb', 'updateGDrive', 'useIndexedDb', 'useLocalDb', 'updateLocalFolder', 'useArhDb',
-    'forceGDriveRead', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear',
+    'forceGDriveRead', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear', 'mdBullet',
     'sortCriteria', 'sortInReverse', 'sortRemindersTop', 'savedSearches', 'maxSavedSearches',
     'folderId', 'language', 'rememberMe',
     'showBoardAll', 'showPhotosBoard', 'showVideosBoard', 'showSoundsBoard', 'showOtherBoard', 'showBoardRemind', 'showExpiredBoard',
@@ -21814,7 +22310,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     // Автоматична защита: защитният екран излиза сам, когато приложението излезе от екрана.
     const autoProtectCheckbox = document.getElementById('auto-protect-checkbox');
     if (autoProtectCheckbox) {
-        autoProtectCheckbox.checked = localStorage.getItem('privacyAutoProtect') !== 'false';
+        autoProtectCheckbox.checked = localStorage.getItem('privacyAutoProtect') === 'true';
         autoProtectCheckbox.addEventListener('change', () => {
             localStorage.setItem('privacyAutoProtect', autoProtectCheckbox.checked);
             // Изключване, докато екранът е вдигнат: махаме го веднага.
@@ -21926,7 +22422,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     // Listeners for migrated settings
     const closeAfterSaveCheckbox = document.getElementById('close-after-save-checkbox');
     if (closeAfterSaveCheckbox) {
-        closeAfterSaveCheckbox.checked = localStorage.getItem('closeAfterSave') === 'true';
+        closeAfterSaveCheckbox.checked = localStorage.getItem('closeAfterSave') !== 'false';
         closeAfterSaveCheckbox.addEventListener('change', () => {
             localStorage.setItem('closeAfterSave', closeAfterSaveCheckbox.checked);
             showToast(_('settingSaved'), 2000);
@@ -22101,7 +22597,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     });
     // Single note: a shade under the open note blocks the rest of the page (as up to b1.81)
     if (singleNoteModeCheckbox) {
-        singleNoteModeCheckbox.checked = isSingleNoteMode(); // Default to false
+        singleNoteModeCheckbox.checked = isSingleNoteMode(); // Default to true
         singleNoteModeCheckbox.addEventListener('change', () => {
             localStorage.setItem('singleNoteMode', singleNoteModeCheckbox.checked.toString());
             // Не само updateSingleNoteOverlay: в режима лентата изчезва (собственикът, 25.10.2026), а
@@ -22163,7 +22659,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     }
     // Click to edit
     if (clickToEditCheckbox) {
-        clickToEditCheckbox.checked = localStorage.getItem('clickToEdit') !== 'false'; // Default to true
+        clickToEditCheckbox.checked = localStorage.getItem('clickToEdit') === 'true'; // Default to false
         clickToEditCheckbox.addEventListener('change', () => {
             localStorage.setItem('clickToEdit', clickToEditCheckbox.checked);
             showToast(_('settingSaved'), 2000);
@@ -24184,7 +24680,7 @@ async function saveNoteCheckboxChange(noteObj) {
  * mb е тялото на модала, ако той показва точно тази бележка (иначе null).
  */
 async function writeNoteToSources(noteObj, mb) {
-    const updateGDriveNow = useGoogleDb && !isOffline;
+    const updateGDriveNow = useGoogleDb && !isOffline && !isSyncSuspended;
     const updateLocalFolderNow = (localStorage.getItem('updateLocalFolder') === 'true') && !isOffline;
     const useIndexedDbNow = localStorage.getItem('useIndexedDb') !== 'false';
     const modalShowsNote = !!mb && !mb.querySelector('textarea') &&
@@ -27942,18 +28438,20 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
     warnDuplicateBoardTitles(currentBoardFilter);
     if (boardsData.length > 0 || boardParseError) {
         const isArh = useArhDb || (useIndexedDb && dbSourceGlobal === 3);
+        const trashedBoardIds = new Set(getTrashedBoards().map(b => String(b.gdid || b.id)));
         allNotesData.forEach(note => {
             // b3.54: изтекла бележка не се показва в борда си, значи не влиза и в броя му - иначе
             // броят на борда не съвпада с картите в него. „Невалидни“ ги брои отделно.
-            const isExpiredNote = note.status !== 1 && noteValidityExpired(note);
+            const isNoteInTrash = note.status === 1 || trashedBoardIds.has(String(note.boardid));
+            const isExpiredNote = !isNoteInTrash && noteValidityExpired(note);
             if (note.status === 1) {
                 extraCounts.trashCount++;
-            } else if (!isExpiredNote) {
+            } else if (!isNoteInTrash && !isExpiredNote) {
                 const boardId = String(note.boardid);
                 extraCounts.boardCounts.set(boardId, (extraCounts.boardCounts.get(boardId) || 0) + 1);
             }
             if (isExpiredNote) extraCounts.expiredCount++;
-            if (note.timer && note.timer > 0 && !isExpiredNote) extraCounts.reminderCount++;
+            if (!isNoteInTrash && note.timer && note.timer > 0 && !isExpiredNote) extraCounts.reminderCount++;
             // Календарният брой пази същото правило като изгледа: „Валидност“ не прави запис.
             if (noteShowsInCalendar(note)) extraCounts.calendarCount++;
         });
@@ -28007,18 +28505,7 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
         return; // КЛЮЧОВА СТЪПКА: Прекратяваме функцията тук
     }
     // --- Оттук надолу е логиката за ПЪЛНО презареждане ---
-    // 1. Show spinner immediately
-    if (!rerenderOnlyMenu && loaderContainer) {
-        loaderContainer.style.display = 'block';
-        if (loaderText) loaderText.textContent = _('fetchingFromDb') || 'Loading...';
-    }
-    // Method 1: Clear immediately to save memory
-    if (!rerenderOnlyMenu) {
-        notesContainer.innerHTML = '';
-    }
-    // 2. Use setTimeout to allow browser to render the spinner
-    await new Promise(resolve => setTimeout(resolve, 50));
-
+    // Не показваме големия спинер при прерисуване, за да няма премигване на екрана (Refresh бутонът си има спинер).
     // 2.1 Optimization: Preload backgrounds before creating elements to avoid staggered loading
     await preloadNoteBackgrounds(allNotesData);
 
@@ -28042,17 +28529,25 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
     }
     // Update container
     if (!rerenderOnlyMenu) {
-        notesContainer.style.visibility = 'hidden'; // Hide container to prevent text-before-background flash
+        const hadNotes = notesContainer.children.length > 0;
+        if (!hadNotes) {
+            notesContainer.style.visibility = 'hidden'; // Hide container to prevent text-before-background flash
+        }
+        notesContainer.innerHTML = '';
         notesContainer.appendChild(fragment);
         // --- IMMEDIATE FILTER APPLICATION ---
         // Apply filters synchronously immediately after adding to DOM to prevent "flash" of all notes
         applyFilters();
         // --- Reveal container after backgrounds are decoded by the browser ---
-        requestAnimationFrame(() => {
+        if (!hadNotes) {
             requestAnimationFrame(() => {
-                notesContainer.style.visibility = '';
+                requestAnimationFrame(() => {
+                    notesContainer.style.visibility = '';
+                });
             });
-        });
+        } else {
+            notesContainer.style.visibility = '';
+        }
     }
     // Hide spinner - using requestAnimationFrame to ensure the browser has a chance to 
     // paint the newly added notes with their backgrounds before we remove the overlay.
@@ -28486,6 +28981,16 @@ async function startAssistantGuide(options = {}) {
     const guideId = options.id || 'assistant-1';
     const entry = window.kbAssistant.kbData?.general?.find(e => e.id === guideId);
     if (!entry || !entry.guide) return false;
+    const hadVisiblePromo = !!(promoNoteElement && promoNoteElement.style.display !== 'none');
+    if (promoNoteElement) promoNoteElement.style.display = 'none';
+    if (hadVisiblePromo) {
+        window.addEventListener('guide-finished', () => {
+            const promoBoardKey = getPromoBoardKey();
+            if (promoNoteElement && !window.isGuideActive && (!promoBoardKey || localStorage.getItem(`dismissedPromo_${promoBoardKey}`) !== 'true')) {
+                promoNoteElement.style.display = 'flex';
+            }
+        }, { once: true });
+    }
     window.kbAssistant.showGuide(entry.guide);
     if (options.persistFlag !== false) {
         localStorage.setItem('guide', 'false');
@@ -31548,7 +32053,7 @@ function getNoteEditColorAt(field, type, selStart, selEnd) {
     if (start === end) {
         if (noteStickyColors[type] !== null && noteStickyColors[type] !== undefined) return noteStickyColors[type];
         const P = ctx.off + start;
-        const f = formats.find(f => f.type === type && f.start < P && f.end > P);
+        const f = formats.find(f => f.type === type && f.start < P && f.end >= P);
         return f ? (f.paramint | 0) : null;
     }
     const S = ctx.off + Math.min(start, end);
@@ -34163,7 +34668,7 @@ function saveEditedNote(forceClose = false) {
     const modalBodyElem = document.getElementById('modal-body');
     if (!modalBodyElem) return;
     const saveWindow = activeNoteWindow; // the refresh after the save goes to this window, wherever the user is by then
-    const closeAfterSave = forceClose || (localStorage.getItem('closeAfterSave') === 'true');
+    const closeAfterSave = forceClose || (localStorage.getItem('closeAfterSave') !== 'false');
     if (closeAfterSave) {
         const contentModal = document.getElementById('content-modal');
         if (contentModal) contentModal.classList.remove('visible');
@@ -36712,18 +37217,26 @@ function setRefreshBusy(on) {
     if (!btn) return;
     _refreshBusyCount = Math.max(0, _refreshBusyCount + (on ? 1 : -1));
     const busy = _refreshBusyCount > 0;
+    const img = btn.querySelector('img');
+    let spinner = btn.querySelector('.refresh-busy-spinner');
     if (busy) {
-        if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
         if (!document.getElementById('spin-animation-style')) {
             const s = document.createElement('style');
             s.id = 'spin-animation-style';
             s.textContent = '@keyframes spin{to{transform:rotate(360deg)}}.spin-animation{animation:spin 1s linear infinite}';
             document.head.appendChild(s);
         }
-        btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="spin-animation"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-    } else if (btn.dataset.originalHtml) {
-        btn.innerHTML = btn.dataset.originalHtml;
-        delete btn.dataset.originalHtml;
+        if (img) img.style.display = 'none';
+        if (!spinner) {
+            spinner = document.createElement('span');
+            spinner.className = 'refresh-busy-spinner';
+            spinner.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;';
+            spinner.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" class="spin-animation"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+            btn.appendChild(spinner);
+        }
+    } else {
+        if (spinner) spinner.remove();
+        if (img) img.style.display = '';
     }
     btn.style.pointerEvents = busy ? 'none' : '';
     btn.classList.toggle('refresh-busy', busy);
@@ -37307,7 +37820,7 @@ initNoteWindows();
 
     // Настройка „Автоматична защита“: по подразбиране е включена, значи ключът липсва.
     function privacyAutoProtectOn() {
-        try { return localStorage.getItem('privacyAutoProtect') !== 'false'; } catch (e) { return true; }
+        try { return localStorage.getItem('privacyAutoProtect') === 'true'; } catch (e) { return false; }
     }
 
     /* ===== Заключване след бездействие (b3.48) =====
