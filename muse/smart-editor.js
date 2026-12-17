@@ -417,6 +417,20 @@
         if (bridge && bridge.colorCssOf) return bridge.colorCssOf(currentNote.color) || '';
         return typeof currentNote.color === 'string' ? currentNote.color : '';
     }
+
+    // Ширина на модала: ако бележката има зададена (uiState.size.w) — точно толкова;
+    // иначе 95% от екрана.
+    function applyModalWidth() {
+        var w = currentNote && currentNote.uiState && currentNote.uiState.size
+            ? currentNote.uiState.size.w : 0;
+        if (w) {
+            box.style.width = w + 'px';
+            box.style.maxWidth = '100%';
+        } else {
+            box.style.width = '95%';
+            box.style.maxWidth = '95%';
+        }
+    }
     function openTestNote() {
         var stored = loadTestNote();
         currentNote = {
@@ -425,6 +439,7 @@
             title_span: stored.title_span || '', datemod: stored.datemod || 0,
             pass: false, status: 0, color: stored.color !== undefined ? stored.color : ''
         };
+        applyModalWidth();
         boardNameEl.textContent = 'Smart · тестова бележка';
         dateEl.textContent = fmtDate(currentNote.datemod);
         applyNoteBg(noteBgCss());
@@ -446,6 +461,7 @@
         var note = bridge.getNote(gdid, id);
         if (!note) { toast('Бележката не е намерена.'); openTestNote(); return; }
         currentNote = note;
+        applyModalWidth();
         boardNameEl.textContent = bridge.boardName ? bridge.boardName(note.boardid) : '';
         dateEl.textContent = fmtDate(note.datemod);
         applyNoteBg(noteBgCss());
