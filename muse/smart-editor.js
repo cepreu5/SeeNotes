@@ -364,6 +364,10 @@
         field.addEventListener('input', sync);
         field.addEventListener('scroll', sync);
         field._syncBackdrop = sync;
+        var cs = getComputedStyle(field);
+        bd.style.font = cs.font;
+        bd.style.padding = cs.padding;
+        bd.style.lineHeight = cs.lineHeight;
         sync();
     }
     function syncBackdrops() {
@@ -672,7 +676,7 @@
                 palette.style.display = 'none';
             }));
         });
-        var noteReset = swatch('#fff', 'Графичен фон (милиметрова хартия)', function () {
+        var noteReset = swatch('#fff', 'Стандартен фон', function () {
             if (!currentNote) return;
             currentNote.colorCss = '';
             applyNoteBg('');
