@@ -339,7 +339,7 @@
         return '#' + ((v >>> 0).toString(16).slice(-6)).toUpperCase();
     }
     function backdropHtml(text, formats) {
-        var ranges = (formats || []).filter(function (f) { return f.type === 4 || f.type === 5; });
+        var ranges = (formats || []).filter(function (f) { return f.type >= 1 && f.type <= 7; });
         if (!ranges.length) return escapeHtml(text) + '\n';
         var points = [0, text.length];
         ranges.forEach(function (f) {
@@ -354,8 +354,12 @@
             var style = '';
             ranges.forEach(function (f) {
                 if (f.start <= s && f.end >= e) {
-                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
-                    else style += 'background-color:' + colorIntCss(f.paramint) + ';';
+                    if (f.type === 1) style += 'font-weight:bold;';
+                    else if (f.type === 2) style += 'font-style:italic;';
+                    else if (f.type === 3) style += 'text-decoration:underline;';
+                    else if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
+                    else if (f.type === 5) style += 'background-color:' + colorIntCss(f.paramint) + ';';
+                    else if (f.type === 7) style += 'text-decoration:line-through;';
                 }
             });
             var seg = escapeHtml(text.slice(s, e));
@@ -1019,9 +1023,11 @@
             var vv = window.visualViewport;
             if (vv.height < window.innerHeight - 80) {
                 modal.style.alignItems = 'flex-start';
-                box.style.maxHeight = (vv.height - 8) + 'px';
+                modal.style.paddingTop = '8px';
+                box.style.maxHeight = (vv.height - 16) + 'px';
             } else {
                 modal.style.alignItems = '';
+                modal.style.paddingTop = '';
                 box.style.maxHeight = '';
             }
         };
