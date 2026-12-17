@@ -89,24 +89,27 @@
 // Данните и записът остават в приложението: Smart получава копие на бележката,
 // а записът минава през същия път като смяната на отметка (карта, модал, източници).
 window.smartBridge = (function () {
+    // Основната програма се вика само през window.cxSmartApi (виж края на main.js),
+    // за да работи и след минифициране на main.js с преименуване на имената.
+    var api = window.cxSmartApi || {};
     function findNote(gdid, id) {
-        return (allNotesData || []).find(n =>
+        return (api.allNotesData || []).find(n =>
             (gdid && n.gdid && String(n.gdid) === String(gdid)) ||
             (id !== undefined && id !== null && n.id !== undefined && String(n.id) === String(id)));
     }
     function boardName(boardid) {
-        const b = (boardsData || []).find(x => String(x.gdid) === String(boardid) || String(x.id) === String(boardid));
+        const b = (api.boardsData || []).find(x => String(x.gdid) === String(boardid) || String(x.id) === String(boardid));
         return b ? (b.title || '') : '';
     }
     function noteTitle(note) {
         const text = String(note.notetxt || note.text || '');
-        const pipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(text) : text.indexOf('|');
+        const pipe = typeof api.getPipeIndex === 'function' ? api.getPipeIndex(text) : text.indexOf('|');
         const head = pipe !== -1 ? text.substring(0, pipe) : text;
         return head.split('\n')[0].replace(/[*_~`#]/g, '').trim() || '(без заглавие)';
     }
     return {
         listNotes: function () {
-            return (allNotesData || [])
+            return (api.allNotesData || [])
                 .filter(n => n && n.status !== 1)
                 .slice()
                 .sort((a, b) => (b.datemod || 0) - (a.datemod || 0))
@@ -115,7 +118,7 @@ window.smartBridge = (function () {
                     boardName: boardName(n.boardid),
                     title: noteTitle(n),
                     datemod: n.datemod || 0,
-                    colorCss: (typeof getNoteColorCss === 'function') ? getNoteColorCss(n.color) : '',
+                    colorCss: (typeof api.getNoteColorCss === 'function') ? api.getNoteColorCss(n.color) : '',
                     pass: n.pass === true
                 }));
         },
@@ -127,46 +130,46 @@ window.smartBridge = (function () {
                 boardName: boardName(n.boardid),
                 notetxt: n.notetxt !== undefined ? n.notetxt : (n.text || ''),
                 text_span: n.text_span || '', title_span: n.title_span || '',
-                color: n.color, colorCss: (typeof getNoteColorCss === 'function') ? getNoteColorCss(n.color) : '',
+                color: n.color, colorCss: (typeof api.getNoteColorCss === 'function') ? api.getNoteColorCss(n.color) : '',
                 pass: n.pass === true, datemod: n.datemod || 0, status: n.status
             };
         },
         renderHtml: function (note) {
-            return getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
+            return api.getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
         },
         // Същата подготовка за редактиране като enableNoteEditing (заглавие/тяло, формати, линкове).
         toEdit: function (note) {
             const text = String(note.notetxt || '');
-            let bodyFormats = parseFormatsString(note.text_span);
-            const titleFormats = parseFormatsString(note.title_span);
-            const pipeIdx = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(text) : text.indexOf('|');
+            let bodyFormats = api.parseFormatsString(note.text_span);
+            const titleFormats = api.parseFormatsString(note.title_span);
+            const pipeIdx = typeof api.getPipeIndex === 'function' ? api.getPipeIndex(text) : text.indexOf('|');
             if (pipeIdx !== -1) {
                 const titleRaw = text.substring(0, pipeIdx);
                 const bodyRaw = text.substring(pipeIdx + 1);
                 if (bodyFormats.length) {
-                    bodyFormats = parseFormatsString(nmShiftFormatsToBody(stringifyFormatsArray(bodyFormats), pipeIdx + 1, bodyRaw.length));
+                    bodyFormats = api.parseFormatsString(api.nmShiftFormatsToBody(api.api.stringifyFormatsArray(bodyFormats), pipeIdx + 1, bodyRaw.length));
                 }
-                const linkSlots = reserveLinkMarkerSlots(titleRaw + '\n' + bodyRaw);
-                const t = preEdit(titleRaw, titleFormats, -1, linkSlots);
-                const b = preEdit(bodyRaw, bodyFormats, -1, linkSlots);
+                const linkSlots = api.reserveLinkMarkerSlots(titleRaw + '\n' + bodyRaw);
+                const t = api.preEdit(titleRaw, titleFormats, -1, linkSlots);
+                const b = api.preEdit(bodyRaw, bodyFormats, -1, linkSlots);
                 return { hasTitle: true, title: t.text, body: b.text, titleFormats: t.formats, bodyFormats: b.formats, maskedLinks: linkSlots };
             }
-            const r = preEdit(text, bodyFormats);
+            const r = api.preEdit(text, bodyFormats);
             return { hasTitle: false, title: '', body: r.text, titleFormats: [], bodyFormats: r.formats, maskedLinks: r.maskedLinks || [] };
         },
         // Същото обратно преобразуване като saveEditedNote.
         fromEdit: function (state, title, body) {
             if (state.hasTitle) {
-                const t = postEdit(title, state.titleFormats, state.maskedLinks);
-                const b = postEdit(body, state.bodyFormats, state.maskedLinks);
+                const t = api.postEdit(title, state.titleFormats, state.maskedLinks);
+                const b = api.postEdit(body, state.bodyFormats, state.maskedLinks);
                 return {
                     notetxt: t.text + '|' + b.text,
-                    text_span: nmRaiseFormatsBy(stringifyFormatsArray(b.formats), t.text.length + 1),
-                    title_span: stringifyFormatsArray(t.formats)
+                    text_span: api.nmRaiseFormatsBy(api.api.stringifyFormatsArray(b.formats), t.text.length + 1),
+                    title_span: api.stringifyFormatsArray(t.formats)
                 };
             }
-            const r = postEdit(body, state.bodyFormats, state.maskedLinks);
-            return { notetxt: r.text, text_span: stringifyFormatsArray(r.formats), title_span: '' };
+            const r = api.postEdit(body, state.bodyFormats, state.maskedLinks);
+            return { notetxt: r.text, text_span: api.stringifyFormatsArray(r.formats), title_span: '' };
         },
         takePendingNote: function () {
             const ref = window.smartPendingNote || null;
@@ -181,24 +184,24 @@ window.smartBridge = (function () {
             noteObj.title_span = data.title_span;
             if (data.color !== undefined) noteObj.color = data.color;
             // Версия, дата, карта, отворен модал и запис по източниците — както при отметка.
-            await saveNoteCheckboxChange(noteObj);
+            await api.saveNoteCheckboxChange(noteObj);
             return true;
         },
         deleteNote: async function (gdid, id) {
             const noteObj = findNote(gdid, id);
             if (!noteObj) return false;
-            if (noteObj.status === 1) await permanentlyDeleteNote(gdid, id);
-            else await moveNoteToTrash(gdid, id);
+            if (noteObj.status === 1) await api.permanentlyDeleteNote(gdid, id);
+            else await api.moveNoteToTrash(gdid, id);
             return true;
         },
-        textColors: function () { return NOTE_TEXT_COLORS.slice(); },
-        noteColors: function () { return noteColorMap.slice(); },
-        hexToColorInt: function (hex) { return hexToColorInt(hex); },
+        textColors: function () { return api.noteTextColors.slice(); },
+        noteColors: function () { return api.noteColorMap.slice(); },
+        hexToColorInt: function (hex) { return api.hexToColorInt(hex); },
         addColorRange: function (formats, start, end, type, colorInt) {
-            return addNoteColorRange(formats || [], start, end, type, colorInt);
+            return api.addNoteColorRange(formats || [], start, end, type, colorInt);
         },
         removeColorRange: function (formats, start, end, type) {
-            return removeNoteFormatRange(formats || [], start, end, function (f) { return f.type === type; });
+            return api.removeNoteFormatRange(formats || [], start, end, function (f) { return f.type === type; });
         }
     };
 })();

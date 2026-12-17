@@ -37618,3 +37618,30 @@ initNoteWindows();
     window.privacyOverlayHide = privacyHide;
     window.privacyIdleReset = privacyIdleReset;
 })();
+
+// --- API за Smart модула (smart.js) ---
+// Модулът вика основната програма само през този обект, за да не се чупи,
+// когато main.js се минифицира с преименуване на имената (--mangle --toplevel):
+// свойствата на window не се преименуват.
+window.cxSmartApi = {
+    get allNotesData() { return allNotesData; },
+    get boardsData() { return boardsData; },
+    get noteTextColors() { return NOTE_TEXT_COLORS; },
+    get noteColorMap() { return noteColorMap; },
+    getFormattedNoteHtml: getFormattedNoteHtml,
+    getPipeIndex: window.getPipeIndex,
+    preEdit: preEdit,
+    postEdit: postEdit,
+    parseFormatsString: parseFormatsString,
+    stringifyFormatsArray: stringifyFormatsArray,
+    nmShiftFormatsToBody: nmShiftFormatsToBody,
+    nmRaiseFormatsBy: nmRaiseFormatsBy,
+    reserveLinkMarkerSlots: reserveLinkMarkerSlots,
+    getNoteColorCss: getNoteColorCss,
+    hexToColorInt: hexToColorInt,
+    addNoteColorRange: addNoteColorRange,
+    removeNoteFormatRange: removeNoteFormatRange,
+    saveNoteCheckboxChange: saveNoteCheckboxChange,
+    moveNoteToTrash: moveNoteToTrash,
+    permanentlyDeleteNote: permanentlyDeleteNote
+};
