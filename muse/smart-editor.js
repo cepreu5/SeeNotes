@@ -419,36 +419,56 @@
         return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
     function colorIntCss(v) {
-        return '#' + ((v >>> 0).toString(16).slice(-6)).toUpperCase();
+        var a = (v >> 24) & 0xff;
+        if (a === 0 && (v & 0x00ffffff) !== 0) a = 255;
+        return 'rgba(' + ((v >> 16) & 0xff) + ',' + ((v >> 8) & 0xff) + ',' + (v & 0xff) + ',' + (a / 255) + ')';
     }
+    // Като renderNoteEditBackdrop в основния модул: bold с контур, italic с наклон —
+    // ширината на буквите не се променя и каретата не бяга от текста.
     function backdropHtml(text, formats) {
-        var ranges = (formats || []).filter(function (f) { return f.type >= 1 && f.type <= 7; });
-        if (!ranges.length) return escapeHtml(text) + '\n';
+        var valid = (formats || []).filter(function (f) {
+            return f && isFinite(f.start) && isFinite(f.end) && f.end > f.start;
+        });
         var points = [0, text.length];
-        ranges.forEach(function (f) {
+        valid.forEach(function (f) {
             points.push(Math.max(0, Math.min(text.length, f.start)));
             points.push(Math.max(0, Math.min(text.length, f.end)));
         });
         points = Array.from(new Set(points)).sort(function (a, b) { return a - b; });
         var html = '';
         for (var i = 0; i < points.length - 1; i++) {
-            var s = points[i], e = points[i + 1];
-            if (e <= s) continue;
-            var style = '';
-            ranges.forEach(function (f) {
-                if (f.start <= s && f.end >= e) {
-                    if (f.type === 1) style += 'font-weight:bold;';
-                    else if (f.type === 2) style += 'font-style:italic;';
-                    else if (f.type === 3) style += 'text-decoration:underline;';
-                    else if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
-                    else if (f.type === 5) style += 'background-color:' + colorIntCss(f.paramint) + ';';
-                    else if (f.type === 7) style += 'text-decoration:line-through;';
-                }
+            var s = points[i], en = points[i + 1];
+            if (en <= s) continue;
+            var seg = text.slice(s, en);
+            var active = valid.filter(function (f) { return f.start <= s && f.end >= en; });
+            if (!active.length) { html += escapeHtml(seg); continue; }
+            var classes = [], css = [], deco = [], italic = false;
+            active.forEach(function (f) {
+                if (f.type === 1) classes.push('nmd-b');
+                else if (f.type === 2) italic = true;
+                else if (f.type === 3) deco.push('underline');
+                else if (f.type === 7) deco.push('line-through');
+                else if (f.type === 4) css.push('color:' + colorIntCss(f.paramint));
+                else if (f.type === 5) css.push('background-color:' + colorIntCss(f.paramint));
+                else if (f.type === 6 && f.paramfloat > 1) classes.push('nmd-h');
+                else if (f.type === 6 && f.paramfloat > 0 && f.paramfloat < 1) classes.push('nmd-small');
             });
-            var seg = escapeHtml(text.slice(s, e));
-            html += style ? '<span style="' + style + '">' + seg + '</span>' : seg;
+            if (deco.length) css.push('text-decoration-line:' + Array.from(new Set(deco)).join(' '));
+            var open = (classes.length || css.length)
+                ? '<span' + (classes.length ? ' class="' + classes.join(' ') + '"' : '') +
+                  (css.length ? ' style="' + css.join(';') + '"' : '') + '>'
+                : '';
+            var wrap = function (t) { return open ? open + escapeHtml(t) + '</span>' : escapeHtml(t); };
+            if (italic) {
+                html += seg.split(/(\s+)/).map(function (part) {
+                    if (!part) return '';
+                    return /^\s+$/.test(part) ? wrap(part) : '<span class="nmd-i">' + wrap(part) + '</span>';
+                }).join('');
+            } else {
+                html += wrap(seg);
+            }
         }
-        return html + '\n';
+        return html + (text.endsWith('\n') ? '\n ' : '');
     }
     function attachBackdrop(field, formatsKey) {
         var wrap = document.createElement('div');
@@ -465,6 +485,8 @@
         field.style.caretColor = '#000';
         function sync() {
             bd.innerHTML = backdropHtml(field.value, editState ? editState[formatsKey] : []);
+            var sb = Math.max(0, field.offsetWidth - field.clientWidth);
+            if (sb) bd.style.paddingRight = (parseFloat(getComputedStyle(field).paddingRight) + sb) + 'px';
             bd.scrollTop = field.scrollTop;
             bd.scrollLeft = field.scrollLeft;
         }
