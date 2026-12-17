@@ -40,6 +40,7 @@ body {
 
 body:not(.app-ready) header,
 body:not(.app-ready) #add-note-fab,
+body:not(.app-ready) #smart-fab,
 body:not(.app-ready) #scrollTopBtn,
 body:not(.app-ready) #kb-fab {
     display: none !important;
@@ -74,7 +75,8 @@ body.open-notes-bar-visible .toast-notification {
 
 /* Иконата на асистента не се вдига от лентата (b5.70): тя се вижда само когато няма отворена бележка,
    а лентата се показва само при отворена бележка - значи двете никога не са на екрана заедно. */
-body.open-notes-bar-visible #add-note-fab {
+body.open-notes-bar-visible #add-note-fab,
+body.open-notes-bar-visible #smart-fab {
     bottom: calc(10px + var(--open-notes-bar-h) + 8px);
 }
 
@@ -98,7 +100,8 @@ body.open-notes-bar-visible.modal-note-expanded .note-window .modal-content-box:
 }
 
 /* Скритите бележки не са на екрана: бутонът за нова бележка остава достъпен. */
-body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab {
+body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab,
+body:has(.note-window.visible:not(.note-window-hidden)) #smart-fab {
     display: none !important;
 }
 
