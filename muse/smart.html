@@ -135,10 +135,20 @@
                 <button class="modal-close" data-key-title="closeButton" title="Close">&times;</button>
             </div>
             <div data-mwid="modal-body" class="nw-modal-body"></div>
+            <div id="smart-search-bar" style="display:none;align-items:center;gap:8px;padding:6px 2px;">
+                <input id="smart-search-input" type="search" placeholder="Търсене в бележката…" style="flex:1;padding:8px 12px;border-radius:10px;border:1px solid #999;font-size:16px;">
+                <span id="smart-search-count" style="font-size:14px;"></span>
+                <button id="smart-search-next" class="smart-footer-btn" title="Следващо съвпадение">↓</button>
+                <button id="smart-search-close" class="smart-footer-btn" title="Затвори търсенето">×</button>
+            </div>
             <div class="modal-footer-toolbar" id="smart-footer">
                 <div class="modal-note-footer"><span id="smart-note-date"></span></div>
-                <button id="smart-edit-btn" class="smart-footer-btn" title="Редактиране">✎ Редактиране</button>
-                <button id="smart-save-btn" class="smart-footer-btn" title="Запис" style="display:none;">💾 Запис</button>
+                <div id="smart-color-btn" class="modal-footer-btn" title="Цвят на бележката">🎨</div>
+                <div id="smart-search-btn" class="modal-footer-btn" title="Търсене в бележката"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16" y2="16" /></svg></div>
+                <div id="smart-preview-btn" class="modal-footer-btn" title="Преглед" style="display:none;background-color:#4a90e2;"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></div>
+                <div id="smart-edit-btn" class="modal-footer-btn" title="Редактиране"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg></div>
+                <div id="smart-save-btn" class="modal-footer-btn" title="Запис" style="display:none;"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg></div>
+                <button id="smart-module-close" class="smart-footer-btn" title="Затвори Smart модула">🦉 ×</button>
             </div>
             <div class="modal-resize-handle"></div>
         </div>

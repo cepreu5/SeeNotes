@@ -20,6 +20,16 @@
     var dateEl = document.getElementById('smart-note-date');
     var editBtn = document.getElementById('smart-edit-btn');
     var saveBtn = document.getElementById('smart-save-btn');
+    var previewBtn = document.getElementById('smart-preview-btn');
+    var colorBtn = document.getElementById('smart-color-btn');
+    var searchBtn = document.getElementById('smart-search-btn');
+    var moduleCloseBtn = document.getElementById('smart-module-close');
+    var headerButtons = modal.querySelector('.modal-header-buttons');
+    var headerToolbar = modal.querySelector('.modal-header-toolbar');
+    var editToolbar = null;
+    var previewing = false;
+    var draftTitle = '', draftBody = '';
+    var undoStack = [], redoStack = [], undoTimer = null;
 
     var notes = [];
     var currentIndex = -1;
@@ -87,11 +97,216 @@
         numberedBtn.style.display = on ? 'flex' : 'none';
         pasteBtn.style.display = on ? 'flex' : 'none';
         copyBtn.style.display = on ? 'none' : 'flex';
-        editBtn.style.display = on ? 'none' : '';
-        saveBtn.style.display = on ? '' : 'none';
+        editBtn.style.display = on ? 'none' : 'flex';
+        saveBtn.style.display = on ? 'flex' : 'none';
+        previewBtn.style.display = on ? 'flex' : 'none';
+        if (!on) removeEditToolbar();
+    }
+
+    function activeField() {
+        var t = titleField(), b = bodyField();
+        if (document.activeElement === t) return t;
+        return b || t;
+    }
+
+    function snapshot() {
+        var t = titleField(), b = bodyField();
+        return { title: t ? t.value : '', body: b ? b.value : '' };
+    }
+    function applySnapshot(snap) {
+        var t = titleField(), b = bodyField();
+        if (t) t.value = snap.title;
+        if (b) b.value = snap.body;
+        if (b) b.focus();
+    }
+    function pushUndo() {
+        undoStack.push(snapshot());
+        if (undoStack.length > 100) undoStack.shift();
+        redoStack = [];
+        updateUndoButtons();
+    }
+    function updateUndoButtons() {
+        if (!editToolbar) return;
+        var u = editToolbar.querySelector('.is-undo'), r = editToolbar.querySelector('.is-redo');
+        if (u) u.classList.toggle('is-disabled', !undoStack.length);
+        if (r) r.classList.toggle('is-disabled', !redoStack.length);
+    }
+    function doUndo() {
+        if (!undoStack.length) return;
+        redoStack.push(snapshot());
+        applySnapshot(undoStack.pop());
+        updateUndoButtons();
+    }
+    function doRedo() {
+        if (!redoStack.length) return;
+        undoStack.push(snapshot());
+        applySnapshot(redoStack.pop());
+        updateUndoButtons();
+    }
+
+    function wrapFormat(marker) {
+        var ta = activeField();
+        if (!ta) return;
+        pushUndo();
+        var start = ta.selectionStart, end = ta.selectionEnd;
+        var sel = ta.value.slice(start, end);
+        var before = ta.value.slice(Math.max(0, start - marker.length), start);
+        var after = ta.value.slice(end, end + marker.length);
+        if (sel && before === marker && after === marker) {
+            ta.setRangeText(sel, start - marker.length, end + marker.length, 'select');
+        } else if (sel.startsWith(marker) && sel.endsWith(marker) && sel.length > marker.length * 2) {
+            ta.setRangeText(sel.slice(marker.length, -marker.length), start, end, 'select');
+        } else {
+            ta.setRangeText(marker + sel + marker, start, end, 'select');
+            if (!sel) ta.setSelectionRange(start + marker.length, start + marker.length);
+        }
+        ta.focus();
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function moveCaret(dir, toEdge) {
+        var ta = activeField();
+        if (!ta) return;
+        var pos = dir < 0 ? ta.selectionStart : ta.selectionEnd;
+        var next;
+        if (!toEdge) next = pos + dir;
+        else if (dir < 0) {
+            var ls = ta.value.lastIndexOf('\n', pos - 1) + 1;
+            next = (pos > ls) ? ls : 0;
+        } else {
+            var le = ta.value.indexOf('\n', pos);
+            if (le === -1) le = ta.value.length;
+            next = (pos < le) ? le : ta.value.length;
+        }
+        next = Math.max(0, Math.min(ta.value.length, next));
+        ta.focus();
+        ta.setSelectionRange(next, next);
+    }
+
+    function alignTable(all) {
+        var ta = bodyField();
+        if (!ta) return;
+        pushUndo();
+        var lines = ta.value.split('\n');
+        var caretLine = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
+        var isRow = function (l) { return /^\s*\|.*\|\s*$/.test(l); };
+        var alignBlock = function (from, to) {
+            var rows = [];
+            for (var i = from; i <= to; i++) {
+                rows.push(lines[i].trim().replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); }));
+            }
+            var cols = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+            var widths = [];
+            rows.forEach(function (r, ri) {
+                for (var c = 0; c < cols; c++) {
+                    var cell = r[c] || '';
+                    if (ri === 1 && /^:?-{3,}:?$/.test(cell)) continue;
+                    widths[c] = Math.max(widths[c] || 3, cell.length);
+                }
+            });
+            for (var i2 = from; i2 <= to; i2++) {
+                var r2 = rows[i2 - from];
+                var cells = [];
+                for (var c2 = 0; c2 < cols; c2++) {
+                    var cell2 = r2[c2] || '';
+                    if (i2 - from === 1 && /^:?-{3,}:?$/.test(cell2)) {
+                        var left = cell2.startsWith(':'), right = cell2.endsWith(':');
+                        cell2 = (left ? ':' : '') + '-'.repeat(Math.max(3, widths[c2] - (left ? 1 : 0) - (right ? 1 : 0))) + (right ? ':' : '');
+                    }
+                    cells.push(' ' + cell2.padEnd(widths[c2]) + ' ');
+                }
+                lines[i2] = '|' + cells.join('|') + '|';
+            }
+        };
+        var blocks = [];
+        for (var i = 0; i < lines.length; i++) {
+            if (isRow(lines[i])) {
+                var j = i;
+                while (j + 1 < lines.length && isRow(lines[j + 1])) j++;
+                if (j > i) blocks.push([i, j]);
+                i = j;
+            }
+        }
+        var done = false;
+        blocks.forEach(function (bl) {
+            if (all || (caretLine >= bl[0] && caretLine <= bl[1])) { alignBlock(bl[0], bl[1]); done = true; }
+        });
+        if (!done) { toast('Няма таблица при курсора.'); undoStack.pop(); updateUndoButtons(); return; }
+        var pos = ta.selectionStart;
+        ta.value = lines.join('\n');
+        ta.focus();
+        ta.setSelectionRange(Math.min(pos, ta.value.length), Math.min(pos, ta.value.length));
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function buildEditToolbar() {
+        removeEditToolbar();
+        editToolbar = document.createElement('div');
+        editToolbar.className = 'modal-edit-toolbar';
+        editToolbar.setAttribute('aria-label', 'Инструменти за форматиране');
+        var add = function (label, title, cls, action, longAction) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'modal-edit-toolbar-btn modal-header-btn ' + (cls || '');
+            b.textContent = label;
+            b.title = title;
+            b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+            var longDone = false, timer = null;
+            if (longAction) {
+                var start = function () {
+                    longDone = false;
+                    timer = setTimeout(function () { longDone = true; longAction(); }, 500);
+                };
+                var stop = function () { clearTimeout(timer); };
+                b.addEventListener('touchstart', start, { passive: true });
+                b.addEventListener('touchend', stop);
+                b.addEventListener('mousedown', start);
+                b.addEventListener('mouseup', stop);
+                b.addEventListener('mouseleave', stop);
+            }
+            b.addEventListener('click', function (e) {
+                if (longDone) { longDone = false; return; }
+                action(e);
+            });
+            editToolbar.appendChild(b);
+            return b;
+        };
+        add('↶', 'Отмяна (Ctrl+Z)', 'is-undo', doUndo);
+        add('↷', 'Повтаряне (Ctrl+Shift+Z)', 'is-redo', doRedo);
+        add('B', 'Удебелен текст', 'is-bold', function () { wrapFormat('**'); });
+        add('I', 'Наклонен текст', 'is-italic', function () { wrapFormat('*'); });
+        add('U', 'Подчертан текст', 'is-underline', function () { wrapFormat('__'); });
+        add('S', 'Зачеркнат текст', 'is-strike', function () { wrapFormat('~~'); });
+        bulletBtn.style.display = 'flex';
+        numberedBtn.style.display = 'flex';
+        editToolbar.appendChild(bulletBtn);
+        editToolbar.appendChild(numberedBtn);
+        add('←', 'Един знак наляво · задръж: начало на реда, пак: начало на текста', 'is-caret-left',
+            function (e) { moveCaret(-1, !!(e.ctrlKey || e.metaKey)); },
+            function () { moveCaret(-1, true); });
+        add('→', 'Един знак надясно · задръж: край на реда, пак: край на текста', 'is-caret-right',
+            function (e) { moveCaret(1, !!(e.ctrlKey || e.metaKey)); },
+            function () { moveCaret(1, true); });
+        add('▦', 'Подравняване на таблицата при курсора · задръж: всички таблици', 'is-table',
+            function (e) { alignTable(!!(e.ctrlKey || e.metaKey)); },
+            function () { alignTable(true); });
+        headerToolbar.appendChild(editToolbar);
+        box.classList.add('has-edit-toolbar');
+        updateUndoButtons();
+    }
+    function removeEditToolbar() {
+        if (!editToolbar) return;
+        headerButtons.appendChild(bulletBtn);
+        headerButtons.appendChild(numberedBtn);
+        bulletBtn.style.display = 'none';
+        numberedBtn.style.display = 'none';
+        editToolbar.remove();
+        editToolbar = null;
+        box.classList.remove('has-edit-toolbar');
     }
 
     function showView() {
+        previewing = false;
         setEditUi(false);
         editState = null;
         if (bridge) bodyEl.innerHTML = bridge.renderHtml(currentNote);
@@ -105,11 +320,11 @@
             boardName: 'Smart · тестова бележка',
             notetxt: stored.notetxt, text_span: stored.text_span || '',
             title_span: stored.title_span || '', datemod: stored.datemod || 0,
-            pass: false, status: 0
+            pass: false, status: 0, colorCss: stored.colorCss || ''
         };
         boardNameEl.textContent = currentNote.boardName;
         dateEl.textContent = fmtDate(currentNote.datemod);
-        box.style.backgroundColor = '';
+        box.style.backgroundColor = stored.colorCss || '';
         prevBtn.style.display = 'none';
         nextBtn.style.display = 'none';
         editBtn.style.display = '';
@@ -122,6 +337,7 @@
     function bodyField() { return document.getElementById('note-edit-textarea'); }
     function isDirty() {
         if (!editing) return false;
+        if (previewing) return draftTitle !== editStartTitle || draftBody !== editStartBody;
         var t = titleField(), b = bodyField();
         return (t ? t.value : '') !== editStartTitle || (b ? b.value : '') !== editStartBody;
     }
@@ -161,20 +377,39 @@
         bodyEl.appendChild(ta);
         editStartTitle = editState.hasTitle ? editState.title : '';
         editStartBody = editState.body;
+        previewing = false;
+        undoStack = []; redoStack = [];
         setEditUi(true);
+        buildEditToolbar();
+        [titleField(), ta].forEach(function (f) {
+            if (!f) return;
+            f.addEventListener('input', function () {
+                clearTimeout(undoTimer);
+                undoTimer = setTimeout(function () { /* историята се пази при действия */ }, 600);
+            });
+            f.addEventListener('keydown', function (e) {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                    if (e.shiftKey && redoStack.length) { e.preventDefault(); doRedo(); }
+                    else if (!e.shiftKey && undoStack.length) { e.preventDefault(); doUndo(); }
+                }
+            });
+        });
         ta.focus();
     }
 
     async function save() {
         if (!editing || !currentNote) return;
         var t = titleField(), b = bodyField();
+        var titleVal = previewing ? draftTitle : (t ? t.value : '');
+        var bodyVal = previewing ? draftBody : (b ? b.value : '');
         var data = bridge
-            ? bridge.fromEdit(editState, t ? t.value : '', b ? b.value : '')
-            : { notetxt: b ? b.value : '', text_span: '', title_span: '' };
+            ? bridge.fromEdit(editState, titleVal, bodyVal)
+            : { notetxt: bodyVal, text_span: '', title_span: '' };
         currentNote.notetxt = data.notetxt;
         currentNote.text_span = data.text_span;
         currentNote.title_span = data.title_span;
         currentNote.datemod = Date.now();
+        previewing = false;
         storeTestNote();
         toast('Записано в тестовата бележка.');
         dateEl.textContent = fmtDate(currentNote.datemod);
@@ -312,6 +547,77 @@
     calcBtn.addEventListener('mouseleave', calcPressEnd);
     calcBtn.addEventListener('touchstart', calcPressStart, { passive: true });
     calcBtn.addEventListener('touchend', calcPressEnd);
+
+    previewBtn.addEventListener('click', function () {
+        if (!editing) return;
+        if (!previewing) {
+            var t = titleField(), b = bodyField();
+            draftTitle = t ? t.value : '';
+            draftBody = b ? b.value : '';
+            var data = bridge
+                ? bridge.fromEdit(editState, draftTitle, draftBody)
+                : { notetxt: draftBody, text_span: '', title_span: '' };
+            removeEditToolbar();
+            bodyEl.innerHTML = bridge
+                ? bridge.renderHtml({ notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span })
+                : '';
+            if (!bridge) bodyEl.textContent = data.notetxt;
+            previewing = true;
+            toast('Преглед — натисни окото пак за връщане към редактиране.');
+        } else {
+            previewing = false;
+            var keepTitle = draftTitle, keepBody = draftBody;
+            startEdit();
+            var t2 = titleField(), b2 = bodyField();
+            if (t2) t2.value = keepTitle;
+            if (b2) { b2.value = keepBody; b2.focus(); }
+        }
+    });
+
+    var SMART_COLORS = ['', '#f7ec6d', '#7df0d4', '#ffaddf', '#a8d8ff', '#ffd8a8', '#d3f9d8'];
+    colorBtn.addEventListener('click', function () {
+        if (!currentNote) return;
+        var idx = SMART_COLORS.indexOf(currentNote.colorCss || '');
+        currentNote.colorCss = SMART_COLORS[(idx + 1) % SMART_COLORS.length];
+        box.style.backgroundColor = currentNote.colorCss;
+        storeTestNote();
+    });
+
+    var searchBar = document.getElementById('smart-search-bar');
+    var searchInput = document.getElementById('smart-search-input');
+    var searchCount = document.getElementById('smart-search-count');
+    function updateSearchCount() {
+        var q = searchInput.value.trim().toLowerCase();
+        if (!q || !currentNote) { searchCount.textContent = ''; return; }
+        var hay = String(currentNote.notetxt || '').toLowerCase();
+        var count = hay.split(q).length - 1;
+        searchCount.textContent = count ? count + ' съвпадения' : 'няма';
+    }
+    searchBtn.addEventListener('click', function () {
+        var show = searchBar.style.display === 'none';
+        searchBar.style.display = show ? 'flex' : 'none';
+        if (show) { searchInput.focus(); updateSearchCount(); }
+    });
+    searchInput.addEventListener('input', updateSearchCount);
+    document.getElementById('smart-search-close').addEventListener('click', function () {
+        searchBar.style.display = 'none';
+    });
+    document.getElementById('smart-search-next').addEventListener('click', function () {
+        var ta = bodyField();
+        var q = searchInput.value;
+        if (!ta || !q) { updateSearchCount(); return; }
+        var from = ta.selectionEnd || 0;
+        var idx = ta.value.toLowerCase().indexOf(q.toLowerCase(), from);
+        if (idx === -1) idx = ta.value.toLowerCase().indexOf(q.toLowerCase());
+        if (idx === -1) { toast('Няма съвпадение.'); return; }
+        ta.focus();
+        ta.setSelectionRange(idx, idx + q.length);
+    });
+
+    moduleCloseBtn.addEventListener('click', async function () {
+        if (modal.classList.contains('visible') && !(await checkUnsaved())) return;
+        if (window.parent !== window && parent.closeSmartOverlay) parent.closeSmartOverlay();
+    });
 
     openTestBtn.addEventListener('click', openTestNote);
     document.addEventListener('keydown', function (e) {

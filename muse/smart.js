@@ -19,18 +19,6 @@
         frame.style.cssText = 'width:100%;height:100%;border:none;display:block;';
         overlay.appendChild(frame);
 
-        var closeBtn = document.createElement('button');
-        closeBtn.id = 'smart-close';
-        closeBtn.title = 'Затвори Smart';
-        closeBtn.textContent = '×';
-        closeBtn.style.cssText =
-            'position:absolute;top:calc(10px + env(safe-area-inset-top, 0px));right:14px;' +
-            'width:44px;height:44px;border-radius:50%;border:none;cursor:pointer;' +
-            'background:linear-gradient(135deg, #48b7a2 0%, #3a9688 100%);color:#fff;' +
-            'font-size:26px;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,0.35);z-index:1;';
-        closeBtn.addEventListener('click', function () { window.closeSmartOverlay(); });
-        overlay.appendChild(closeBtn);
-
         document.body.appendChild(overlay);
     }
 
