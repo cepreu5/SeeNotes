@@ -196,6 +196,7 @@
 
     var stickyFormats = {};
     var openedDatemod = 0;
+    var lastRealRef = null;
     function toggleFormat(type) {
         var ta = activeField();
         if (!ta || !editState || !bridge) return;
@@ -508,6 +509,7 @@
         if (!note) { toast('Бележката не е намерена.'); openTestNote(); return; }
         currentNote = note;
         openedDatemod = note.datemod || 0;
+        lastRealRef = { gdid: note.gdid, id: note.id };
         applyModalWidth();
         boardNameEl.textContent = bridge.boardName ? bridge.boardName(note.boardid) : '';
         dateEl.textContent = fmtDate(note.datemod);
@@ -1132,7 +1134,11 @@
         if (window.parent !== window && parent.closeSmartOverlay) parent.closeSmartOverlay();
     });
 
-    openTestBtn.addEventListener('click', openTestNote);
+    openTestBtn.addEventListener('click', function () {
+        // След запис със затваряне бутонът отваря същата реална бележка, не вградената тестова.
+        if (lastRealRef) openRealNote(lastRealRef.gdid, lastRealRef.id);
+        else openTestNote();
+    });
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && modal.classList.contains('visible')) closeModal();
     });
