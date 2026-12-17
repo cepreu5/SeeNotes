@@ -11708,6 +11708,9 @@ function makeElementDraggable(element, storageKey, onlyRestore = false, onLongPr
         } else if (element.id === 'add-note-fab') {
             element.style.setProperty('right', '80px', 'important');
             element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
+        } else if (element.id === 'smart-fab') {
+            element.style.setProperty('right', '200px', 'important');
+            element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
         } else if (element.id === 'popup-menu-btn-floating') {
             element.style.setProperty('right', '10px', 'important');
             element.style.setProperty('top', `calc(60px + ${SAFE_TOP_CSS})`, 'important');
@@ -11889,7 +11892,8 @@ function restoreAllFloatingPositions() {
         { id: 'add-note-fab', key: 'addNoteFabPosition' },
         { id: 'popup-menu-btn-floating', key: 'popupMenuBtnPosition' },
         { id: 'scrollTopBtn', key: 'scrollTopBtnPosition' },
-        { id: 'kb-fab', key: 'kbFabPosition' }
+        { id: 'kb-fab', key: 'kbFabPosition' },
+        { id: 'smart-fab', key: 'smartFabPosition' }
     ];
 
     mappings.forEach(m => {
@@ -12959,7 +12963,7 @@ async function closeHiddenNoteWindows() {
 // Иконата на асистента НЕ е в списъка (b5.70): тя се вижда само когато няма отворена бележка, а лентата
 // се показва само при отворена бележка - двете не са на екрана заедно, значи няма какво да се вдига.
 const OPEN_NOTES_BAR_LIFT_GAP = 8;
-const OPEN_NOTES_BAR_FLOATERS = ['add-note-fab', 'scrollTopBtn'];
+const OPEN_NOTES_BAR_FLOATERS = ['add-note-fab', 'scrollTopBtn', 'smart-fab'];
 const OPEN_NOTES_BAR_LIFT_RE = /^calc\((.+?)\s*[+-]\s*var\(--open-notes-bar-h\)\s*[+-]\s*8px\)$/;
 
 /** Височината на лентата в пиксели, или 0, ако не се вижда. */
@@ -36489,6 +36493,10 @@ function initFABDragging() {
 
     // Без long-press: той се припокрива с drag. Нов board се създава с Ctrl+клик.
     makeElementDraggable(fab, 'addNoteFabPosition');
+
+    // Smart бутонът (бухалът) се мести като (+) и пази позицията си.
+    const smartFab = document.getElementById('smart-fab');
+    if (smartFab) makeElementDraggable(smartFab, 'smartFabPosition');
 
     fab.addEventListener('click', (e) => {
         // We don't need to check isDragging/isLongPress here because
