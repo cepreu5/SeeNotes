@@ -307,7 +307,15 @@
         previewing = false;
         setEditUi(false);
         editState = null;
-        if (bridge) bodyEl.innerHTML = bridge.renderHtml(currentNote);
+        if (bridge) {
+            bodyEl.innerHTML = bridge.renderHtml(currentNote);
+            bodyEl.querySelectorAll('[style]').forEach(function (el) {
+                ['color', 'background-color'].forEach(function (prop) {
+                    var v = el.style.getPropertyValue(prop);
+                    if (v) el.style.setProperty(prop, v, 'important');
+                });
+            });
+        }
         else bodyEl.textContent = String(currentNote.notetxt || '').replace('|', '\n');
     }
 
@@ -334,8 +342,8 @@
             var style = '';
             ranges.forEach(function (f) {
                 if (f.start <= s && f.end >= e) {
-                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ';';
-                    else style += 'background-color:' + colorIntCss(f.paramint) + ';';
+                    if (f.type === 4) style += 'color:' + colorIntCss(f.paramint) + ' !important;';
+                    else style += 'background-color:' + colorIntCss(f.paramint) + ' !important;';
                 }
             });
             var seg = escapeHtml(text.slice(s, e));
@@ -409,6 +417,40 @@
         showView();
         modal.classList.add('visible');
         bodyEl.scrollTop = 0;
+    }
+
+
+    // --- Реална бележка, предадена от приложението ---
+    function isRealNote() {
+        return !!(currentNote && currentNote.id !== 'smart-test' && (currentNote.gdid || currentNote.id));
+    }
+    function openRealNote(gdid, id) {
+        if (!bridge) { openTestNote(); return; }
+        var note = bridge.getNote(gdid, id);
+        if (!note) { toast('Бележката не е намерена.'); openTestNote(); return; }
+        currentNote = note;
+        boardNameEl.textContent = note.boardName || '';
+        dateEl.textContent = fmtDate(note.datemod);
+        applyNoteBg(note.colorCss || '');
+        prevBtn.style.display = 'none';
+        nextBtn.style.display = 'none';
+        editBtn.style.display = note.pass ? 'none' : '';
+        if (note.pass) toast('Бележката е заключена.');
+        showView();
+        modal.classList.add('visible');
+        bodyEl.scrollTop = 0;
+    }
+    function persistColor() {
+        if (isRealNote()) {
+            var idx = bridge.noteColors().indexOf(currentNote.colorCss);
+            bridge.save(currentNote.gdid, currentNote.id, {
+                notetxt: currentNote.notetxt, text_span: currentNote.text_span,
+                title_span: currentNote.title_span,
+                color: idx !== -1 ? idx : (currentNote.colorCss || 0)
+            });
+        } else {
+            storeTestNote();
+        }
     }
 
     function titleField() { return document.getElementById('smart-edit-title'); }
@@ -490,8 +532,17 @@
         currentNote.title_span = data.title_span;
         currentNote.datemod = Date.now();
         previewing = false;
-        storeTestNote();
-        toast('Записано в тестовата бележка.');
+        if (isRealNote()) {
+            var idx = bridge.noteColors().indexOf(currentNote.colorCss);
+            await bridge.save(currentNote.gdid, currentNote.id, {
+                notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
+                color: idx !== -1 ? idx : (currentNote.colorCss || currentNote.color)
+            });
+            toast('Бележката е записана.');
+        } else {
+            storeTestNote();
+            toast('Записано в тестовата бележка.');
+        }
         dateEl.textContent = fmtDate(currentNote.datemod);
         if (localStorage.getItem('closeAfterSave') === 'true') {
             setEditUi(false);
@@ -560,6 +611,16 @@
 
     deleteBtn.addEventListener('click', async function () {
         if (!currentNote) return;
+        if (isRealNote()) {
+            var okReal = await confirmBox('Бележката да се премести в кошчето?');
+            if (!okReal) return;
+            await bridge.deleteNote(currentNote.gdid, currentNote.id);
+            toast('Бележката е в кошчето.');
+            setEditUi(false);
+            modal.classList.remove('visible');
+            currentNote = null;
+            return;
+        }
         var ok = await confirmBox('Тестовата бележка да се върне към началния си текст?');
         if (!ok) return;
         try { localStorage.removeItem(TEST_KEY); } catch (e) { /* нищо */ }
@@ -672,7 +733,7 @@
                 if (!currentNote) return;
                 currentNote.colorCss = c;
                 applyNoteBg(c);
-                storeTestNote();
+                persistColor();
                 palette.style.display = 'none';
             }));
         });
@@ -680,7 +741,7 @@
             if (!currentNote) return;
             currentNote.colorCss = '';
             applyNoteBg('');
-            storeTestNote();
+            persistColor();
             palette.style.display = 'none';
         });
         noteReset.textContent = '×';
@@ -693,7 +754,7 @@
             if (!currentNote) return;
             currentNote.colorCss = hex;
             applyNoteBg(hex);
-            storeTestNote();
+            persistColor();
         }));
     }
     function closePalette() {
@@ -868,5 +929,14 @@
         if (e.key === 'Escape' && modal.classList.contains('visible')) closeModal();
     });
 
-    openTestNote();
+    window.addEventListener('message', async function (e) {
+        if (!e.data || e.data.type !== 'smart-open-note') return;
+        if (modal.classList.contains('visible') && !(await checkUnsaved())) return;
+        if (e.data.gdid || e.data.id) openRealNote(e.data.gdid, e.data.id);
+        else openTestNote();
+    });
+
+    var pending = bridge && bridge.takePendingNote ? bridge.takePendingNote() : null;
+    if (pending && (pending.gdid || pending.id)) openRealNote(pending.gdid, pending.id);
+    else openTestNote();
 })();

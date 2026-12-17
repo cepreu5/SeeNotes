@@ -22,9 +22,33 @@
         document.body.appendChild(overlay);
     }
 
+    // Предаване на бележка към модула: само идентификаторите (gdid/id) пътуват,
+    // модулът взима пълния запис през моста. За теста се предава първата бележка
+    // от активния борд — първата видима карта, както е подредена на екрана.
+    function firstNoteOfActiveBoard() {
+        var cards = document.querySelectorAll('.note[data-g], .note[data-i]');
+        for (var i = 0; i < cards.length; i++) {
+            var c = cards[i];
+            if (c.offsetParent === null) continue;
+            var g = c.dataset.g || '', id = c.dataset.i || '';
+            if (g || id) return { gdid: g, id: id };
+        }
+        return null;
+    }
+    window.smartPendingNote = null;
+    function passNoteToModule() {
+        var ref = firstNoteOfActiveBoard();
+        window.smartPendingNote = ref;
+        if (frame && frame.contentWindow) {
+            frame.contentWindow.postMessage(
+                { type: 'smart-open-note', gdid: ref ? ref.gdid : '', id: ref ? ref.id : '' }, '*');
+        }
+    }
+
     window.openSmartOverlay = function () {
         if (!overlay) buildOverlay();
         if (!frame.src) frame.src = 'smart.html';
+        passNoteToModule();
         overlay.style.display = 'block';
         isOpen = true;
         try {
@@ -144,12 +168,18 @@ window.smartBridge = (function () {
             const r = postEdit(body, state.bodyFormats, state.maskedLinks);
             return { notetxt: r.text, text_span: stringifyFormatsArray(r.formats), title_span: '' };
         },
+        takePendingNote: function () {
+            const ref = window.smartPendingNote || null;
+            window.smartPendingNote = null;
+            return ref;
+        },
         save: async function (gdid, id, data) {
             const noteObj = findNote(gdid, id);
             if (!noteObj) return false;
             noteObj.notetxt = data.notetxt;
             noteObj.text_span = data.text_span;
             noteObj.title_span = data.title_span;
+            if (data.color !== undefined) noteObj.color = data.color;
             // Версия, дата, карта, отворен модал и запис по източниците — както при отметка.
             await saveNoteCheckboxChange(noteObj);
             return true;
