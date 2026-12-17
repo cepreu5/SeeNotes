@@ -14,7 +14,7 @@ const ASSETS_TO_CACHE = [
   './main.js',
   './ai.js',
   './smart.html',
-  './owl.png',
+  './owl.svg',
   './fs.js',
   './languages.json',
   './lang/i18n-bg.json',
