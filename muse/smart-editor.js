@@ -393,18 +393,23 @@
         }
     }
 
+
+    function noteBgCss() {
+        if (!currentNote) return '';
+        if (bridge && bridge.colorCssOf) return bridge.colorCssOf(currentNote.color) || '';
+        return typeof currentNote.color === 'string' ? currentNote.color : '';
+    }
     function openTestNote() {
         var stored = loadTestNote();
         currentNote = {
             id: 'smart-test', gdid: '', boardid: '',
-            boardName: 'Smart · тестова бележка',
             notetxt: stored.notetxt, text_span: stored.text_span || '',
             title_span: stored.title_span || '', datemod: stored.datemod || 0,
-            pass: false, status: 0, colorCss: stored.colorCss || ''
+            pass: false, status: 0, color: stored.color !== undefined ? stored.color : ''
         };
-        boardNameEl.textContent = currentNote.boardName;
+        boardNameEl.textContent = 'Smart · тестова бележка';
         dateEl.textContent = fmtDate(currentNote.datemod);
-        applyNoteBg(stored.colorCss || '');
+        applyNoteBg(noteBgCss());
         prevBtn.style.display = 'none';
         nextBtn.style.display = 'none';
         editBtn.style.display = '';
@@ -423,24 +428,22 @@
         var note = bridge.getNote(gdid, id);
         if (!note) { toast('Бележката не е намерена.'); openTestNote(); return; }
         currentNote = note;
-        boardNameEl.textContent = note.boardName || '';
+        boardNameEl.textContent = bridge.boardName ? bridge.boardName(note.boardid) : '';
         dateEl.textContent = fmtDate(note.datemod);
-        applyNoteBg(note.colorCss || '');
+        applyNoteBg(noteBgCss());
         prevBtn.style.display = 'none';
         nextBtn.style.display = 'none';
-        editBtn.style.display = note.pass ? 'none' : '';
-        if (note.pass) toast('Бележката е заключена.');
+        editBtn.style.display = note.pass === true ? 'none' : '';
+        if (note.pass === true) toast('Бележката е заключена.');
         showView();
         modal.classList.add('visible');
         bodyEl.scrollTop = 0;
     }
     function persistColor() {
         if (isRealNote()) {
-            var idx = bridge.noteColors().indexOf(currentNote.colorCss);
             bridge.save(currentNote.gdid, currentNote.id, {
                 notetxt: currentNote.notetxt, text_span: currentNote.text_span,
-                title_span: currentNote.title_span,
-                color: idx !== -1 ? idx : (currentNote.colorCss || 0)
+                title_span: currentNote.title_span, color: currentNote.color
             });
         } else {
             storeTestNote();
@@ -471,9 +474,18 @@
     }
 
     function startEdit() {
-        if (!currentNote || currentNote.pass) return;
-        editState = bridge ? bridge.toEdit(currentNote)
-            : { hasTitle: false, title: '', body: String(currentNote.notetxt || ''), titleFormats: [], bodyFormats: [], maskedLinks: [] };
+        if (!currentNote) { toast('Няма отворена бележка.'); return; }
+        if (currentNote.pass === true) { toast('Бележката е заключена.'); return; }
+        try {
+            editState = bridge ? bridge.toEdit(currentNote)
+                : { hasTitle: false, title: '', body: String(currentNote.notetxt || ''), titleFormats: [], bodyFormats: [], maskedLinks: [] };
+        } catch (err) {
+            // Подготовката през приложението се провали: редактираме суровия текст,
+            // вместо бутонът да не прави нищо. Грешката се показва, за да се види причината.
+            toast('Грешка при отваряне за редактиране: ' + (err && err.message ? err.message : err));
+            editState = { hasTitle: false, title: '', body: String(currentNote.notetxt || ''),
+                titleFormats: [], bodyFormats: [], maskedLinks: [] };
+        }
         bodyEl.innerHTML = '';
         if (editState.hasTitle) {
             var t = document.createElement('textarea');
@@ -527,10 +539,9 @@
         currentNote.datemod = Date.now();
         previewing = false;
         if (isRealNote()) {
-            var idx = bridge.noteColors().indexOf(currentNote.colorCss);
             await bridge.save(currentNote.gdid, currentNote.id, {
                 notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
-                color: idx !== -1 ? idx : (currentNote.colorCss || currentNote.color)
+                color: currentNote.color
             });
             toast('Бележката е записана.');
         } else {
@@ -725,7 +736,8 @@
         bridge.noteColors().forEach(function (c) {
             noteGrid.appendChild(swatch(c, c, function () {
                 if (!currentNote) return;
-                currentNote.colorCss = c;
+                var idx = bridge.noteColors().indexOf(c);
+                currentNote.color = idx !== -1 ? idx : c;
                 applyNoteBg(c);
                 persistColor();
                 palette.style.display = 'none';
@@ -733,7 +745,7 @@
         });
         var noteReset = swatch('#fff', 'Стандартен фон', function () {
             if (!currentNote) return;
-            currentNote.colorCss = '';
+            currentNote.color = '';
             applyNoteBg('');
             persistColor();
             palette.style.display = 'none';
@@ -746,7 +758,7 @@
         noteGrid.appendChild(noteReset);
         noteGrid.appendChild(customSwatch(function (hex) {
             if (!currentNote) return;
-            currentNote.colorCss = hex;
+            currentNote.color = hex;
             applyNoteBg(hex);
             persistColor();
         }));

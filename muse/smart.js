@@ -122,17 +122,17 @@ window.smartBridge = (function () {
                     pass: n.pass === true
                 }));
         },
+        // Пълният запис на бележката, точно както е в приложението — без добавени
+        // и без изпуснати ключове. Производните неща (име на борд, цвят като CSS)
+        // се взимат отделно, за да не замърсяват записа.
         getNote: function (gdid, id) {
             const n = findNote(gdid, id);
             if (!n) return null;
-            return {
-                id: n.id, gdid: n.gdid, boardid: n.boardid,
-                boardName: boardName(n.boardid),
-                notetxt: n.notetxt !== undefined ? n.notetxt : (n.text || ''),
-                text_span: n.text_span || '', title_span: n.title_span || '',
-                color: n.color, colorCss: (typeof api.getNoteColorCss === 'function') ? api.getNoteColorCss(n.color) : '',
-                pass: n.pass === true, datemod: n.datemod || 0, status: n.status
-            };
+            return JSON.parse(JSON.stringify(n));
+        },
+        boardName: function (boardid) { return boardName(boardid); },
+        colorCssOf: function (color) {
+            return (typeof api.getNoteColorCss === 'function') ? api.getNoteColorCss(color) : '';
         },
         renderHtml: function (note) {
             return api.getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
