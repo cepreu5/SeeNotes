@@ -1242,6 +1242,7 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: text-bottom;
+    text-indent: 0;
     cursor: pointer;
 }
 
@@ -1259,6 +1260,7 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: text-bottom;
+    text-indent: 0;
 }
 
 /* Линк към картинка на самостоятелен ред: показва се като снимка в ширината на бележката, а целият

@@ -1950,6 +1950,127 @@ async function decryptLicenseToken() {
 let refreshPromise = null;
 let silentRefreshRequiresInteraction = false;
 let lastManualLoginNoticeTime = 0;
+let pendingReconnectFromSuspended = false;
+let silentTokenClient = null;
+let silentTokenClientScope = '';
+const activeSilentRefreshHandlers = { onToken: null, onError: null };
+const AUTH_INTERACTION_ERRORS = new Set(['interaction_required', 'access_denied', 'consent_required', 'login_required']);
+let authStorageListenerAdded = false;
+let lastVisibilityRefreshCheck = 0;
+function parseStoredToken(raw) {
+    if (!raw) return null;
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return (parsed && parsed.access_token) ? parsed : null;
+    } catch (e) {
+        return null;
+    }
+}
+function getBestStoredToken() {
+    const candidates = [];
+    if (typeof authToken !== 'undefined' && authToken && authToken.access_token) candidates.push(authToken);
+    try {
+        const sTok = parseStoredToken(sessionStorage.getItem('google_auth_token'));
+        if (sTok) candidates.push(sTok);
+    } catch (e) { }
+    try {
+        const lTok = parseStoredToken(localStorage.getItem('google_auth_token'));
+        if (lTok) candidates.push(lTok);
+    } catch (e) { }
+    if (candidates.length === 0) return null;
+    let best = candidates[0];
+    for (let i = 1; i < candidates.length; i++) {
+        if ((Number(candidates[i].issued_at) || 0) > (Number(best.issued_at) || 0)) best = candidates[i];
+    }
+    return best;
+}
+function storeAuthToken(tokenData, persistLocal) {
+    if (!tokenData || !tokenData.access_token) return null;
+    const serialized = JSON.stringify(tokenData);
+    try {
+        if (persistLocal) {
+            localStorage.setItem('google_auth_token', serialized);
+            sessionStorage.removeItem('google_auth_token');
+        } else {
+            sessionStorage.setItem('google_auth_token', serialized);
+            localStorage.removeItem('google_auth_token');
+        }
+    } catch (e) {
+        console.warn('[TokenStore] Could not persist token:', e);
+    }
+    authToken = tokenData;
+    if (typeof gapi !== 'undefined' && gapi.client) {
+        gapi.client.setToken({ access_token: tokenData.access_token });
+    }
+    return tokenData;
+}
+function clearStoredAuthTokens() {
+    authToken = null;
+    try { sessionStorage.removeItem('google_auth_token'); } catch (e) { }
+    try { localStorage.removeItem('google_auth_token'); } catch (e) { }
+}
+function getTokenRemainingSeconds(tokenData) {
+    if (!tokenData || !tokenData.issued_at) return null;
+    const expiresIn = Number(tokenData.expires_in) || 3599;
+    return expiresIn - ((Date.now() - Number(tokenData.issued_at)) / 1000);
+}
+function isTokenExpiringSoon(tokenData, bufferSeconds = 300) {
+    if (!tokenData || !tokenData.access_token) return true;
+    const remaining = getTokenRemainingSeconds(tokenData);
+    if (remaining === null) return false;
+    return remaining < bufferSeconds;
+}
+function ensureAuthStorageListener() {
+    if (authStorageListenerAdded) return;
+    authStorageListenerAdded = true;
+    window.addEventListener('storage', (event) => {
+        if (event.key !== 'google_auth_token' || !event.newValue) return;
+        const incoming = parseStoredToken(event.newValue);
+        if (!incoming) return;
+        const currentTs = (authToken && Number(authToken.issued_at)) || 0;
+        const incomingTs = Number(incoming.issued_at) || 0;
+        if (incomingTs <= currentTs) return;
+        authToken = incoming;
+        silentRefreshRequiresInteraction = false;
+        lastBackgroundRefreshFailedTime = 0;
+        if (typeof gapi !== 'undefined' && gapi.client) {
+            gapi.client.setToken({ access_token: incoming.access_token });
+        }
+        if (isSyncSuspended && !isOffline) {
+            isSyncSuspended = false;
+            if (typeof updateModeButton === 'function') updateModeButton();
+        }
+        scheduleProactiveTokenRefresh();
+    });
+}
+function isAuthInteractionError(code) {
+    return !!(code && AUTH_INTERACTION_ERRORS.has(code));
+}
+async function driveFetch(url, options = {}, config = {}) {
+    const quiet = config.quiet !== false;
+    const appData = !!config.appData;
+    let tokenData = getBestStoredToken();
+    if (!tokenData || !tokenData.access_token) {
+        if (quiet) return null;
+        throw new Error(_('errorTokenMissing'));
+    }
+    if (appData && isTokenExpiringSoon(tokenData, 300)) {
+        const preRefresh = await refreshAuthToken(false, quiet);
+        if (preRefresh && preRefresh.pass && preRefresh.tokenData) tokenData = preRefresh.tokenData;
+    }
+    const buildInit = (token) => {
+        const headers = Object.assign({}, options.headers || {}, { 'Authorization': `Bearer ${token}` });
+        return Object.assign({}, options, { headers });
+    };
+    let response = await fetch(url, buildInit(tokenData.access_token));
+    if (response.status === 401) {
+        const refresh = await refreshAuthToken(false, quiet);
+        if (refresh && refresh.pass && refresh.tokenData && refresh.tokenData.access_token) {
+            response = await fetch(url, buildInit(refresh.tokenData.access_token));
+        }
+    }
+    return response;
+}
 
 function hasLocalIndexedDbSession() {
     const idbEnabled = (typeof useIndexedDb !== 'undefined' ? useIndexedDb : true) && localStorage.getItem('useIndexedDb') !== 'false';
@@ -1969,6 +2090,7 @@ function suspendSyncForManualLogin(showNotice = true) {
 }
 
 async function refreshAuthToken(forcePopup = false, quiet = false) {
+    ensureAuthStorageListener();
     if (!forcePopup && silentRefreshRequiresInteraction) {
         if (!quiet) notifyManualGoogleLoginRequired();
         return { pass: false, error: { error: 'interaction_required' } };
@@ -1978,7 +2100,7 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
         return { pass: false, error: { error: 'sync_suspended' } };
     }
     if (refreshPromise) return refreshPromise;
-    refreshPromise = new Promise(async (resolve, reject) => {
+    refreshPromise = new Promise(async (resolve) => {
         console.log("Refreshing auth token (quiet: " + quiet + ")...");
         try {
             const waitForGis = () => new Promise((res, rej) => {
@@ -2003,41 +2125,52 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                 await waitForGis();
             } catch (gisError) {
                 console.warn("GIS not available, cannot refresh token:", gisError.message);
+                lastBackgroundRefreshFailedTime = Date.now();
                 resolve({ pass: false, error: gisError });
                 return;
             }
+            if (!silentTokenClient || silentTokenClientScope !== SCOPES) {
+                silentTokenClientScope = SCOPES;
+                silentTokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: CLIENT_ID,
+                    scope: SCOPES,
+                    callback: (tokenResponse) => {
+                        const fn = activeSilentRefreshHandlers.onToken;
+                        if (fn) fn(tokenResponse);
+                    },
+                    error_callback: (err) => {
+                        const fn = activeSilentRefreshHandlers.onError;
+                        if (fn) fn(err);
+                    }
+                });
+            }
             let settled = false;
-            const client = google.accounts.oauth2.initTokenClient({
-                client_id: CLIENT_ID,
-                scope: SCOPES,
-                callback: async (tokenResponse) => {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(requestTimeout);
-                    if (tokenResponse && tokenResponse.access_token) {
-                        silentRefreshRequiresInteraction = false;
-                        const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
+            const finalize = () => {
+                settled = true;
+                clearTimeout(requestTimeout);
+                activeSilentRefreshHandlers.onToken = null;
+                activeSilentRefreshHandlers.onError = null;
+            };
+            activeSilentRefreshHandlers.onToken = async (tokenResponse) => {
+                if (settled) return;
+                finalize();
+                if (tokenResponse && tokenResponse.access_token) {
+                    silentRefreshRequiresInteraction = false;
+                    lastBackgroundRefreshFailedTime = 0;
+                    const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
+                    const shouldVerifyUserInfo = forcePopup || !sessionStorage.getItem(VERIFIED_EMAIL_KEY);
+                    if (shouldVerifyUserInfo) {
                         try {
                             const userInfoResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
                                 headers: { 'Authorization': `Bearer ${tokenResponse.access_token}` }
                             });
                             if (userInfoResp.ok) {
                                 const userInfo = await userInfoResp.json();
-                                // Проверен акаунт: сверява се с имейла в базата (при разлика - екранът за смяна на акаунт)
                                 if (userInfo.email) await onVerifiedAccount(userInfo.email);
                                 const previousEmail = localStorage.getItem('google_login_hint') || sessionStorage.getItem('google_auth_email_hint');
-                                if (previousEmail && userInfo.email && previousEmail !== userInfo.email) {
+                                if (forcePopup && previousEmail && userInfo.email && previousEmail !== userInfo.email) {
                                     console.warn(`[refreshAuthToken] User account changed: ${previousEmail} → ${userInfo.email}. Resetting folder settings.`);
-                                    localStorage.removeItem('active_folder_name');
-                                    clearCachedMainFolderId();
-                                    localStorage.removeItem('initial_setup_complete');
-                                    localStorage.removeItem('settings_multinotes_data');
-                                    localStorage.removeItem('gdrive_folder_names');
-                                    sessionStorage.removeItem('first_run_lock');
-                                    ['Other', 'Sound', 'Video', 'Images'].forEach(name => localStorage.removeItem(`gdrive_folder_id_${name}`));
-                                    activeFolderName = 'CX-Notes';
-                                    cachedMainFolderId = null;
-                                    folderIds = {};
+                                    resetAccountFolderSettings();
                                 }
                                 if (userInfo.email) {
                                     sessionStorage.setItem('google_auth_email_hint', userInfo.email);
@@ -2047,47 +2180,39 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
                         } catch (uErr) {
                             console.warn('[refreshAuthToken] Could not verify userinfo during token refresh:', uErr);
                         }
-                        if (sessionStorage.getItem('google_auth_token')) {
-                            sessionStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
-                        }
-                        const rememberMe = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') !== 'false';
-                        if (rememberMe) {
-                            localStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
-                        } else if (!sessionStorage.getItem('google_auth_token')) {
-                            sessionStorage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
-                        }
-                        console.log("Token refreshed successfully.");
-                        authToken = tokenWithTimestamp;
-                        if (typeof gapi !== 'undefined' && gapi.client) {
-                            gapi.client.setToken({ access_token: authToken.access_token });
-                        }
-                        resolve({ pass: true, tokenData: tokenWithTimestamp });
-                    } else {
-                        console.warn("Token refresh failed or closed:", tokenResponse);
-                        const errCode = tokenResponse && tokenResponse.error;
-                        if (!forcePopup && (errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
-                            silentRefreshRequiresInteraction = true;
-                        }
-                        if (!quiet && (!tokenResponse || errCode === 'interaction_required' || errCode === 'access_denied' || errCode === 'consent_required' || errCode === 'login_required')) {
-                            notifyManualGoogleLoginRequired();
-                        }
-                        resolve({ pass: false, error: tokenResponse });
                     }
-                },
-                error_callback: (err) => {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(requestTimeout);
-                    console.warn("Token refresh GIS error:", err);
-                    if (!forcePopup) {
+                    const persistLocal = localStorage.getItem('google_auth_token') !== null || localStorage.getItem('rememberMe') !== 'false';
+                    storeAuthToken(tokenWithTimestamp, persistLocal);
+                    scheduleProactiveTokenRefresh();
+                    console.log("Token refreshed successfully.");
+                    resolve({ pass: true, tokenData: tokenWithTimestamp });
+                } else {
+                    console.warn("Token refresh failed or closed:", tokenResponse);
+                    const errCode = tokenResponse && tokenResponse.error;
+                    lastBackgroundRefreshFailedTime = Date.now();
+                    if (!forcePopup && isAuthInteractionError(errCode)) {
                         silentRefreshRequiresInteraction = true;
                     }
-                    if (!quiet) {
+                    if (!quiet && (!tokenResponse || isAuthInteractionError(errCode))) {
                         notifyManualGoogleLoginRequired();
                     }
-                    resolve({ pass: false, error: err });
+                    resolve({ pass: false, error: tokenResponse });
                 }
-            });
+            };
+            activeSilentRefreshHandlers.onError = (err) => {
+                if (settled) return;
+                finalize();
+                console.warn("Token refresh GIS error:", err);
+                const errCode = err && (err.type || err.error);
+                lastBackgroundRefreshFailedTime = Date.now();
+                if (!forcePopup && isAuthInteractionError(errCode)) {
+                    silentRefreshRequiresInteraction = true;
+                }
+                if (!quiet) {
+                    notifyManualGoogleLoginRequired();
+                }
+                resolve({ pass: false, error: err });
+            };
             const loginHint = sessionStorage.getItem('google_auth_email_hint') ||
                 localStorage.getItem('google_login_hint') ||
                 cachedLicenseEmailHint ||
@@ -2098,14 +2223,15 @@ async function refreshAuthToken(forcePopup = false, quiet = false) {
             if (loginHint) tokenOptions.hint = loginHint;
             const requestTimeout = setTimeout(() => {
                 if (settled) return;
-                settled = true;
+                finalize();
                 console.warn("Token refresh timed out.");
-                if (!forcePopup) silentRefreshRequiresInteraction = true;
+                lastBackgroundRefreshFailedTime = Date.now();
                 resolve({ pass: false, error: { error: 'timeout' } });
-            }, 10000);
-            client.requestAccessToken(tokenOptions);
+            }, 20000);
+            silentTokenClient.requestAccessToken(tokenOptions);
         } catch (error) {
             console.error("Critical error in refreshAuthToken:", error);
+            lastBackgroundRefreshFailedTime = Date.now();
             resolve({ pass: false, error: error });
         }
     }).finally(() => {
@@ -2167,46 +2293,66 @@ function notifyManualGoogleLoginRequired() {
 let lastBackgroundRefreshFailedTime = 0;
 
 function scheduleProactiveTokenRefresh() {
-    if (proactiveRefreshTimer) clearInterval(proactiveRefreshTimer);
+    ensureAuthStorageListener();
+    if (proactiveRefreshTimer) clearTimeout(proactiveRefreshTimer);
+    proactiveRefreshTimer = null;
+    const scheduleNext = (delayMs) => {
+        if (proactiveRefreshTimer) clearTimeout(proactiveRefreshTimer);
+        const clamped = Math.max(1000, Math.min(2147483647, Math.round(delayMs)));
+        proactiveRefreshTimer = setTimeout(checkAndRefreshToken, clamped);
+    };
     const checkAndRefreshToken = async () => {
         if (isOffline || isSyncSuspended || silentRefreshRequiresInteraction || document.hidden) return;
-        if (Date.now() - lastBackgroundRefreshFailedTime < 300000) return;
-        const storedToken = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
-        if (!storedToken) return;
-        let tokenData;
-        try { tokenData = JSON.parse(storedToken); } catch (e) { return; }
-        if (!tokenData || !tokenData.issued_at || !tokenData.expires_in) return;
-        const elapsedSeconds = (Date.now() - tokenData.issued_at) / 1000;
-        const remainingSeconds = tokenData.expires_in - elapsedSeconds;
-        if (remainingSeconds < 300) {
-            console.log(`Token refresh on visibility/timer: token expires/expired in ~${Math.round(remainingSeconds)}s.`);
-            try {
-                const result = await refreshAuthToken(false, true);
-                if (result && result.pass) {
-                    console.log("Token refresh succeeded.");
-                    lastBackgroundRefreshFailedTime = 0;
-                } else {
-                    console.warn("Token refresh did not succeed. Setting 5m cooldown.");
-                    lastBackgroundRefreshFailedTime = Date.now();
-                    if (silentRefreshRequiresInteraction && hasLocalIndexedDbSession()) {
-                        suspendSyncForManualLogin(false);
-                    }
-                }
-            } catch (e) {
-                console.warn("Token refresh failed. Setting 5m cooldown:", e);
+        const sinceFail = Date.now() - lastBackgroundRefreshFailedTime;
+        if (lastBackgroundRefreshFailedTime && sinceFail < 300000) {
+            scheduleNext(300000 - sinceFail);
+            return;
+        }
+        const tokenData = getBestStoredToken();
+        if (!tokenData) return;
+        const remainingSeconds = getTokenRemainingSeconds(tokenData);
+        if (remainingSeconds === null) return;
+        if (remainingSeconds > 300) {
+            scheduleNext((remainingSeconds - 300) * 1000);
+            return;
+        }
+        console.log(`Token refresh on visibility/timer: token expires/expired in ~${Math.round(remainingSeconds)}s.`);
+        try {
+            const result = await refreshAuthToken(false, true);
+            if (result && result.pass) {
+                console.log("Token refresh succeeded.");
+                lastBackgroundRefreshFailedTime = 0;
+                const nextRem = getTokenRemainingSeconds(result.tokenData);
+                scheduleNext(nextRem !== null ? Math.max(60000, (nextRem - 300) * 1000) : 3000000);
+            } else {
+                console.warn("Token refresh did not succeed. Setting 5m cooldown.");
                 lastBackgroundRefreshFailedTime = Date.now();
+                if (silentRefreshRequiresInteraction && hasLocalIndexedDbSession()) {
+                    suspendSyncForManualLogin(false);
+                } else {
+                    scheduleNext(300000);
+                }
             }
+        } catch (e) {
+            console.warn("Token refresh failed. Setting 5m cooldown:", e);
+            lastBackgroundRefreshFailedTime = Date.now();
+            scheduleNext(300000);
         }
     };
-    proactiveRefreshTimer = setInterval(checkAndRefreshToken, 60000);
+    const initialToken = getBestStoredToken();
+    const initialRem = getTokenRemainingSeconds(initialToken);
+    scheduleNext(initialRem !== null ? Math.max(1000, (initialRem - 300) * 1000) : 60000);
     if (!window._visibilityAuthListenerAdded) {
         window._visibilityAuthListenerAdded = true;
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) checkAndRefreshToken();
-        });
-        window.addEventListener('focus', () => {
-            if (!document.hidden) checkAndRefreshToken();
-        });
+        const debouncedWakeCheck = () => {
+            if (document.hidden) return;
+            const now = Date.now();
+            if (now - lastVisibilityRefreshCheck < 15000) return;
+            lastVisibilityRefreshCheck = now;
+            checkAndRefreshToken();
+        };
+        document.addEventListener('visibilitychange', debouncedWakeCheck);
+        window.addEventListener('focus', debouncedWakeCheck);
     }
 }
 
@@ -2244,9 +2390,8 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         while (attempts < maxAttempts) {
             attempts++;
             try {
-                let storedTokenString = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
-                if (!storedTokenString) throw new Error(_('errorTokenMissing'));
-                let tokenData = JSON.parse(storedTokenString);
+                let tokenData = getBestStoredToken();
+                if (!tokenData) throw new Error(_('errorTokenMissing'));
                 allFiles = await listFiles(tokenData.access_token);
                 break;
             } catch (e) {
@@ -2254,12 +2399,11 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
                     if (attempts >= maxAttempts) throw new Error("Drive API List failed (Auth) after retries.");
                     console.warn(`Got 401 during file list (Attempt ${attempts}), attempting token refresh...`);
                     try {
-                        const refreshed = await refreshAuthToken(false);
+                        const refreshed = await refreshAuthToken(false, true);
                         if (!refreshed || !refreshed.pass) throw new Error("Token refresh failed.");
                         await new Promise(r => setTimeout(r, 500));
                     } catch (refreshError) {
                         console.error("Token refresh failed during retry:", refreshError);
-                        notifyManualGoogleLoginRequired();
                         throw new Error("Drive API List failed (Auth Refresh Failed).");
                     }
                 } else throw e;
@@ -2281,7 +2425,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         throw new Error("Missing auth token.");
     }
     // LIMIT CONCURRENCY: Don't overwhelm the browser socket pool
-    const CONCURRENCY_LIMIT = 100;
+    const CONCURRENCY_LIMIT = 10;
     console.log(`[${filename}] Starting throttled fetch. Total: ${totalFiles}, Limit: ${CONCURRENCY_LIMIT}`);
     if (filename) {
         try { console.time(`fetchFiles_${filename}_Total`); } catch (e) { }
@@ -2290,7 +2434,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
 
     const downloadWithKick = async (file, attempt = 1) => {
         const controller = new AbortController();
-        const kickId = setTimeout(() => { if (attempt === 1) controller.abort(); }, 1200);
+        const kickId = setTimeout(() => { if (attempt === 1) controller.abort(); }, 8000);
         try {
             const response = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&t=${Date.now()}`, {
                 headers: { 'Authorization': `Bearer ${accessToken}` },
@@ -2303,7 +2447,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
             if (!response.ok) {
                 if (response.status === 401) {
                     console.warn(`Got 401 fetching file ${file.id}, refreshing token...`);
-                    const refreshResult = await refreshAuthToken();
+                    const refreshResult = await refreshAuthToken(false, true);
                     if (refreshResult && refreshResult.tokenData) {
                         accessToken = refreshResult.tokenData.access_token;
                     } else {
@@ -3503,14 +3647,7 @@ async function getMainDataFolderID() {
 // =================================================================================
 
 function getStoredTokenData() {
-    if (typeof authToken !== 'undefined' && authToken && authToken.access_token) return authToken;
-    try {
-        const stored = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
-        return stored ? JSON.parse(stored) : null;
-    } catch (e) {
-        console.warn('[getStoredTokenData] Error parsing token:', e);
-        return null;
-    }
+    return getBestStoredToken();
 }
 
 /**
@@ -3519,64 +3656,43 @@ function getStoredTokenData() {
  */
 async function readFolderConfigFromAppData() {
     try {
-        const tokenData = getStoredTokenData();
+        const tokenData = getBestStoredToken();
         if (!tokenData || !tokenData.access_token) {
             console.log('[readFolderConfig] No token available yet');
             return null;
         }
-
-        // Drive API returns 400 (not 401) for expired tokens on appDataFolder scope —
-        // so proactively refresh if token is older than 55 minutes.
-        const tokenAge = tokenData.issued_at ? (Date.now() - tokenData.issued_at) / 60000 : 0;
-        let activeToken = tokenData.access_token;
-        if (tokenAge > 55) {
-            const refresh = await refreshAuthToken(false);
-            if (refresh && refresh.pass) activeToken = refresh.tokenData.access_token;
-        }
         const query = `name='app-config.json' and mimeType='application/json'`;
-        const doFetch = (token) => fetch(
+        // Drive API returns 400 (not 401) for expired tokens on appDataFolder scope —
+        // driveFetch with appData:true proactively refreshes when expiring soon.
+        const response = await driveFetch(
             `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(query)}&pageSize=1&fields=files(id,name)`,
-            { headers: { 'Authorization': `Bearer ${token}` } }
+            {},
+            { quiet: true, appData: true }
         );
-        let response = await doFetch(activeToken);
-        if (response.status === 401) {
-            const refresh = await refreshAuthToken(false);
-            if (refresh && refresh.pass) {
-                activeToken = refresh.tokenData.access_token;
-                response = await doFetch(activeToken);
-            }
-        }
-        if (!response.ok) {
-            const errBody = await response.text().catch(() => '');
-            console.warn(`[readFolderConfig] appDataFolder request failed ${response.status}:`, errBody);
+        if (!response || !response.ok) {
+            const errBody = response ? await response.text().catch(() => '') : 'NO_TOKEN';
+            console.warn(`[readFolderConfig] appDataFolder request failed ${response ? response.status : 'NO_TOKEN'}:`, errBody);
             return null;
         }
-
         const result = await response.json();
         if (!result.files || result.files.length === 0) {
             console.log('[readFolderConfig] No app-config.json found in AppDataFolder');
             return null;
         }
-
         const fileId = result.files[0].id;
-        const fileResponse = await fetch(
+        const fileResponse = await driveFetch(
             `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
-            {
-                headers: { 'Authorization': `Bearer ${activeToken}` }
-            }
+            {},
+            { quiet: true, appData: true }
         );
-
-        if (!fileResponse.ok) return null;
-
+        if (!fileResponse || !fileResponse.ok) return null;
         const config = await fileResponse.json();
         console.log('[readFolderConfig] Config loaded from AppDataFolder:', config);
-
         // Кешираме в localStorage за производителност
         localStorage.setItem('activeFolderId', config.activeFolderId);
         if (config.activeFolderName) localStorage.setItem('active_folder_name', config.activeFolderName);
         localStorage.setItem('folderSetupMode', config.folderSetupMode);
         localStorage.setItem('folderSetupDone', config.folderSetupDone ? 'true' : 'false');
-
         return config;
     } catch (e) {
         console.error('[readFolderConfig] Error reading config:', e);
@@ -3589,12 +3705,11 @@ async function readFolderConfigFromAppData() {
  */
 async function writeFolderConfigToAppData(config) {
     try {
-        let tokenData = getStoredTokenData();
+        const tokenData = getBestStoredToken();
         if (!tokenData || !tokenData.access_token) {
             console.log('[writeFolderConfig] No token available');
             return false;
         }
-
         const configContent = JSON.stringify({
             activeFolderId: config.activeFolderId,
             // Името се пази, за да не се връща приложението към CX-Notes, когато
@@ -3604,39 +3719,28 @@ async function writeFolderConfigToAppData(config) {
             folderSetupDone: config.folderSetupDone,
             timestamp: Date.now()
         });
-
         const query = `name='app-config.json' and mimeType='application/json'`;
-        const doSearch = (token) => fetch(
+        const searchResponse = await driveFetch(
             `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(query)}&pageSize=1&fields=files(id)`,
-            { headers: { 'Authorization': `Bearer ${token}` } }
+            {},
+            { quiet: true, appData: true }
         );
-        let searchResponse = await doSearch(tokenData.access_token);
-        if (searchResponse.status === 401) {
-            const refresh = await refreshAuthToken(false);
-            if (refresh && refresh.pass) {
-                tokenData = refresh.tokenData;
-                searchResponse = await doSearch(tokenData.access_token);
-            }
-        }
-        if (!searchResponse.ok) return false;
+        if (!searchResponse || !searchResponse.ok) return false;
         const searchResult = await searchResponse.json();
         const existingFileId = searchResult.files?.[0]?.id;
-
         if (existingFileId) {
             // Обновяваме съществуващия файл
-            const updateResponse = await fetch(
+            const updateResponse = await driveFetch(
                 `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`,
                 {
                     method: 'PATCH',
-                    headers: {
-                        'Authorization': `Bearer ${tokenData.access_token}`,
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: configContent
-                }
+                },
+                { quiet: true, appData: true }
             );
             console.log('[writeFolderConfig] Config updated in AppDataFolder');
-            return updateResponse.ok;
+            return !!(updateResponse && updateResponse.ok);
         } else {
             // Създаваме нов файл в AppDataFolder
             const metadata = {
@@ -3644,21 +3748,17 @@ async function writeFolderConfigToAppData(config) {
                 mimeType: 'application/json',
                 parents: ['appDataFolder']
             };
-
-            const createResponse = await fetch(
+            const createResponse = await driveFetch(
                 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
                 {
                     method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${tokenData.access_token}`,
-                        'Content-Type': 'multipart/related; boundary=boundary'
-                    },
+                    headers: { 'Content-Type': 'multipart/related; boundary=boundary' },
                     body: `--boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--boundary\r\nContent-Type: application/json\r\n\r\n${configContent}\r\n--boundary--`
-                }
+                },
+                { quiet: true, appData: true }
             );
-
             console.log('[writeFolderConfig] Config created in AppDataFolder');
-            return createResponse.ok;
+            return !!(createResponse && createResponse.ok);
         }
     } catch (e) {
         console.error('[writeFolderConfig] Error writing config:', e);
@@ -4111,8 +4211,7 @@ async function authCallback(tokenResponse) {
         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
         const rememberMeEl = document.getElementById('rememberMe');
         const rememberMe = rememberMeEl ? rememberMeEl.checked : (localStorage.getItem('rememberMe') !== 'false');
-        const storage = rememberMe ? localStorage : sessionStorage;
-        storage.setItem('google_auth_token', JSON.stringify(tokenWithTimestamp));
+        storeAuthToken(tokenWithTimestamp, rememberMe);
         try {
             console.log('Fetching user info...');
             const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -4146,6 +4245,10 @@ async function authCallback(tokenResponse) {
         scheduleProactiveTokenRefresh();
         document.getElementById('login-page').hidden = true;
         sessionStorage.setItem('isExplicitLogin', 'true');
+        if (pendingReconnectFromSuspended) {
+            pendingReconnectFromSuspended = false;
+            isAppStarted = false;
+        }
         startApp(true);
     } else {
         console.log('Failed to get access token');
@@ -4155,18 +4258,14 @@ async function authCallback(tokenResponse) {
 
 async function gisLoaded() {
     await setLanguage(currentLang);
-    const sessionToken = sessionStorage.getItem('google_auth_token');
-    const localToken = localStorage.getItem('google_auth_token');
-
+    const hasToken = !!getBestStoredToken();
     // =========================================================================
     // STAGE 1: Determine initial state from localStorage ONLY (no token needed)
     // =========================================================================
     // This is the FIRST determination - no AppDataFolder read yet
     // localStorage is the working cache layer
     let needsSetup = needsInitialFolderSetup();
-
-    console.log(`[gisLoaded] Stage 1 - localStorage check: needsSetup=${needsSetup}, hasToken=${!!sessionToken || !!localToken}`);
-
+    console.log(`[gisLoaded] Stage 1 - localStorage check: needsSetup=${needsSetup}, hasToken=${hasToken}`);
     // =========================================================================
     // STAGE 2: Load stored config if not needing setup
     // =========================================================================
@@ -4182,7 +4281,6 @@ async function gisLoaded() {
         }
     });
     const loginBox = document.querySelector('.login-box');
-    const hasToken = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
     const isLogout = sessionStorage.getItem('logout_flag') === 'true';
 
     if (isLogout) {
@@ -8706,7 +8804,7 @@ function initApp() {
             // Флагът се сваля чак в authCallback, когато токенът наистина дойде;
             // иначе отказан/затворен вход маха ⚠, а синхронизацията остава мъртва.
             isOffline = false;
-            isAppStarted = false;
+            pendingReconnectFromSuspended = true;
             handleAuthClick();
             return;
         }
@@ -8783,7 +8881,7 @@ function initApp() {
                 updatedCount = await runGoogleDriveSync(forceFullSync);
             } catch (err) {
                 console.warn("GD Sync failed, attempting token refresh...", err);
-                const refreshResult = await refreshAuthToken();
+                const refreshResult = await refreshAuthToken(false, true);
                 if (refreshResult && refreshResult.pass) {
                     authToken = refreshResult.tokenData;
                     if (typeof gapi !== 'undefined' && gapi.client) {
@@ -9121,10 +9219,16 @@ async function handleAuthClick() {
             client_id: CLIENT_ID,
             scope: SCOPES,
             callback: async (resp) => {
-                if (resp.error) throw (resp);
+                if (resp && resp.error) {
+                    pendingReconnectFromSuspended = false;
+                    console.warn("GSI auth callback error:", resp.error);
+                    alert(_('authFailed') + `\n\nError: ${resp.error}`);
+                    return;
+                }
                 await authCallback(resp);
             },
             error_callback: (error) => {
+                pendingReconnectFromSuspended = false;
                 console.log("GSI Error:", error);
                 alert(_('authFailed') + `\n\nError: ${error.type}`);
             }
@@ -9141,6 +9245,7 @@ async function handleAuthClick() {
             tokenClient.requestAccessToken({ prompt: 'select_account', scope: SCOPES });
         }
     } else {
+        pendingReconnectFromSuspended = false;
         console.warn("Google Identity Services not loaded. Checking for offline capability...");
         let hasS = false;
         try {
@@ -9232,23 +9337,20 @@ async function checkAuth(isExplicitLogin = false) {
             }
         }
     }
-    const sessionToken = sessionStorage.getItem('google_auth_token');
-    const localToken = localStorage.getItem('google_auth_token');
-    const storedTokenString = sessionToken || localToken;
-    if (isOffline && (storedTokenString || isExplicitLogin)) return { pass: true };
-    if (!storedTokenString) {
+    const tokenData = getBestStoredToken();
+    if (isOffline && (tokenData || isExplicitLogin)) return { pass: true };
+    if (!tokenData) {
         await initLoginPage();
         window.authListenersAdded = true;
         return { pass: false };
     }
-    const tokenData = JSON.parse(storedTokenString);
     if (isSyncSuspended) {
         console.log("Sync suspended: staying in local mode, skipping token refresh attempts.");
         return { pass: true, syncSuspended: true, tokenData: tokenData };
     }
     if (window.gapi && window.gapi.client && tokenData.access_token) window.gapi.client.setToken(tokenData);
     tokenData.email_hint = sessionStorage.getItem('google_auth_email_hint');
-    const isExpired = (Date.now() - tokenData.issued_at) / 1000 > (tokenData.expires_in - 60);
+    const isExpired = isTokenExpiringSoon(tokenData, 60);
     if (isExpired) {
         console.log("Token expired. Refreshing auth token...");
         if (useIndexedDb || localStorage.getItem('useIndexedDb') !== 'false') {
@@ -9277,8 +9379,7 @@ async function checkAuth(isExplicitLogin = false) {
             console.warn("Auth refresh failed or was closed:", authErr);
         }
         // Няма локални данни — почистваме изтеклия токен и показваме логин формата
-        sessionStorage.removeItem('google_auth_token');
-        localStorage.removeItem('google_auth_token');
+        clearStoredAuthTokens();
         initLoginPage();
         return { pass: false };
     }
@@ -9327,8 +9428,14 @@ function handleSignoutClick() {
         return;
     }
     // Премахваме ключовете, свързани с удостоверяването
-    localStorage.removeItem('google_auth_token');
-    sessionStorage.removeItem('google_auth_token');
+    if (proactiveRefreshTimer) {
+        clearTimeout(proactiveRefreshTimer);
+        proactiveRefreshTimer = null;
+    }
+    silentRefreshRequiresInteraction = false;
+    lastBackgroundRefreshFailedTime = 0;
+    pendingReconnectFromSuspended = false;
+    clearStoredAuthTokens();
     sessionStorage.removeItem('google_auth_email_hint');
     sessionStorage.removeItem(VERIFIED_EMAIL_KEY);
     sessionStorage.removeItem(ACCOUNT_SWITCH_DONE_KEY);
@@ -9421,10 +9528,8 @@ function verifyAccountInBackground() {
             return false;
         }
         let email = null;
-        let tokenData = null;
-        try { tokenData = JSON.parse(sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token')); } catch (e) { }
-        const isExpired = !tokenData || !tokenData.access_token || !tokenData.issued_at ||
-            (Date.now() - tokenData.issued_at) / 1000 > ((tokenData.expires_in || 0) - 60);
+        const tokenData = getBestStoredToken();
+        const isExpired = !tokenData || !tokenData.access_token || !tokenData.issued_at || isTokenExpiringSoon(tokenData, 60);
         if (!isExpired) {
             try {
                 const resp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -11550,35 +11655,23 @@ async function showInNotePreview(noteElement, attachments, startIndex, sourceMod
                 if (typeof gapi === 'undefined' || typeof gapi.client === 'undefined') {
                     await loadGoogleApis();
                 }
-                // Check if token is valid or expired using the actual authToken object
-                let isTokenExpired = true;
-                if (authToken && authToken.issued_at) {
-                    const elapsedSeconds = (Date.now() - authToken.issued_at) / 1000;
-                    const expiresIn = authToken.expires_in || 3599;
-                    if (elapsedSeconds < (expiresIn - 300)) { // Refresh if less than 5 mins remaining
-                        isTokenExpired = false;
-                    }
-                }
-                if (!authToken || isTokenExpired) {
+                // Check if token is valid or expired without calling checkAuth (which wipes tokens & opens login on failure)
+                let currentToken = getBestStoredToken();
+                if (!currentToken || isTokenExpiringSoon(currentToken, 300)) {
                     console.log("Token expired or missing in preview, refreshing...");
-                    const newToken = await checkAuth(); // checkAuth handles the actual refresh logic
-                    // checkAuth връща обвивка { pass, tokenData }, не самия tokenData. В authToken
-                    // стои САМО tokenData - иначе хедърът излиза 'Bearer undefined' и Drive
-                    // отговаря с 401 точно когато токенът тъкмо е бил обновен.
-                    const newTokenData = newToken && (newToken.tokenData || (newToken.access_token ? newToken : null));
-                    if (newTokenData) {
-                        authToken = newTokenData;
-                        // Update gapi client if needed
-                        if (typeof gapi !== 'undefined' && gapi.client) gapi.client.setToken({ access_token: authToken.access_token });
+                    const refresh = await refreshAuthToken(false, true).catch(() => null);
+                    if (refresh && refresh.pass && refresh.tokenData && refresh.tokenData.access_token) {
+                        currentToken = refresh.tokenData;
                     }
                 }
-                const tokenObj = (typeof authToken !== 'undefined' && authToken) ? authToken :
-                    ((typeof gapi !== 'undefined' && gapi.auth) ? gapi.auth.getToken() : null);
-                if (!tokenObj) throw new Error(_('errorTokenMissing'));
+                const tokenObj = currentToken || ((typeof gapi !== 'undefined' && gapi.auth) ? gapi.auth.getToken() : null);
+                if (!tokenObj || !tokenObj.access_token) throw new Error(_('errorTokenMissing'));
+                authToken = tokenObj;
+                if (typeof gapi !== 'undefined' && gapi.client) gapi.client.setToken({ access_token: tokenObj.access_token });
                 // При 401 токенът се обновява веднъж и заявката се повтаря веднъж - същата схема
                 // като inlineImageThumbUrl. 401 значи изтекъл токен, не липсващ файл.
                 const refreshPreviewToken = async () => {
-                    const refresh = await refreshAuthToken().catch(() => null);
+                    const refresh = await refreshAuthToken(false, true).catch(() => null);
                     if (!refresh || !refresh.pass || !refresh.tokenData || !refresh.tokenData.access_token) return null;
                     authToken = refresh.tokenData;
                     if (typeof gapi !== 'undefined' && gapi.client) {
@@ -12381,8 +12474,7 @@ function updateModalExpandButton(isExpanded) {
     expandBtn.setAttribute('aria-label', expandBtn.title);
 }
 
-function getModalEditorSize() {
-    const modalBodyElem = document.getElementById('modal-body');
+function getModalEditorSize(modalBodyElem = document.getElementById('modal-body')) {
     if (!modalBodyElem || !modalBodyElem.dataset.editorSize) return null;
     try {
         return getValidEditorSize({ editorSize: JSON.parse(modalBodyElem.dataset.editorSize) });
@@ -12399,7 +12491,7 @@ function hasModalUiStateChanges() {
     const savedUiState = getNoteUiState(noteObj.uiState);
     const isExpandedChanged = (modalBodyElem.dataset.isExpanded === 'true') !== getNoteExpanded(savedUiState);
     const savedEditorSize = getValidEditorSize(savedUiState);
-    const editorSize = getModalEditorSize();
+    const editorSize = getModalEditorSize(modalBodyElem);
     const editorSizeChanged = JSON.stringify(editorSize) !== JSON.stringify(savedEditorSize);
     // Час / повторение (uiState.cTime / cRepeat) също са промяна по бележката.
     if (hasModalCalChanges(modalBodyElem, noteObj)) return true;
@@ -15122,6 +15214,13 @@ function wireNoteWindowResize(win, resizeHandle) {
             localStorage.setItem('modalWidth', modalContentBox.style.width);
             localStorage.setItem('modalHeight', modalContentBox.style.height);
         }
+        if (win.body.dataset.isExpanded === 'true') {
+            win.body.dataset.isExpanded = 'false';
+            applyExpandedModalSize(modalContentBox, false);
+            if (win.body.dataset.baseGeometry === undefined) setNoteWindowBaseGeometry(win.body);
+            withNoteWindow(win, () => updateModalExpandButton(false));
+            setExpandedModalFloatingControls(false);
+        }
         rememberNoteWindowGeometry(win);
         isIndividualResize = false;
         resizeHandle.classList.remove('individual-resize-active');
@@ -15131,9 +15230,9 @@ function wireNoteWindowResize(win, resizeHandle) {
         e.stopPropagation();
         startX = e.touches ? e.touches[0].clientX : e.clientX;
         startY = e.touches ? e.touches[0].clientY : e.clientY;
-        isIndividualResize = !!e.ctrlKey;
+        isIndividualResize = !isSingleNoteMode() || !!e.ctrlKey;
         clearTimeout(individualResizeTimer);
-        if (e.type === 'touchstart') {
+        if (!isIndividualResize && e.type === 'touchstart') {
             // Задръж дръжката преди влачене, за да запишеш размера и в самата бележка.
             individualResizeTimer = setTimeout(() => {
                 isIndividualResize = true;
@@ -23437,26 +23536,26 @@ function isMarkdownTableSeparatorCell(cell) {
 }
 
 function parseAllMarkdownTables(text) {
-    if (!text || !text.includes('|')) return [];
+    if (!text || (!text.includes('|') && !text.includes('!'))) return [];
     let maskedText = text.replace(/\{\{([\s\S]*?)\}\}/g, m => m.replace(/[^\r\n]/g, ' '));
     maskedText = maskedText.replace(/```([\s\S]*?)```/g, m => m.replace(/[^\r\n]/g, ' '));
     maskedText = maskedText.replace(/`([^`\r\n]+)`/g, m => ' '.repeat(m.length));
     const originalLines = maskedText.replace(/\r\n/g, '\n').split('\n');
     const tableLinesInfo = originalLines.map((line, index) => ({ line: line.trim(), index }))
-        .filter(item => item.line.includes('|'));
+        .filter(item => item.line.includes('|') || item.line.includes('!'));
     if (tableLinesInfo.length < 2) return [];
     const parseRow = (line) => {
         let normalized = line.trim();
-        if (normalized.startsWith('|')) normalized = normalized.slice(1);
-        if (normalized.endsWith('|')) normalized = normalized.slice(0, -1);
-        return normalized.split('|').map(cell => cell.trim());
+        if (normalized.startsWith('|') || normalized.startsWith('!')) normalized = normalized.slice(1);
+        if (normalized.endsWith('|') || normalized.endsWith('!')) normalized = normalized.slice(0, -1);
+        return normalized.split(/[|!]/).map(cell => cell.trim());
     };
     const tables = [];
     let i = 0;
     while (i < tableLinesInfo.length) {
         let sepIdx = -1;
         for (let j = i; j < tableLinesInfo.length; j++) {
-            const cells = tableLinesInfo[j].line.split('|').map(cell => cell.trim()).filter(Boolean);
+            const cells = tableLinesInfo[j].line.split(/[|!]/).map(cell => cell.trim()).filter(Boolean);
             if (cells.length > 0 && cells.every(isMarkdownTableSeparatorCell)) {
                 sepIdx = j;
                 break;
@@ -23484,16 +23583,20 @@ function parseAllMarkdownTables(text) {
             ...tableLinesInfo.slice(sepIdx + 1, lastValidIdx + 1).map(item => parseRow(rawLines[item.index]))
         ].filter(row => row.length > 0);
         if (rows.length >= 2) {
-            const columnCount = Math.max(...rows.map(row => row.length));
+            const sepCells = parseRow(rawLines[tableLinesInfo[sepIdx].index]);
+            const maxCols = Math.max(...rows.map(row => row.length));
+            const definedCols = Math.max(headerRow.length, sepCells.length);
+            const canTrimExtra = definedCols > 0 && definedCols < maxCols
+                && rows.slice(1).every(row => row.slice(definedCols).every(cell => !cell));
+            const columnCount = canTrimExtra ? definedCols : maxCols;
             const paddedRows = rows.map(row => {
-                const padded = [...row];
+                const padded = canTrimExtra ? row.slice(0, columnCount) : [...row];
                 while (padded.length < columnCount) padded.push('');
                 return padded;
             });
             const isBorderless = headerRow[0] === '%%' || (headerRow[0] === '' && headerRow.length > 1);
             // Подравняване по колони от реда-разделител (същото правило като getMarkdownTableEdits):
             // ':' отпред - ляво, ':' отзад - дясно, двете - център; без двоеточие - null.
-            const sepCells = parseRow(rawLines[tableLinesInfo[sepIdx].index]);
             const alignments = Array.from({ length: columnCount }, (_, c) => {
                 const value = c < sepCells.length ? sepCells[c] : '';
                 const left = value.startsWith(':');
@@ -24368,16 +24471,17 @@ function matchNoteCheckboxLine(line) {
 // parseAllMarkdownTables (маха се водещата и евентуално една задна черта, после се дели по '|'),
 // но с отместване в реда - за да се знае къде точно започва съдържанието на всяка клетка.
 function noteTableCellStarts(line) {
+    const isDelim = (ch) => ch === '|' || ch === '!';
     let s = 0, e = line.length;
     while (s < e && /\s/.test(line[s])) s++;
     while (e > s && /\s/.test(line[e - 1])) e--;
     let base = s, body = line.slice(s, e);
-    if (body.startsWith('|')) { body = body.slice(1); base += 1; }
-    if (body.endsWith('|')) body = body.slice(0, -1);
+    if (body.length && isDelim(body[0])) { body = body.slice(1); base += 1; }
+    if (body.length && isDelim(body[body.length - 1])) body = body.slice(0, -1);
     const out = [];
     let seg = 0;
     for (let k = 0; k <= body.length; k++) {
-        if (k === body.length || body[k] === '|') {
+        if (k === body.length || isDelim(body[k])) {
             let a = seg;
             while (a < k && /\s/.test(body[a])) a++;
             out.push(base + a);
@@ -24849,6 +24953,7 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
     // В клетка на Markdown таблица не се слага (noYoutubeCard): таблицата е с фиксирани ширини.
     const imgCardSlots = [];
     escapedText = maskImageCardLines(escapedText, imgCardSlots, noYoutubeCard);
+    const renderInlineCode = (src) => src.replace(/`([^`\n]+)`/g, '<code class="md-inline-code" style="background: rgba(0,0,0,0.06); padding: 1px 4px; border-radius: 3px; font-family: monospace;">$1</code>');
     const oneTapLinksEnabled = isOneTapLinksEnabled();
     // Markdown линкът [текст](адрес) се маскира с ЕДИН символ ОЩЕ ПРЕДИ прохода по urlRegex, защото
     // иначе urlRegex обвива адреса и в href="…", и в текста на етикета (получава се котва в котва и
@@ -24870,10 +24975,11 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
             const shown = (scheme && !shownLabel.toLowerCase().startsWith(scheme.toLowerCase() + '://'))
                 ? scheme + '://' + shownLabel
                 : shownLabel;
+            const shownHtml = renderInlineCode(shown);
             // Етикетът и адресът идват от вече екраниран текст - слагат се както са, без ново екраниране.
             mdLinkSlots.push((isForModal || oneTapLinksEnabled)
-                ? `<a href="${target}" target="_blank" rel="noopener noreferrer">${shown}</a>`
-                : `<span class="nmd-link-elide">${shown}</span>`);
+                ? `<a href="${target}" target="_blank" rel="noopener noreferrer">${shownHtml}</a>`
+                : `<span class="nmd-link-elide">${shownHtml}</span>`);
             return MD_LINK_PLACEHOLDER;
         });
     }
@@ -24886,7 +24992,7 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
         // поведение като .note-content a — виж nmd-link-elide в style.css.
         escapedText = escapedText.replace(urlRegex, '<span class="nmd-link-elide">$1</span>');
     }
-    escapedText = escapedText.replace(/`([^`\n]+)`/g, '<code class="md-inline-code" style="background: rgba(0,0,0,0.06); padding: 1px 4px; border-radius: 3px; font-family: monospace;">$1</code>');
+    escapedText = renderInlineCode(escapedText);
     const symBold = (localStorage.getItem('mdBold') || '**').trim();
     const symStrike = (localStorage.getItem('mdStrike') || '~~').trim();
     const symItalic = (localStorage.getItem('mdItalic') || '*').trim();
@@ -25892,7 +25998,7 @@ async function attachmentDriveMeta(attachment, fileName) {
     });
     let resp = await send(token);
     if (resp.status === 401) {
-        const refresh = await refreshAuthToken().catch(() => null);
+        const refresh = await refreshAuthToken(false, true).catch(() => null);
         if (!refresh || !refresh.pass || !refresh.tokenData || !refresh.tokenData.access_token) return null;
         resp = await send(refresh.tokenData.access_token);
     }
@@ -26038,25 +26144,21 @@ async function driveMediaToken() {
     if (typeof gapi === 'undefined' || typeof gapi.client === 'undefined') {
         await loadGoogleApis();
     }
-    let isTokenExpired = true;
-    if (authToken && authToken.issued_at) {
-        const elapsedSeconds = (Date.now() - authToken.issued_at) / 1000;
-        if (elapsedSeconds < ((authToken.expires_in || 3599) - 300)) isTokenExpired = false;
-    }
-    if (!authToken || isTokenExpired) {
-        const newToken = await checkAuth();
-        // checkAuth връща обвивка { pass, tokenData }: в authToken стои само tokenData, иначе
-        // заявката тръгва с 'Bearer undefined' и Drive отговаря с 401.
-        const newTokenData = newToken && (newToken.tokenData || (newToken.access_token ? newToken : null));
-        if (newTokenData) {
-            authToken = newTokenData;
-            if (typeof gapi !== 'undefined' && gapi.client) gapi.client.setToken({ access_token: authToken.access_token });
+    let currentToken = getBestStoredToken();
+    if (!currentToken || isTokenExpiringSoon(currentToken, 300)) {
+        const refresh = await refreshAuthToken(false, true).catch(() => null);
+        if (refresh && refresh.pass && refresh.tokenData && refresh.tokenData.access_token) {
+            currentToken = refresh.tokenData;
         }
     }
-    const tokenObj = (typeof authToken !== 'undefined' && authToken)
-        ? authToken
-        : ((typeof gapi !== 'undefined' && gapi.auth && typeof gapi.auth.getToken === 'function') ? gapi.auth.getToken() : null);
-    return tokenObj && tokenObj.access_token ? tokenObj.access_token : null;
+    const tokenObj = currentToken
+        || ((typeof gapi !== 'undefined' && gapi.auth && typeof gapi.auth.getToken === 'function') ? gapi.auth.getToken() : null);
+    if (tokenObj && tokenObj.access_token) {
+        authToken = tokenObj;
+        if (typeof gapi !== 'undefined' && gapi.client) gapi.client.setToken({ access_token: tokenObj.access_token });
+        return tokenObj.access_token;
+    }
+    return null;
 }
 
 /**
@@ -31902,16 +32004,20 @@ function getMarkdownTableCellCharIndex(text, cellElement) {
         : lineBreaks[sourceLineIndex - 1]?.index + lineBreaks[sourceLineIndex - 1]?.[0].length;
     if (!Number.isFinite(lineStart)) return -1;
 
-    let cellStart = sourceLine.trimStart().startsWith('|')
-        ? sourceLine.indexOf('|') + 1
+    const nextDelim = (from) => {
+        const rel = sourceLine.slice(from).search(/[|!]/);
+        return rel === -1 ? -1 : from + rel;
+    };
+    const trimmedStart = sourceLine.trimStart();
+    let cellStart = (trimmedStart.startsWith('|') || trimmedStart.startsWith('!'))
+        ? nextDelim(0) + 1
         : 0;
     for (let index = 0; index < columnIndex; index++) {
-        const separatorIndex = sourceLine.indexOf('|', cellStart);
+        const separatorIndex = nextDelim(cellStart);
         if (separatorIndex === -1) return -1;
         cellStart = separatorIndex + 1;
     }
-
-    const cellEnd = sourceLine.indexOf('|', cellStart);
+    const cellEnd = nextDelim(cellStart);
     const rawCell = sourceLine.slice(cellStart, cellEnd === -1 ? sourceLine.length : cellEnd);
     return lineStart + cellStart + (rawCell.length - rawCell.trimStart().length);
 }
@@ -32836,7 +32942,7 @@ function restoreModalHeaderListButtons() {
 // (start/end = character range of the table's lines, for finding the table under the caret),
 // using the same masking as parseAllMarkdownTables for {{...}}, ```...``` and `...`.
 function collectAlignableMarkdownTables(text) {
-    if (!text || !text.includes('|')) return [];
+    if (!text || (!text.includes('|') && !text.includes('!'))) return [];
     let masked = text.replace(/\{\{([\s\S]*?)\}\}/g, m => m.replace(/[^\r\n]/g, ' '));
     masked = masked.replace(/```([\s\S]*?)```/g, m => m.replace(/[^\r\n]/g, ' '));
     masked = masked.replace(/`([^`\r\n]+)`/g, m => ' '.repeat(m.length));
@@ -32845,29 +32951,29 @@ function collectAlignableMarkdownTables(text) {
     text.split('\n').forEach((raw) => {
         const content = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
         const maskedLine = masked.substr(offset, content.length);
-        lines.push({ raw: content, masked: maskedLine, offset, hasPipe: maskedLine.includes('|') });
+        lines.push({ raw: content, masked: maskedLine, offset, hasPipe: maskedLine.includes('|') || maskedLine.includes('!') });
         offset += raw.length + 1;
     });
     const isSeparator = (maskedLine) => {
-        const cells = maskedLine.split('|').map(cell => cell.trim()).filter(Boolean);
+        const cells = maskedLine.split(/[|!]/).map(cell => cell.trim()).filter(Boolean);
         return cells.length > 0 && cells.every(isMarkdownTableSeparatorCell);
     };
-    // Like the preview parser, a row may lack its leading and/or trailing |; openLead/openTrail
+    // Like the preview parser, a row may lack its leading and/or trailing | (or !); openLead/openTrail
     // mark that, and the first/last cell then starts/ends at the row's first/last visible character.
     const parseRow = (line) => {
-        const count = (s) => s.split('|').length - 1;
+        const count = (s) => s.split(/[|!]/).length - 1;
         const trimmed = line.raw.trim();
         // Pipes hidden by the masking (inside {{...}} or backticks) and escaped pipes leave the
         // row exactly as written.
-        if (count(line.raw) !== count(line.masked) || line.raw.includes('\\|') || trimmed === '|') {
+        if (count(line.raw) !== count(line.masked) || /\\[|!]/.test(line.raw) || trimmed === '|' || trimmed === '!') {
             return null;
         }
         const textStart = line.raw.length - line.raw.replace(/^\s+/, '').length;
         const textEnd = line.raw.replace(/\s+$/, '').length;
-        const openLead = !trimmed.startsWith('|');
-        const openTrail = !trimmed.endsWith('|');
+        const openLead = !trimmed.startsWith('|') && !trimmed.startsWith('!');
+        const openTrail = !trimmed.endsWith('|') && !trimmed.endsWith('!');
         const bounds = [];
-        for (let i = 0; i < line.raw.length; i++) if (line.raw[i] === '|') bounds.push(i);
+        for (let i = 0; i < line.raw.length; i++) if (line.raw[i] === '|' || line.raw[i] === '!') bounds.push(i);
         if (openLead) bounds.unshift(textStart - 1);
         if (openTrail) bounds.push(textEnd);
         const cells = [];
@@ -32909,12 +33015,17 @@ function collectAlignableMarkdownTables(text) {
                     if (cells) rows.push({ cells, isSeparator: false });
                 }
                 const last = lines[runEnd];
+                const delim = (lines[sep].masked.includes('!') && !lines[sep].masked.includes('|')) ? '!' : '|';
                 // Column count as the preview draws it: shorter rows are padded with empty cells.
                 // The separator row is not counted (the preview draws the header and the data rows
                 // only), so a divider with a surplus cell (| - | :-: | - |) cannot add a column that
                 // every row then gets padded with.
-                const columns = Math.max(...rows.filter(row => !row.isSeparator).map(row => row.cells.length));
-                tables.push({ rows, columns, start: lines[sep - 1].offset, end: last.offset + last.raw.length });
+                const maxColumns = Math.max(...rows.filter(row => !row.isSeparator).map(row => row.cells.length));
+                const definedCols = Math.max(header.length, separator.length);
+                const trimExtraCols = definedCols > 0 && definedCols < maxColumns
+                    && rows.slice(2).every(row => row.cells.slice(definedCols).every(cell => !cell.value));
+                const columns = trimExtraCols ? definedCols : maxColumns;
+                tables.push({ rows, columns, delim, trimExtraCols, start: lines[sep - 1].offset, end: last.offset + last.raw.length });
             }
         }
         i = runEnd + 1;
@@ -32943,6 +33054,7 @@ function getMarkdownTableEdits(text, table, mode) {
         widths[c] = Math.max(widths[c] || 0, w);
     }));
     // Missing cells of a row shorter than the table, written after its last closing |.
+    const delim = table.delim || '|';
     const columns = table.columns || 0;
     for (let c = 0; c < columns; c++) widths[c] = Math.max(widths[c] || 0, 1);
     const missingCells = (row) => {
@@ -32952,9 +33064,9 @@ function getMarkdownTableEdits(text, table, mode) {
                 const a = alignOf(c);
                 const colons = (a.left ? 1 : 0) + (a.right ? 1 : 0);
                 const dashes = mode === 'aligned' ? widths[c] - colons : 1;
-                missing += ' ' + (a.left ? ':' : '') + '-'.repeat(dashes) + (a.right ? ':' : '') + ' |';
+                missing += ' ' + (a.left ? ':' : '') + '-'.repeat(dashes) + (a.right ? ':' : '') + ' ' + delim;
             } else {
-                missing += ' ' + (mode === 'aligned' ? ' '.repeat(widths[c] + 1) : '') + '|';
+                missing += ' ' + (mode === 'aligned' ? ' '.repeat(widths[c] + 1) : '') + delim;
             }
         }
         return missing;
@@ -32964,18 +33076,20 @@ function getMarkdownTableEdits(text, table, mode) {
         if (text.slice(start, end) !== replacement) edits.push({ start, end, text: replacement });
     };
     table.rows.forEach(row => row.cells.forEach((cell, c) => {
+        if (c >= columns) return;
         const a = alignOf(c);
+        const isLast = c === columns - 1;
         // A missing outer | is added in both forms (the compact form writes it dense, '| ' / ' |').
         // Neither form ever removes one.
         const openStart = c === 0 && row.cells.openLead;
-        const openEnd = c === row.cells.length - 1 && row.cells.openTrail;
+        const openEnd = isLast && row.cells.length <= columns && row.cells.openTrail;
         const edge = (space, pipe, open) => (open ? pipe : space);
-        const short = c === row.cells.length - 1 && row.cells.length < columns;
+        const short = isLast && row.cells.length < columns;
         if (row.isSeparator) {
             const colons = (a.left ? 1 : 0) + (a.right ? 1 : 0);
             const dashes = mode === 'aligned' ? widths[c] - colons : 1;
-            replace(cell.start, openEnd && short ? row.cells.lineEnd : cell.end, edge(' ', '| ', openStart)
-                + (a.left ? ':' : '') + '-'.repeat(dashes) + (a.right ? ':' : '') + edge(' ', ' |', openEnd)
+            replace(cell.start, openEnd && short ? row.cells.lineEnd : cell.end, edge(' ', delim + ' ', openStart)
+                + (a.left ? ':' : '') + '-'.repeat(dashes) + (a.right ? ':' : '') + edge(' ', ' ' + delim, openEnd)
                 + (openEnd && short ? missingCells(row) : ''));
             return;
         }
@@ -32992,10 +33106,10 @@ function getMarkdownTableEdits(text, table, mode) {
             trail = ' '.repeat(gap - before + 1);
         }
         // Open edge: the missing | goes in front of / after the spacing of either form.
-        if (openStart) lead = '|' + lead;
+        if (openStart) lead = delim + lead;
         // A short open row: the closing |, the missing cells and no trailing whitespace, in one edit.
         const end = openEnd && short ? row.cells.lineEnd : cell.end;
-        if (openEnd) trail = trail + '|' + (short ? missingCells(row) : '');
+        if (openEnd) trail = trail + delim + (short ? missingCells(row) : '');
         if (!cell.value) {
             replace(cell.start, end, lead + trail);
             return;
@@ -33004,8 +33118,13 @@ function getMarkdownTableEdits(text, table, mode) {
         replace(cell.valueEnd, end, trail);
     }));
     // A short row that already ends with |: the missing cells replace whatever follows that |.
+    // A row with trimmed trailing empty columns drops everything after the last kept column's |.
     table.rows.forEach(row => {
         const count = row.cells.length;
+        if (count > columns) {
+            replace(row.cells[columns - 1].end + 1, row.cells.lineEnd, '');
+            return;
+        }
         if (!count || count >= columns || row.cells.openTrail) return;
         replace(row.cells[count - 1].end + 1, row.cells.lineEnd, missingCells(row));
     });
@@ -34267,28 +34386,11 @@ document.addEventListener('contextmenu', (e) => {
 // --- Three-way Merge & Conflict Resolution ---
 async function fetchGDriveFileContent(fileId) {
     if (isOffline) return null;
-    const tokenObj = (typeof authToken !== 'undefined' && authToken) ? authToken : (gapi.client.getToken() || gapi.auth.getToken());
-    let accessToken = tokenObj ? tokenObj.access_token : null;
-    if (!accessToken) throw new Error("Missing auth token.");
+    if (!getBestStoredToken()) throw new Error("Missing auth token.");
     try {
         // Force reading from server, not cache
-        const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&t=${Date.now()}`, {
-            headers: { 'Authorization': `Bearer ${accessToken}` },
-            cache: 'no-store'
-        });
-        if (!response.ok) {
-            if (response.status === 401) {
-                const refreshed = await refreshAuthToken();
-                if (refreshed && refreshed.pass) {
-                    const retry = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
-                        headers: { 'Authorization': `Bearer ${refreshed.tokenData.access_token}` },
-                        cache: 'no-store'
-                    });
-                    if (retry.ok) return await retry.text();
-                }
-            }
-            throw new Error(`HTTP ${response.status}`);
-        }
+        const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&t=${Date.now()}`, { cache: 'no-store' }, { quiet: true });
+        if (!response || !response.ok) throw new Error(`HTTP ${response ? response.status : 'NO_TOKEN'}`);
         return await response.text();
     } catch (e) { console.error("Fetch GDrive failed:", e); return null; }
 }
@@ -34721,7 +34823,7 @@ function saveEditedNote(forceClose = false) {
         const isExpanded = modalBodyElem.dataset.isExpanded === 'true';
         const storedUiState = normalizeNoteUiState(modalNoteObj?.uiState);
         const movedPosition = getMovedNoteWindowPosition(modalBodyElem);
-        const editorSize = getModalEditorSize();
+        const editorSize = getModalEditorSize(modalBodyElem);
         const windowPosition = movedPosition || getValidWindowPosition(storedUiState);
         // Размерът пътува с мястото (правило на CX, 2026-10-08 00:51): собственият размер, ако има
         // такъв, иначе този, с който прозорецът стои в момента - дори да е стандартният. Разпънатият
@@ -35541,7 +35643,7 @@ function previewEditedNote() {
     }
     if (typeof showModal === 'function') {
         const isExpanded = modalBodyElem.dataset.isExpanded === 'true';
-        const editorSize = getModalEditorSize();
+        const editorSize = getModalEditorSize(modalBodyElem);
         const currentUiState = {
             ...normalizeNoteUiState(modalNoteObj?.uiState),
             exp: isExpanded,
@@ -35684,7 +35786,25 @@ function postEdit(text, formats, maskedLinks = []) {
         // the format-conversion below runs. The WYSIWYG editor has still kept B/I/U/S as ranges
         // (table cells included) and they are saved as they are; literal markers already present
         // in the stored text (legacy, pasted) stay.
-        const restored = restoreLinkMarkers(text, [...formats], maskedLinks);
+        let cleanText = text;
+        const cleanFormats = formats.map(f => ({ ...f }));
+        const trimRanges = collectAlignableMarkdownTables(cleanText)
+            .filter(t => t.trimExtraCols)
+            .flatMap(t => t.rows.slice(2).filter(r => r.cells.length > t.columns).map(r => ({
+                start: r.cells[t.columns - 1].end + 1,
+                end: r.cells.lineEnd
+            })))
+            .sort((a, b) => b.start - a.start);
+        trimRanges.forEach(r => {
+            const len = r.end - r.start;
+            if (len <= 0) return;
+            cleanText = cleanText.slice(0, r.start) + cleanText.slice(r.end);
+            cleanFormats.forEach(f => {
+                if (f.start > r.end) f.start -= len; else if (f.start > r.start) f.start = r.start;
+                if (f.end > r.end) f.end -= len; else if (f.end > r.start) f.end = r.start;
+            });
+        });
+        const restored = restoreLinkMarkers(cleanText, cleanFormats, maskedLinks);
         const seenFormats = new Set();
         const keptFormats = restored.formats.filter(f => {
             if ([1, 2, 3, 6, 7].includes(f.type) && !(f.end > f.start)) return false;
