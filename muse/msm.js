@@ -315,6 +315,15 @@ function openGuideNoteTable(step, tries = 0) {
   cell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
 }
 
+function formatGuideStepClipboard(x, y, bx, by, bWidth, bHeight, target) {
+  const safeTarget = String(target || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"x": ${Math.round(x || 0)},\n"y": ${Math.round(y || 0)},\n"bx": ${Math.round(bx || 0)},\n"by": ${Math.round(by || 0)},\n"bWidth": ${Math.round(bWidth || 0)},\n"bHeight": ${Math.round(bHeight || 0)},\n"target": "${safeTarget}"`;
+}
+function closeGuideNoteModal() {
+  const modal = document.getElementById('content-modal');
+  if (modal) modal.classList.remove('visible');
+  isTempNoteOpen = false;
+}
 function showStep(stepOrIndex, nextStepIndex = null, single = false) {
   if (stepTimer) clearTimeout(stepTimer);
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
@@ -331,6 +340,9 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     return;
   }
   window.isGuideActive = true;
+  if ((currentActiveStep && currentActiveStep.closeNote) || step.closeNote) {
+    closeGuideNoteModal();
+  }
   // Execute onStart hook
   if (step.onStart && typeof step.onStart === 'function') {
     try {
@@ -374,6 +386,17 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     container.style.zIndex = '10500';
     container.style.pointerEvents = 'none'; // Pass clicks through
     container.style.transition = 'none';
+    const stopOnCtrl = (e) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.removeGuide();
+      }
+    };
+    container.addEventListener('mousedown', stopOnCtrl, true);
+    container.addEventListener('click', stopOnCtrl, true);
+    container.addEventListener('touchstart', stopOnCtrl, { capture: true, passive: false });
+    container.addEventListener('touchend', stopOnCtrl, { capture: true, passive: false });
     document.body.appendChild(container);
   } else {
     // Reuse
@@ -489,6 +512,12 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     // wrappedNextStep will be defined below
     if (typeof wrappedNextStep === 'function') wrappedNextStep();
   };
+  playBtn.ontouchstart = (e) => { e.stopPropagation(); };
+  playBtn.ontouchend = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof wrappedNextStep === 'function') wrappedNextStep();
+  };
 
   bubble.appendChild(playBtn);
 
@@ -536,7 +565,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
 
       const currentBx = step.bx || 0;
       const currentBy = step.by || 0;
-      const clipboardText = `x: ${Math.round(step.x || 0)}, y: ${Math.round(step.y || 0)}, bx: ${Math.round(currentBx)}, by: ${Math.round(currentBy)}, bWidth: ${Math.round(newWidth)}, bHeight: ${Math.round(newHeight)}, "target": "${step.target || ''}"`;
+      const clipboardText = formatGuideStepClipboard(step.x, step.y, currentBx, currentBy, newWidth, newHeight, step.target);
       navigator.clipboard.writeText(clipboardText);
       debugOverlay.innerText = `Copied: ${clipboardText}`;
 
@@ -579,7 +608,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
 
       const currentBx = step.bx || 0;
       const currentBy = step.by || 0;
-      const clipboardText = `x: ${Math.round(step.x || 0)}, y: ${Math.round(step.y || 0)}, bx: ${Math.round(currentBx)}, by: ${Math.round(currentBy)}, bWidth: ${Math.round(newWidth)}, bHeight: ${Math.round(newHeight)}, "target": "${step.target || ''}"`;
+      const clipboardText = formatGuideStepClipboard(step.x, step.y, currentBx, currentBy, newWidth, newHeight, step.target);
       navigator.clipboard.writeText(clipboardText);
       debugOverlay.innerText = `Copied: ${clipboardText}`;
 
@@ -590,8 +619,12 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
   // --- BUBBLE DRAG LOGIC ---
   let bubbleWasDragged = false;
   bubble.onmousedown = (e) => {
-    if (e.target === resizeHandle) return; // Ignore if clicking resize handle
-    e.preventDefault();
+    if (e.target === resizeHandle || e.target === playBtn || playBtn.contains(e.target)) return; // Ignore resize handle & play button
+    if (e.ctrlKey) {
+      e.preventDefault();
+      window.removeGuide();
+      return;
+    }
     e.preventDefault();
     if (stepTimer) {
       clearTimeout(stepTimer);
@@ -602,8 +635,9 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     bubbleWasDragged = false;
     const startX = e.clientX;
     const startY = e.clientY;
-    const initialBx = step.bx || 0;
-    const initialBy = step.by || 0;
+    const m = new DOMMatrix(getComputedStyle(bubble).transform);
+    const initialBx = Math.round(m.m41) || 0;
+    const initialBy = Math.round(m.m42) || 0;
     let finalBx = initialBx;
     let finalBy = initialBy;
     document.onmousemove = (moveEvent) => {
@@ -627,7 +661,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         // Copy to clipboard
         const currentBWidth = step.bWidth || parseInt(bubble.style.width, 10) || 0;
         const currentBHeight = step.bHeight || parseInt(bubble.style.height, 10) || 0;
-        const clipboardText = `x: ${Math.round(step.x || 0)}, y: ${Math.round(step.y || 0)}, bx: ${finalBx}, by: ${finalBy}, bWidth: ${Math.round(currentBWidth)}, bHeight: ${Math.round(currentBHeight)}, "target": "${step.target || ''}"`;
+        const clipboardText = formatGuideStepClipboard(step.x, step.y, finalBx, finalBy, currentBWidth, currentBHeight, step.target);
         navigator.clipboard.writeText(clipboardText);
         debugOverlay.innerText = `Copied: ${clipboardText}`;
         step.bx = finalBx;
@@ -660,9 +694,8 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
   };
   // --- BUBBLE TOUCH LOGIC (Added for "Tap -> Next Step") ---
   bubble.ontouchstart = (e) => {
-    // Ignore if touching resize handle (it stops propagation anyway, but good to be safe)
-    if (e.target === resizeHandle) return;
-    e.preventDefault();
+    // Ignore if touching resize handle or play button
+    if (e.target === resizeHandle || e.target === playBtn || playBtn.contains(e.target)) return;
     e.preventDefault();
     if (stepTimer) {
       clearTimeout(stepTimer);
@@ -674,8 +707,9 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     const touch = e.touches[0];
     const startX = touch.clientX;
     const startY = touch.clientY;
-    const initialBx = step.bx || 0;
-    const initialBy = step.by || 0;
+    const m = new DOMMatrix(getComputedStyle(bubble).transform);
+    const initialBx = Math.round(m.m41) || 0;
+    const initialBy = Math.round(m.m42) || 0;
     let finalBx = initialBx;
     let finalBy = initialBy;
     document.ontouchmove = (moveEvent) => {
@@ -700,14 +734,11 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         // Copy to clipboard
         const currentBWidth = step.bWidth || parseInt(bubble.style.width, 10) || 0;
         const currentBHeight = step.bHeight || parseInt(bubble.style.height, 10) || 0;
-        const clipboardText = `x: ${Math.round(step.x || 0)}, y: ${Math.round(step.y || 0)}, bx: ${finalBx}, by: ${finalBy}, bWidth: ${Math.round(currentBWidth)}, bHeight: ${Math.round(currentBHeight)}, "target": "${step.target || ''}"`;
+        const clipboardText = formatGuideStepClipboard(step.x, step.y, finalBx, finalBy, currentBWidth, currentBHeight, step.target);
         navigator.clipboard.writeText(clipboardText);
         debugOverlay.innerText = `Copied: ${clipboardText}`;
         step.bx = finalBx;
         step.by = finalBy;
-      } else {
-        // Tap on Bubble -> Next Step (Requested Feature)
-        wrappedNextStep();
       }
     };
   };
@@ -755,15 +786,15 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     document.removeEventListener('keydown', handleKeyPress);
     originalNextStep();
   };
-  // Заменяме nextStep с обвитата версия
   // Заменяме nextStep с обвитата версия (Support Ctrl+Click to stop)
-  img.onclick = (e) => {
+  const imgClickHandler = (e) => {
     if (e.ctrlKey) {
       window.removeGuide();
     } else {
       wrappedNextStep();
     }
   };
+  img.onclick = imgClickHandler;
 
   // Long press logic (for stopping the guide)
   let longPressTimer;
@@ -801,7 +832,18 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     stepTimer = setTimeout(wrappedNextStep, stepTime);
   }
   // Позициониране спрямо елемент
-  let targetEl = document.querySelector(step.target);
+  const safeQueryTarget = (sel) => {
+    if (!sel) return null;
+    try {
+      const all = document.querySelectorAll(sel);
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) return el;
+      }
+      return all[0] || null;
+    } catch (e) { return null; }
+  };
+  let targetEl = safeQueryTarget(step.target);
   let scrollDelay = 0;
   if (targetEl) {
     // Scroll element into view if needed
@@ -823,8 +865,10 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
   }
   if (targetEl) {
     // let isDragging = false; // Moved to top of function
+    let warnedHiddenTarget = false;
     // Функция за непрекъснато обновяване на позицията
     const updatePosition = () => {
+      if (!container || !document.body.contains(container)) return;
       // Update Loop
       if (!img.complete) {
         animationFrameId = requestAnimationFrame(updatePosition);
@@ -836,7 +880,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
       if (!isDragging && !isBubbleInteracting && !isResizing) {
         // Целта може да се появи или да се подмени след действието на стъпката (напр. нова/пререндирана бележка)
         if (step.target && (!targetEl.isConnected || targetEl === document.body)) {
-          const fresh = document.querySelector(step.target);
+          const fresh = safeQueryTarget(step.target);
           if (fresh) targetEl = fresh;
         }
         const imgOffsetLeft = img.offsetLeft;
@@ -847,22 +891,26 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         const isBodyOrHtml = targetEl.tagName === 'BODY' || targetEl.tagName === 'HTML';
         if (!isBodyOrHtml && rect.width === 0 && rect.height === 0) {
           // Fallback: If target is hidden but we want to show it, center on screen
-          container.style.left = "50%";
-          container.style.top = "50%";
-          container.style.transform = "translate(-50%, -50%)";
-          container.style.opacity = '1';
-          console.warn("[MSM] Target element hidden, centering assistant.", targetEl);
+          if (container.style.transform !== 'translate(-50%, -50%)') {
+            container.style.left = "50%";
+            container.style.top = "50%";
+            container.style.transform = "translate(-50%, -50%)";
+            container.style.opacity = '1';
+          }
+          if (!warnedHiddenTarget) {
+            warnedHiddenTarget = true;
+            console.warn("[MSM] Target element hidden, centering assistant.", step.target);
+          }
           animationFrameId = requestAnimationFrame(updatePosition);
           return;
         }
-
+        warnedHiddenTarget = false;
         // Reset transform if it was centered
         container.style.transform = 'none';
-
         // Since container is now position: fixed, we use viewport coordinates directly
         // without adding window.scrollX/Y
-        container.style.left = (rect.left + step.x - imgOffsetLeft) + "px";
-        container.style.top = (rect.top + step.y - imgOffsetTop) + "px";
+        container.style.left = (rect.left + (step.x || 0) - imgOffsetLeft) + "px";
+        container.style.top = (rect.top + (step.y || 0) - imgOffsetTop) + "px";
 
         // Show container
         if (container.style.opacity === '0') {
@@ -875,10 +923,11 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         const vpH = window.visualViewport ? window.visualViewport.height : (window.innerHeight || document.documentElement.clientHeight);
         let curBx = step.bx || 0;
         let curBy = step.by || 0;
-        const cRect = container.getBoundingClientRect();
+        const bRect = bubble.getBoundingClientRect();
+        const m = new DOMMatrix(getComputedStyle(bubble).transform);
         // Calculate the theoretical absolute position of the bubble based on step params
-        const baseLeft = cRect.left + curBx;
-        const baseTop = cRect.top + curBy;
+        const baseLeft = (bRect.left - m.m41) + curBx;
+        const baseTop = (bRect.top - m.m42) + curBy;
         const bW = bubble.offsetWidth;
         const bH = bubble.offsetHeight;
         const baseRight = baseLeft + bW;
@@ -927,6 +976,11 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     let finalRelY = 0;
     let wasDragged = false;
     img.onmousedown = (e) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        window.removeGuide();
+        return;
+      }
       e.preventDefault();
       if (stepTimer) {
         clearTimeout(stepTimer);
@@ -1032,7 +1086,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
             const currentBy = Math.round(step.by || 0);
             const currentBWidth = Math.round(step.bWidth || 0);
             const currentBHeight = Math.round(step.bHeight || 0);
-            const clipboardText = `x: ${finalRelX}, y: ${finalRelY}, bx: ${currentBx}, by: ${currentBy}, bWidth: ${currentBWidth}, bHeight: ${currentBHeight}, "target": "${elId}"`;
+            const clipboardText = formatGuideStepClipboard(finalRelX, finalRelY, currentBx, currentBy, currentBWidth, currentBHeight, elId);
             navigator.clipboard.writeText(clipboardText);
             debugOverlay.innerText = `Copied: ${clipboardText}`;
           } else {
@@ -1040,12 +1094,17 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
           }
           // Reset click handler
           img.onclick = null;
-          setTimeout(() => { img.onclick = wrappedNextStep; }, 100);
+          setTimeout(() => { img.onclick = imgClickHandler; }, 100);
         }
       };
     };
     // Touch support for image drag
     img.ontouchstart = (e) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        window.removeGuide();
+        return;
+      }
       e.preventDefault();
       if (stepTimer) {
         clearTimeout(stepTimer);
@@ -1148,7 +1207,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
             const currentBy = Math.round(step.by || 0);
             const currentBWidth = Math.round(step.bWidth || 0);
             const currentBHeight = Math.round(step.bHeight || 0);
-            const clipboardText = `x: ${finalRelX}, y: ${finalRelY}, bx: ${currentBx}, by: ${currentBy}, bWidth: ${currentBWidth}, bHeight: ${currentBHeight}, "target": "${elId}"`;
+            const clipboardText = formatGuideStepClipboard(finalRelX, finalRelY, currentBx, currentBy, currentBWidth, currentBHeight, elId);
             navigator.clipboard.writeText(clipboardText);
             debugOverlay.innerText = `Copied: ${clipboardText}`;
           } else {
@@ -1156,7 +1215,9 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
           }
           // Reset click handler
           img.onclick = null;
-          setTimeout(() => { img.onclick = wrappedNextStep; }, 100);
+          setTimeout(() => { img.onclick = imgClickHandler; }, 100);
+        } else if (e.ctrlKey) {
+          window.removeGuide();
         } else {
           wrappedNextStep();
         }

@@ -180,6 +180,11 @@ function openGuideNoteTable(step, tries = 0) {
     cell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
 }
 
+function closeGuideNoteModal() {
+    const modal = document.getElementById('content-modal');
+    if (modal) modal.classList.remove('visible');
+    isTempNoteOpen = false;
+}
 function showStep(stepOrIndex, nextStepIndex = null, single = false) {
     if (stepTimer) {
         clearTimeout(stepTimer);
@@ -203,7 +208,11 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         window.removeGuide();
         return;
     }
+    const prevStep = currentActiveStep;
     currentActiveStep = step;
+    if ((prevStep && prevStep.closeNote) || step.closeNote) {
+        closeGuideNoteModal();
+    }
 
     // Handle action: note (Create/Open temporary note)
     if (step.action === 'note') {
@@ -412,7 +421,18 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
         // Auto Advance logic moved to updatePosition to ensure full view time
         let stepTimerStarted = false;
         // Positioning
-        let targetEl = step.target ? document.querySelector(step.target) : document.body;
+        const findVisibleTarget = (sel) => {
+            if (!sel) return null;
+            try {
+                const all = document.querySelectorAll(sel);
+                for (const el of all) {
+                    const r = el.getBoundingClientRect();
+                    if (r.width > 0 || r.height > 0) return el;
+                }
+                return all[0] || null;
+            } catch (e) { return null; }
+        };
+        let targetEl = findVisibleTarget(step.target) || document.body;
         let scrollDelay = 0;
         if (targetEl && targetEl !== document.body && targetEl !== document.documentElement) {
             // Check if element is in a scrollable container (like Settings modal)
@@ -461,8 +481,7 @@ function showStep(stepOrIndex, nextStepIndex = null, single = false) {
                 return;
             }
             if (!targetEl || !document.body.contains(targetEl)) {
-                targetEl = step.target ? document.querySelector(step.target) : document.body;
-                if (!targetEl) targetEl = document.body;
+                targetEl = findVisibleTarget(step.target) || document.body;
             }
             const rect = targetEl.getBoundingClientRect();
             // Check if target is actually visible

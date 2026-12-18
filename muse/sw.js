@@ -1,4 +1,4 @@
-const CACHE_NAME = 'muse-smart-30';
+const CACHE_NAME = 'nomn-smart-3';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -298,7 +298,10 @@ self.addEventListener('fetch', (event) => {
           const text = (formData.get('shared_text') || '').toString();
           const sharedUrl = (formData.get('shared_url') || '').toString();
           const allImageParts = formData.getAll('shared_image');
-          const imageFiles = allImageParts.filter(f => f && f.size > 0);
+          let imageFiles = allImageParts.filter(f => f && f.size > 0);
+          if (imageFiles.length > 1 && imageFiles.some(f => f.type && f.type !== 'image/bmp' && f.type.startsWith('image/'))) {
+            imageFiles = imageFiles.filter(f => !(f.name === 'shared_image.bmp' && f.type === 'image/bmp'));
+          }
           const sid = 'sh-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 
           // Всички части, както са дошли — преди филтъра по размер. Част с размер 0
