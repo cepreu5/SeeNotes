@@ -11817,9 +11817,6 @@ function makeElementDraggable(element, storageKey, onlyRestore = false, onLongPr
         } else if (element.id === 'add-note-fab') {
             element.style.setProperty('right', '80px', 'important');
             element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
-        } else if (element.id === 'smart-fab') {
-            element.style.setProperty('right', '200px', 'important');
-            element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
         } else if (element.id === 'popup-menu-btn-floating') {
             element.style.setProperty('right', '10px', 'important');
             element.style.setProperty('top', `calc(60px + ${SAFE_TOP_CSS})`, 'important');
@@ -11999,7 +11996,6 @@ function makeElementDraggable(element, storageKey, onlyRestore = false, onLongPr
 function restoreAllFloatingPositions() {
     const mappings = [
         { id: 'add-note-fab', key: 'addNoteFabPosition' },
-        { id: 'smart-fab', key: 'smartFabPosition' },
         { id: 'popup-menu-btn-floating', key: 'popupMenuBtnPosition' },
         { id: 'scrollTopBtn', key: 'scrollTopBtnPosition' },
         { id: 'kb-fab', key: 'kbFabPosition' }
@@ -13072,7 +13068,7 @@ async function closeHiddenNoteWindows() {
 // Иконата на асистента НЕ е в списъка (b5.70): тя се вижда само когато няма отворена бележка, а лентата
 // се показва само при отворена бележка - двете не са на екрана заедно, значи няма какво да се вдига.
 const OPEN_NOTES_BAR_LIFT_GAP = 8;
-const OPEN_NOTES_BAR_FLOATERS = ['add-note-fab', 'scrollTopBtn', 'smart-fab'];
+const OPEN_NOTES_BAR_FLOATERS = ['add-note-fab', 'scrollTopBtn'];
 const OPEN_NOTES_BAR_LIFT_RE = /^calc\((.+?)\s*[+-]\s*var\(--open-notes-bar-h\)\s*[+-]\s*8px\)$/;
 
 /** Височината на лентата в пиксели, или 0, ако не се вижда. */
@@ -36999,10 +36995,6 @@ function initFABDragging() {
     // Без long-press: той се припокрива с drag. Нов board се създава с Ctrl+клик.
     makeElementDraggable(fab, 'addNoteFabPosition');
 
-    // Smart бутонът (бухалът) се мести като (+) и пази позицията си.
-    const smartFab = document.getElementById('smart-fab');
-    if (smartFab) makeElementDraggable(smartFab, 'smartFabPosition');
-
     fab.addEventListener('click', (e) => {
         // We don't need to check isDragging/isLongPress here because
         // makeElementDraggable blocks the event if it was a drag or long press!
@@ -38132,10 +38124,31 @@ initNoteWindows();
     window.privacyIdleReset = privacyIdleReset;
 })();
 
+// --- Smart модул (smart.js / smart.html) ---
+// Всичко, което основната програма прави за Smart, е събрано тук накрая:
+// бутонът с бухала се мести като (+), пази позицията си, вдига се над
+// лентата с отворени бележки, а модулът вика програмата само през API-то
+// по-долу, за да не се чупи при минифициране с преименуване на имената
+// (--mangle --toplevel): свойствата на window не се преименуват.
+OPEN_NOTES_BAR_FLOATERS.push('smart-fab');
+(function initSmartFab() {
+    const smartFab = document.getElementById('smart-fab');
+    if (!smartFab) return;
+    makeElementDraggable(smartFab, 'smartFabPosition');
+    if (!localStorage.getItem('smartFabPosition')) {
+        smartFab.style.setProperty('right', '200px', 'important');
+        smartFab.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
+    }
+    const restoreFloating = restoreAllFloatingPositions;
+    restoreAllFloatingPositions = function () {
+        restoreFloating();
+        if (localStorage.getItem('smartFabPosition')) {
+            makeElementDraggable(smartFab, 'smartFabPosition', true);
+        }
+    };
+})();
+
 // --- API за Smart модула (smart.js) ---
-// Модулът вика основната програма само през този обект, за да не се чупи,
-// когато main.js се минифицира с преименуване на имената (--mangle --toplevel):
-// свойствата на window не се преименуват.
 window.cxSmartApi = {
     get allNotesData() { return allNotesData; },
     get boardsData() { return boardsData; },
