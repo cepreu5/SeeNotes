@@ -6,6 +6,7 @@
     var frame = null;
     var isOpen = false;
     var pushedState = false;
+    var skipPopstateCheck = false;
 
     function buildOverlay() {
         overlay = document.createElement('div');
@@ -66,16 +67,32 @@
         if (!isOpen) return;
         if (pushedState) {
             pushedState = false;
+            skipPopstateCheck = true;
             history.back(); // popstate скрива overlay-а
         } else {
             hideOverlay();
         }
     };
 
-    window.addEventListener('popstate', function () {
-        if (isOpen) {
-            pushedState = false;
+    window.addEventListener('popstate', async function () {
+        if (!isOpen) return;
+        pushedState = false;
+        if (skipPopstateCheck) {
+            skipPopstateCheck = false;
             hideOverlay();
+            return;
+        }
+        var canClose = true;
+        if (frame && frame.contentWindow && typeof frame.contentWindow.smartCanClose === 'function') {
+            try { canClose = await frame.contentWindow.smartCanClose(); } catch (e) { canClose = true; }
+        }
+        if (canClose) {
+            hideOverlay();
+        } else {
+            try {
+                history.pushState({ smartOverlay: true }, '');
+                pushedState = true;
+            } catch (e) { pushedState = false; }
         }
     });
 
@@ -136,6 +153,15 @@ window.smartBridge = (function () {
         },
         renderHtml: function (note) {
             return api.getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
+        },
+        renderAttachments: function (host, noteId, noteGdid, editMode) {
+            if (typeof api.buildNoteAttachmentStrip === 'function') {
+                return api.buildNoteAttachmentStrip(host, noteId, noteGdid, editMode ? { editMode: true } : undefined);
+            }
+            return null;
+        },
+        t: function (key) {
+            return typeof api.t === 'function' ? api.t(key) : '';
         },
         // Същата подготовка за редактиране като enableNoteEditing (заглавие/тяло, формати, линкове).
         toEdit: function (note) {

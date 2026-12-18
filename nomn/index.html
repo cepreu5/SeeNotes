@@ -1268,12 +1268,31 @@
         <img src="owl.svg" alt="Smart" style="width: 36px; height: 36px; object-fit: contain; pointer-events: none;">
     </button>
 
+    <script>
+        (function () {
+            var fab = document.getElementById('smart-fab');
+            var loading = false;
+            if (!fab) return;
+            fab.addEventListener('click', function () {
+                if (window.openSmartOverlay || loading) return;
+                loading = true;
+                var s = document.createElement('script');
+                s.src = 'smart.js';
+                s.onload = function () {
+                    loading = false;
+                    if (typeof window.openSmartOverlay === 'function') window.openSmartOverlay();
+                };
+                s.onerror = function () { loading = false; };
+                document.body.appendChild(s);
+            });
+        })();
+    </script>
+
     <!-- KB Assistant: kb-assistant.css/.js и msmstyle.css/msmrtt.js се зареждат при първо отваряне (ensureKBAssistant в main.js) -->
     <button id="kb-fab" class="kb-fab" title="Assistant" data-key-title="assistantTitle"><img src="msm/msm-assist.png"
             alt="Assistant" style="width: 40px; height: 40px; object-fit: contain;"></button>
     <script src="main.js"></script>
     <script src="ai.js"></script>
-    <script src="smart.js"></script>
     <script src="fs.js"></script>
     <script>
         // PWA Install Prompt

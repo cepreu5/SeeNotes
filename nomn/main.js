@@ -38174,5 +38174,7 @@ window.cxSmartApi = {
     removeNoteFormatRange: removeNoteFormatRange,
     saveNoteCheckboxChange: saveNoteCheckboxChange,
     moveNoteToTrash: moveNoteToTrash,
-    permanentlyDeleteNote: permanentlyDeleteNote
+    permanentlyDeleteNote: permanentlyDeleteNote,
+    buildNoteAttachmentStrip: buildNoteAttachmentStrip,
+    t: _
 };

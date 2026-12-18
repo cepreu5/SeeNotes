@@ -17,7 +17,6 @@
     var box = modal.querySelector('.modal-content-box');
     var bodyEl = modal.querySelector('.nw-modal-body');
     var boardNameEl = modal.querySelector('.nw-modal-board-name');
-    var dateEl = document.getElementById('smart-note-date');
     var editBtn = document.getElementById('smart-edit-btn');
     var saveBtn = document.getElementById('smart-save-btn');
     var previewBtn = document.getElementById('smart-preview-btn');
@@ -39,8 +38,6 @@
     var editStartBody = '';
 
     function pick(name) { return modal.querySelector('[data-mwid="' + name + '"]'); }
-    var prevBtn = pick('prev-note-btn');
-    var nextBtn = pick('next-note-btn');
     var bulletBtn = pick('bullet-list-btn');
     var numberedBtn = pick('numbered-list-btn');
     var copyBtn = pick('copy-modal-btn');
@@ -48,6 +45,26 @@
     var deleteBtn = pick('delete-modal-btn');
     var expandBtn = pick('modal-expand-btn');
     var closeBtn = modal.querySelector('.modal-close');
+    function tr(key, fallback) {
+        return (bridge && bridge.t && bridge.t(key)) || fallback;
+    }
+    function applySmartI18n() {
+        modal.querySelectorAll('[data-key-title]').forEach(function (el) {
+            var k = el.getAttribute('data-key-title');
+            var val = bridge && bridge.t ? bridge.t(k) : '';
+            if (val) el.title = val;
+        });
+        if (searchBtn) searchBtn.title = tr('searchInNoteTooltip', searchBtn.title);
+        if (previewBtn) previewBtn.title = tr('previewTooltip', previewBtn.title);
+        if (editBtn) editBtn.title = tr('editNoteTooltip', editBtn.title);
+        if (saveBtn) saveBtn.title = tr('saveTooltip', saveBtn.title);
+        if (typeof colorBtn !== 'undefined' && colorBtn) colorBtn.title = tr('changeColor', colorBtn.title);
+        if (expandBtn) {
+            var isExp = modal.classList.contains('smart-expanded');
+            expandBtn.title = tr(isExp ? 'modalCollapseTooltip' : 'modalExpandTooltip', expandBtn.title);
+        }
+    }
+    applySmartI18n();
 
     var toastTimer = null;
     function toast(msg) {
@@ -86,12 +103,6 @@
         });
     }
 
-    function fmtDate(ts) {
-        if (!ts) return '';
-        var d = new Date(ts);
-        return d.toLocaleDateString('bg-BG') + ' ' + d.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
-    }
-
     function loadTestNote() {
         try {
             var raw = localStorage.getItem(TEST_KEY);
@@ -116,7 +127,11 @@
         editBtn.style.display = on ? 'none' : 'flex';
         saveBtn.style.display = on ? 'flex' : 'none';
         previewBtn.style.display = on ? 'flex' : 'none';
-        if (!on) removeEditToolbar();
+        if (colorBtn) colorBtn.style.display = on ? 'flex' : 'none';
+        if (!on) {
+            removeEditToolbar();
+            if (typeof closePalette === 'function') closePalette();
+        }
     }
 
     function activeField() {
@@ -237,6 +252,7 @@
         }
     }
     var stickyFormats = {};
+    var stickyColors = {};
     var openedDatemod = 0;
     var lastRealRef = null;
     function toggleFormat(type) {
@@ -263,19 +279,60 @@
         ta.setSelectionRange(start, end);
     }
 
+    function getVisualLineEdge(ta, caretPos, lineStart, lineEnd, moveToEnd) {
+        if (lineEnd <= lineStart) return lineStart;
+        var cs = getComputedStyle(ta);
+        var mirror = document.createElement('div');
+        mirror.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;white-space:pre-wrap;word-break:break-word;box-sizing:border-box;';
+        mirror.style.width = ta.clientWidth + 'px';
+        mirror.style.font = cs.font;
+        mirror.style.padding = cs.padding;
+        mirror.style.lineHeight = cs.lineHeight;
+        mirror.style.letterSpacing = cs.letterSpacing;
+        var seg = ta.value.slice(lineStart, lineEnd);
+        mirror.textContent = seg || ' ';
+        document.body.appendChild(mirror);
+        var tn = mirror.firstChild;
+        var range = document.createRange();
+        var relCaret = Math.max(0, Math.min(seg.length, caretPos - lineStart));
+        var caretRect = null;
+        var getRectAt = function (off) {
+            range.setStart(tn, off);
+            range.setEnd(tn, off);
+            var rects = range.getClientRects();
+            return rects.length ? rects[0] : range.getBoundingClientRect();
+        };
+        caretRect = getRectAt(relCaret);
+        var targetTop = caretRect ? caretRect.top : 0;
+        var result = relCaret;
+        if (!moveToEnd) {
+            for (var i = relCaret - 1; i >= 0; i--) {
+                var r = getRectAt(i);
+                if (r && Math.abs(r.top - targetTop) > 3) break;
+                result = i;
+            }
+        } else {
+            for (var j = relCaret + 1; j <= seg.length; j++) {
+                var r2 = getRectAt(j);
+                if (r2 && Math.abs(r2.top - targetTop) > 3) break;
+                result = j;
+            }
+        }
+        document.body.removeChild(mirror);
+        return lineStart + result;
+    }
     function moveCaret(dir, toEdge) {
         var ta = activeField();
         if (!ta) return;
         var pos = dir < 0 ? ta.selectionStart : ta.selectionEnd;
         var next;
         if (!toEdge) next = pos + dir;
-        else if (dir < 0) {
-            var ls = ta.value.lastIndexOf('\n', pos - 1) + 1;
-            next = (pos > ls) ? ls : 0;
-        } else {
+        else {
+            var ls = ta.value.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
             var le = ta.value.indexOf('\n', pos);
             if (le === -1) le = ta.value.length;
-            next = (pos < le) ? le : ta.value.length;
+            next = getVisualLineEdge(ta, pos, ls, le, dir > 0);
+            if (next === pos) next = dir < 0 ? 0 : ta.value.length;
         }
         next = Math.max(0, Math.min(ta.value.length, next));
         ta.focus();
@@ -327,15 +384,36 @@
             }
         }
         var done = false;
+        var edits = [];
         blocks.forEach(function (bl) {
-            if (all || (caretLine >= bl[0] && caretLine <= bl[1])) { alignBlock(bl[0], bl[1]); done = true; }
+            if (all || (caretLine >= bl[0] && caretLine <= bl[1])) {
+                alignBlock(bl[0], bl[1]);
+                done = true;
+                var off = 0;
+                for (var li = 0; li < bl[0]; li++) off += ta.value.split('\n')[li].length + 1;
+                var origLines = ta.value.split('\n');
+                for (var bi = bl[0]; bi <= bl[1]; bi++) {
+                    edits.push({ lineIdx: bi, start: off, oldLen: origLines[bi].length, text: lines[bi] });
+                    off += origLines[bi].length + 1;
+                }
+            }
         });
         if (!done) { toast('Няма таблица при курсора.'); undoStack.pop(); updateUndoButtons(); return; }
-        var pos = ta.selectionStart;
-        ta.value = lines.join('\n');
+        var origLinesAll = ta.value.split('\n');
+        var lineStartOff = 0;
+        for (var k = 0; k < caretLine; k++) lineStartOff += origLinesAll[k].length + 1;
+        var relCaret = Math.max(0, ta.selectionStart - lineStartOff);
+        for (var ei = edits.length - 1; ei >= 0; ei--) {
+            var ed = edits[ei];
+            replaceFieldRange(ta, ed.start, ed.start + ed.oldLen, ed.text);
+        }
+        var newLinesAll = ta.value.split('\n');
+        var newLineStart = 0;
+        for (var k2 = 0; k2 < caretLine; k2++) newLineStart += newLinesAll[k2].length + 1;
+        var newCaret = newLineStart + Math.min(relCaret, (newLinesAll[caretLine] || '').length);
         ta.focus();
-        ta.setSelectionRange(Math.min(pos, ta.value.length), Math.min(pos, ta.value.length));
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.setSelectionRange(newCaret, newCaret);
+        refreshBackdrops();
     }
 
     function buildEditToolbar() {
@@ -370,31 +448,44 @@
             editToolbar.appendChild(b);
             return b;
         };
-        add('↶', 'Отмяна (Ctrl+Z)', 'is-undo', doUndo);
-        add('↷', 'Повтаряне (Ctrl+Shift+Z)', 'is-redo', doRedo);
-        add('B', 'Удебелен текст', 'is-bold', function () { toggleFormat(1); });
-        add('I', 'Наклонен текст', 'is-italic', function () { toggleFormat(2); });
-        add('U', 'Подчертан текст', 'is-underline', function () { toggleFormat(3); });
-        add('S', 'Зачеркнат текст', 'is-strike', function () { toggleFormat(7); });
+        add('↶', tr('undoTooltip', 'Undo (Ctrl+Z)'), 'is-undo', doUndo);
+        add('↷', tr('redoTooltip', 'Redo (Ctrl+Shift+Z)'), 'is-redo', doRedo);
+        add('B', tr('boldTooltip', 'Bold text'), 'is-bold', function () { toggleFormat(1); });
+        add('I', tr('italicTooltip', 'Italic text'), 'is-italic', function () { toggleFormat(2); });
+        add('U', tr('underlineTooltip', 'Underline text'), 'is-underline', function () { toggleFormat(3); });
+        add('S', tr('strikeTooltip', 'Strikethrough text'), 'is-strike', function () { toggleFormat(7); });
         bulletBtn.style.display = 'flex';
         numberedBtn.style.display = 'flex';
         editToolbar.appendChild(bulletBtn);
         editToolbar.appendChild(numberedBtn);
-        add('←', 'Един знак наляво · задръж: начало на реда, пак: начало на текста', 'is-caret-left',
+        add('←', tr('lineStartTooltip', 'One character left · Ctrl/hold: line start'), 'is-caret-left',
             function (e) { moveCaret(-1, !!(e.ctrlKey || e.metaKey)); },
             function () { moveCaret(-1, true); });
-        add('→', 'Един знак надясно · задръж: край на реда, пак: край на текста', 'is-caret-right',
+        add('→', tr('lineEndTooltip', 'One character right · Ctrl/hold: line end'), 'is-caret-right',
             function (e) { moveCaret(1, !!(e.ctrlKey || e.metaKey)); },
             function () { moveCaret(1, true); });
-        add('▦', 'Подравняване на таблицата при курсора · задръж: всички таблици', 'is-table',
+        add('▦', tr('tableAlignTooltip', 'Align table'), 'is-table',
             function (e) { alignTable(!!(e.ctrlKey || e.metaKey)); },
             function () { alignTable(true); });
         headerToolbar.appendChild(editToolbar);
         box.classList.add('has-edit-toolbar');
         updateUndoButtons();
+        var updateToolbarOverflow = function () {
+            if (editToolbar) editToolbar.classList.toggle('is-scrollable', editToolbar.scrollWidth > editToolbar.clientWidth + 1);
+        };
+        requestAnimationFrame(updateToolbarOverflow);
+        if (typeof ResizeObserver === 'function') {
+            var ro = new ResizeObserver(updateToolbarOverflow);
+            ro.observe(editToolbar);
+            editToolbar._overflowObserver = ro;
+        }
     }
     function removeEditToolbar() {
         if (!editToolbar) return;
+        if (editToolbar._overflowObserver) {
+            editToolbar._overflowObserver.disconnect();
+            editToolbar._overflowObserver = null;
+        }
         headerButtons.appendChild(bulletBtn);
         headerButtons.appendChild(numberedBtn);
         bulletBtn.style.display = 'none';
@@ -410,9 +501,70 @@
         editState = null;
         if (bridge) {
             bodyEl.innerHTML = bridge.renderHtml(currentNote);
+            if (bridge.renderAttachments && isRealNote()) {
+                bridge.renderAttachments(bodyEl, currentNote.id, currentNote.gdid, false);
+            }
         }
         else bodyEl.textContent = String(currentNote.notetxt || '').replace('|', '\n');
     }
+
+    function toggleCheckboxAt(text, cbIndex, wantChecked) {
+        var re = /(^|\n)([ \t]*(?:[-*+•]\s+)?)\[([ xX]?)\](?=\s)/g;
+        var count = 0, out = String(text || ''), m;
+        while ((m = re.exec(out)) !== null) {
+            if (count === cbIndex) {
+                var mark = wantChecked ? '[x]' : '[ ]';
+                var start = m.index + m[1].length + m[2].length;
+                var oldLen = 2 + m[3].length;
+                return out.slice(0, start) + mark + out.slice(start + oldLen);
+            }
+            count++;
+        }
+        return null;
+    }
+    bodyEl.addEventListener('change', async function (e) {
+        var cb = e.target;
+        if (!cb || !cb.classList || !cb.classList.contains('nmd-cb') || !currentNote) return;
+        var cbs = Array.prototype.slice.call(bodyEl.querySelectorAll('input.nmd-cb'));
+        var idx = parseInt(cb.dataset.cb, 10);
+        if (isNaN(idx)) idx = cbs.indexOf(cb);
+        if (idx < 0) return;
+        if (previewing) {
+            var nextDraft = toggleCheckboxAt(draftBody, idx, cb.checked);
+            if (nextDraft !== null) draftBody = nextDraft;
+            return;
+        }
+        if (editing) return;
+        var updated = toggleCheckboxAt(currentNote.notetxt, idx, cb.checked);
+        if (updated === null) return;
+        currentNote.notetxt = updated;
+        currentNote.datemod = Date.now();
+        if (isRealNote() && bridge) {
+            var res = await bridge.save(currentNote.gdid, currentNote.id, {
+                notetxt: currentNote.notetxt,
+                text_span: currentNote.text_span || '',
+                title_span: currentNote.title_span || '',
+                color: currentNote.color,
+                openedDatemod: openedDatemod
+            });
+            if (res && res.conflict) {
+                var ok = await confirmBox('Бележката е променена на друго място, откакто е отворена. Да се презапише с твоя вариант?');
+                if (!ok) { showView(); return; }
+                await bridge.save(currentNote.gdid, currentNote.id, {
+                    notetxt: currentNote.notetxt,
+                    text_span: currentNote.text_span || '',
+                    title_span: currentNote.title_span || '',
+                    color: currentNote.color,
+                    force: true
+                });
+            }
+            var refreshedCb = bridge.getNote(currentNote.gdid, currentNote.id);
+            if (refreshedCb) currentNote = refreshedCb;
+            openedDatemod = currentNote.datemod;
+        } else {
+            storeTestNote();
+        }
+    });
 
     // --- Жив фон зад полетата при редактиране: цветовете на текста се виждат веднага ---
     function escapeHtml(t) {
@@ -532,7 +684,10 @@
     function applyModalWidth() {
         var w = currentNote && currentNote.uiState && currentNote.uiState.size
             ? currentNote.uiState.size.w : 0;
-        if (w) {
+        if (!w) {
+            try { w = parseFloat(localStorage.getItem('modalWidth') || '') || 0; } catch (e) { w = 0; }
+        }
+        if (w > 0) {
             // Както в основната програма: зададената ширина, но style.css я ограничава
             // до max-width: 90% — затова отстрани остава разстояние до края на екрана.
             box.style.width = w + 'px';
@@ -552,10 +707,7 @@
         };
         applyModalWidth();
         boardNameEl.textContent = 'Smart · тестова бележка';
-        dateEl.textContent = fmtDate(currentNote.datemod);
         applyNoteBg(noteBgCss());
-        prevBtn.style.display = 'none';
-        nextBtn.style.display = 'none';
         editBtn.style.display = '';
         showView();
         modal.classList.add('visible');
@@ -576,10 +728,7 @@
         lastRealRef = { gdid: note.gdid, id: note.id };
         applyModalWidth();
         boardNameEl.textContent = bridge.boardName ? bridge.boardName(note.boardid) : '';
-        dateEl.textContent = fmtDate(note.datemod);
         applyNoteBg(noteBgCss());
-        prevBtn.style.display = 'none';
-        nextBtn.style.display = 'none';
         showView();
         modal.classList.add('visible');
         bodyEl.scrollTop = 0;
@@ -607,6 +756,10 @@
         if (!isDirty()) return true;
         return confirmBox('Има незаписани промени. Да се затворят без запис?');
     }
+    window.smartCanClose = function () {
+        if (!modal.classList.contains('visible')) return Promise.resolve(true);
+        return checkUnsaved();
+    };
 
     async function closeModal() {
         if (!(await checkUnsaved())) return;
@@ -643,61 +796,139 @@
         bodyEl.appendChild(ta);
         if (titleField()) attachBackdrop(titleField(), 'titleFormats');
         attachBackdrop(ta, 'bodyFormats');
+        if (bridge && bridge.renderAttachments && isRealNote()) {
+            bridge.renderAttachments(bodyEl, currentNote.id, currentNote.gdid, true);
+        }
         editStartTitle = editState.hasTitle ? editState.title : '';
         editStartBody = editState.body;
         editStartState = '';
-        setTimeout(function () { editStartState = currentEditState(); }, 0);
+        var editStartTimer = setTimeout(function () { editStartState = currentEditState(); }, 0);
+        startEdit._cancelStartTimer = function () { clearTimeout(editStartTimer); };
         previewing = false;
-        undoStack = []; redoStack = []; stickyFormats = {}; lastEditSnapshot = null;
+        undoStack = []; redoStack = []; stickyFormats = {}; stickyColors = {}; lastEditSnapshot = null;
         setEditUi(true);
         buildEditToolbar();
         [titleField(), ta].forEach(function (f) {
             if (!f) return;
             f.dataset.lastVal = f.value;
+            f._prevSel = { start: f.selectionStart || 0, end: f.selectionEnd || 0 };
+            var saveSel = function () {
+                f._prevSel = { start: f.selectionStart || 0, end: f.selectionEnd || 0 };
+            };
+            ['beforeinput', 'keydown', 'mousedown', 'mouseup', 'select', 'focus'].forEach(function (evName) {
+                f.addEventListener(evName, saveSel);
+            });
             f.addEventListener('input', function () {
                 var key = f.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
                 var text = f.value;
                 var lastVal = f.dataset.lastVal !== undefined ? f.dataset.lastVal : text;
-                var diff = text.length - lastVal.length;
+                var prevSel = f._prevSel || { start: f.selectionStart, end: f.selectionStart };
                 var pos = f.selectionStart;
                 var formats = editState[key] || [];
-                if (diff > 0) {
-                    var P = pos - diff, L = diff;
-                    var inserted = text.substr(P, L);
+                var removed = Math.max(0, prevSel.end - prevSel.start);
+                var insertedLen = text.length - (lastVal.length - removed);
+                if (removed > 0 && insertedLen >= 0) {
+                    var delStart = prevSel.start, delEnd = prevSel.end;
                     formats.forEach(function (fm) {
-                        if (fm.type === 6 && P >= fm.start && P <= fm.end) {
-                            if (inserted.indexOf('\n') === -1) fm.end += L;
-                            else if (P === fm.start) { fm.start += L; fm.end += L; }
-                            else fm.end = P;
-                            return;
-                        }
-                        if (P <= fm.start) { fm.start += L; fm.end += L; }
-                        else if (P < fm.end) { fm.end += L; }
-                    });
-                    Object.keys(stickyFormats).forEach(function (type) {
-                        if (stickyFormats[type] && bridge) {
-                            formats = bridge.addFormatRange(formats, P, P + L, Number(type));
-                        }
-                    });
-                } else if (diff < 0) {
-                    var L2 = Math.abs(diff), P2 = pos;
-                    formats.forEach(function (fm) {
-                        if (fm.start > P2 + L2) fm.start -= L2; else if (fm.start > P2) fm.start = P2;
-                        if (fm.end > P2 + L2) fm.end -= L2; else if (fm.end > P2) fm.end = P2;
+                        if (fm.start >= delEnd) fm.start -= removed;
+                        else if (fm.start > delStart) fm.start = delStart;
+                        if (fm.end >= delEnd) fm.end -= removed;
+                        else if (fm.end > delStart) fm.end = delStart;
                     });
                     formats = formats.filter(function (fm) { return fm.end > fm.start; });
+                    if (insertedLen > 0) {
+                        var insAt = delStart, insText = text.substr(insAt, insertedLen);
+                        formats.forEach(function (fm) {
+                            if (fm.type === 6 && insAt >= fm.start && insAt <= fm.end) {
+                                if (insText.indexOf('\n') === -1) fm.end += insertedLen;
+                                else if (insAt === fm.start) { fm.start += insertedLen; fm.end += insertedLen; }
+                                else fm.end = insAt;
+                                return;
+                            }
+                            if (insAt <= fm.start) { fm.start += insertedLen; fm.end += insertedLen; }
+                            else if (insAt < fm.end) { fm.end += insertedLen; }
+                        });
+                        Object.keys(stickyFormats).forEach(function (type) {
+                            if (stickyFormats[type] && bridge) {
+                                formats = bridge.addFormatRange(formats, insAt, insAt + insertedLen, Number(type));
+                            }
+                        });
+                        Object.keys(stickyColors).forEach(function (type) {
+                            var val = stickyColors[type];
+                            if (val !== undefined && bridge) {
+                                var tNum = Number(type);
+                                formats = val === null
+                                    ? bridge.removeColorRange(formats, insAt, insAt + insertedLen, tNum)
+                                    : bridge.addColorRange(formats, insAt, insAt + insertedLen, tNum, val);
+                            }
+                        });
+                    }
+                } else {
+                    var diff = text.length - lastVal.length;
+                    if (diff > 0) {
+                        var P = pos - diff, L = diff;
+                        var inserted = text.substr(P, L);
+                        formats.forEach(function (fm) {
+                            if (fm.type === 6 && P >= fm.start && P <= fm.end) {
+                                if (inserted.indexOf('\n') === -1) fm.end += L;
+                                else if (P === fm.start) { fm.start += L; fm.end += L; }
+                                else fm.end = P;
+                                return;
+                            }
+                            if (P <= fm.start) { fm.start += L; fm.end += L; }
+                            else if (P < fm.end) { fm.end += L; }
+                        });
+                        Object.keys(stickyFormats).forEach(function (type) {
+                            if (stickyFormats[type] && bridge) {
+                                formats = bridge.addFormatRange(formats, P, P + L, Number(type));
+                            }
+                        });
+                        Object.keys(stickyColors).forEach(function (type) {
+                            var val = stickyColors[type];
+                            if (val !== undefined && bridge) {
+                                var tNum = Number(type);
+                                formats = val === null
+                                    ? bridge.removeColorRange(formats, P, P + L, tNum)
+                                    : bridge.addColorRange(formats, P, P + L, tNum, val);
+                            }
+                        });
+                    } else if (diff < 0) {
+                        var L2 = Math.abs(diff), P2 = pos;
+                        formats.forEach(function (fm) {
+                            if (fm.start > P2 + L2) fm.start -= L2; else if (fm.start > P2) fm.start = P2;
+                            if (fm.end > P2 + L2) fm.end -= L2; else if (fm.end > P2) fm.end = P2;
+                        });
+                        formats = formats.filter(function (fm) { return fm.end > fm.start; });
+                    }
                 }
+                f._prevSel = { start: pos, end: f.selectionEnd || pos };
                 editState[key] = formats;
                 f.dataset.lastVal = text;
+                if (f === bodyField() && diff === 1 && text[pos - 1] === '\n') {
+                    handleListEnter(f, pos);
+                }
                 applyClearMarkersLive(f, key);
                 refreshBackdrops();
+                if (searchBar && searchBar.style.display !== 'none' && searchInput.value.trim().length >= 2) performSearch();
                 clearTimeout(undoTimer);
                 undoTimer = setTimeout(function () { pushUndoSnapshot(); }, 800);
             });
             f.addEventListener('keydown', function (e) {
-                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-                    if (e.shiftKey && redoStack.length) { e.preventDefault(); doRedo(); }
-                    else if (!e.shiftKey && undoStack.length) { e.preventDefault(); doUndo(); }
+                if (!(e.ctrlKey || e.metaKey)) return;
+                var k = e.key.toLowerCase();
+                var code = e.code;
+                if (k === 'z' || code === 'KeyZ' || k === 'y' || code === 'KeyY') {
+                    if (k === 'y' || code === 'KeyY' || e.shiftKey) {
+                        if (redoStack.length) { e.preventDefault(); doRedo(); }
+                    } else if (undoStack.length) { e.preventDefault(); doUndo(); }
+                } else if (k === 'b' || code === 'KeyB') {
+                    e.preventDefault(); e.stopPropagation(); toggleFormat(1);
+                } else if (k === 'i' || code === 'KeyI') {
+                    e.preventDefault(); e.stopPropagation(); toggleFormat(2);
+                } else if (k === 'u' || code === 'KeyU') {
+                    e.preventDefault(); e.stopPropagation(); toggleFormat(3);
+                } else if (k === 'd' || code === 'KeyD') {
+                    e.preventDefault(); e.stopPropagation(); toggleFormat(7);
                 }
             });
         });
@@ -715,14 +946,20 @@
         var t = titleField(), b = bodyField();
         var titleVal = previewing ? draftTitle : (t ? t.value : '');
         var bodyVal = previewing ? draftBody : (b ? b.value : '');
+        if (editState && Array.isArray(editState.maskedLinks) && editState.maskedLinks.length > 0) {
+            var combined = titleVal + '\n' + bodyVal;
+            var missing = [];
+            for (var li = 0; li < editState.maskedLinks.length; li++) {
+                if (combined.indexOf('{#L' + li + '#}') === -1) missing.push('{#L' + li + '#}');
+            }
+            if (missing.length > 0) {
+                var okLink = await confirmBox('Изтрит е маркер за линк (' + missing.join(', ') + '). Връзката ще бъде премахната при записа. Да се запише ли?');
+                if (!okLink) return;
+            }
+        }
         var data = bridge
             ? bridge.fromEdit(editState, titleVal, bodyVal)
             : { notetxt: bodyVal, text_span: '', title_span: '' };
-        currentNote.notetxt = data.notetxt;
-        currentNote.text_span = data.text_span;
-        currentNote.title_span = data.title_span;
-        currentNote.datemod = Date.now();
-        previewing = false;
         if (isRealNote()) {
             var res = await bridge.save(currentNote.gdid, currentNote.id, {
                 notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
@@ -736,13 +973,24 @@
                     color: currentNote.color, force: true
                 });
             }
-            openedDatemod = currentNote.datemod;
+            if (!res) {
+                alertBox('Грешка при запис на бележката.');
+                return;
+            }
+            var refreshed = bridge.getNote(currentNote.gdid, currentNote.id);
+            if (refreshed) currentNote = refreshed;
+            openedDatemod = currentNote.datemod || Date.now();
+            previewing = false;
             toast('Бележката е записана.');
         } else {
+            currentNote.notetxt = data.notetxt;
+            currentNote.text_span = data.text_span;
+            currentNote.title_span = data.title_span;
+            currentNote.datemod = Date.now();
+            previewing = false;
             storeTestNote();
             toast('Записано в тестовата бележка.');
         }
-        dateEl.textContent = fmtDate(currentNote.datemod);
         if (localStorage.getItem('closeAfterSave') === 'true') {
             setEditUi(false);
             modal.classList.remove('visible');
@@ -753,6 +1001,68 @@
         }
     }
 
+    function matchListLine(line) {
+        var custom = (localStorage.getItem('mdBullet') || '-').trim() || '-';
+        var esc = custom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        var m = line.match(new RegExp('^(\\s*)(?:(-|\\*|•|\\+|' + esc + ')|(\\d+)\\.)\\s'));
+        if (!m) return null;
+        return { indent: m[1] || '', bullet: m[2] || null, number: m[3] ? parseInt(m[3], 10) : null, prefixLen: m[0].length };
+    }
+    function replaceFieldRange(f, start, end, str, newCaret) {
+        var key = f.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
+        var oldLen = end - start;
+        var newLen = str.length;
+        var delta = newLen - oldLen;
+        var formats = (editState && editState[key]) ? editState[key] : [];
+        formats.forEach(function (fm) {
+            if (fm.start >= end) fm.start += delta;
+            else if (fm.start > start) fm.start = start + newLen;
+            if (fm.end >= end) fm.end += delta;
+            else if (fm.end > start) fm.end = start;
+        });
+        if (editState) editState[key] = formats.filter(function (fm) { return fm.end > fm.start; });
+        f.value = f.value.slice(0, start) + str + f.value.slice(end);
+        f.dataset.lastVal = f.value;
+        var c = newCaret !== undefined ? newCaret : start + newLen;
+        f.setSelectionRange(c, c);
+    }
+    function handleListEnter(f, caret) {
+        var text = f.value;
+        if (text[caret - 1] !== '\n') return;
+        var prevStart = text.lastIndexOf('\n', caret - 2) + 1;
+        var prevLine = text.slice(prevStart, caret - 1);
+        var m = matchListLine(prevLine);
+        if (!m) return;
+        var curEnd = text.indexOf('\n', caret);
+        if (curEnd === -1) curEnd = text.length;
+        if (matchListLine(text.slice(caret, curEnd))) return;
+        if (prevLine.length === m.prefixLen) {
+            replaceFieldRange(f, prevStart, caret, '', prevStart);
+            return;
+        }
+        var marker = m.number === null ? (m.indent + m.bullet + ' ') : (m.indent + (m.number + 1) + '. ');
+        replaceFieldRange(f, caret, caret, marker);
+        if (m.number !== null) {
+            var caretAfter = f.selectionStart;
+            var expected = m.number + 2;
+            var ls = f.value.indexOf('\n', caretAfter);
+            while (ls !== -1) {
+                ls += 1;
+                var val = f.value;
+                var le = val.indexOf('\n', ls);
+                if (le === -1) le = val.length;
+                var lm = matchListLine(val.slice(ls, le));
+                if (!lm || lm.number === null || lm.indent !== m.indent) break;
+                if (lm.number !== expected) {
+                    var numStart = ls + lm.indent.length;
+                    replaceFieldRange(f, numStart, numStart + String(lm.number).length, String(expected), caretAfter);
+                }
+                expected++;
+                ls = f.value.indexOf('\n', ls);
+            }
+            f.setSelectionRange(caretAfter, caretAfter);
+        }
+    }
     function toggleList(kind) {
         var ta = bodyField();
         if (!ta) return;
@@ -766,14 +1076,24 @@
         var allMarked = lines.every(function (l) {
             return kind === 'bullet' ? /^\s*[-*•]\s/.test(l) : /^\s*\d+[.)]\s/.test(l);
         });
-        var out = lines.map(function (l, idx) {
-            var clean = l.replace(/^\s*([-*•]|\d+[.)])\s+/, '');
-            if (allMarked) return clean;
-            return kind === 'bullet' ? '- ' + clean : (idx + 1) + '. ' + clean;
-        }).join('\n');
-        ta.setRangeText(out, lineStart, lineEnd, 'select');
+        var rowOffsets = [];
+        var curOff = lineStart;
+        lines.forEach(function (l) {
+            rowOffsets.push({ start: curOff, line: l });
+            curOff += l.length + 1;
+        });
+        var totalDelta = 0;
+        for (var i = rowOffsets.length - 1; i >= 0; i--) {
+            var item = rowOffsets[i];
+            var pm = item.line.match(/^\s*([-*•]|\d+[.)])\s+/);
+            var oldPrefLen = pm ? pm[0].length : 0;
+            var newPref = allMarked ? '' : (kind === 'bullet' ? '- ' : (i + 1) + '. ');
+            replaceFieldRange(ta, item.start, item.start + oldPrefLen, newPref);
+            totalDelta += (newPref.length - oldPrefLen);
+        }
         ta.focus();
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.setSelectionRange(lineStart, lineEnd + totalDelta);
+        refreshBackdrops();
     }
 
     bulletBtn.addEventListener('mousedown', function (e) { e.preventDefault(); toggleList('bullet'); });
@@ -781,18 +1101,28 @@
     editBtn.addEventListener('click', startEdit);
     saveBtn.addEventListener('click', save);
     closeBtn.addEventListener('click', closeModal);
-    expandBtn.addEventListener('click', function () { modal.classList.toggle('smart-expanded'); });
+    expandBtn.addEventListener('click', function () { modal.classList.toggle('smart-expanded'); applySmartI18n(); });
 
-    copyBtn.innerHTML = '⧉';
+    var copyIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2" /></svg>';
+    copyBtn.innerHTML = copyIconSvg;
     copyBtn.addEventListener('click', function () {
         var sel = window.getSelection();
+        var fallbackText = '';
+        if (editing) {
+            var tf = titleField(), bf = bodyField();
+            var tv = previewing ? draftTitle : (tf ? tf.value : '');
+            var bv = previewing ? draftBody : (bf ? bf.value : '');
+            fallbackText = (tv ? tv + '|' + bv : bv).trim();
+        } else {
+            fallbackText = String(currentNote ? currentNote.notetxt : '').trim();
+        }
         var text = (sel && sel.toString().trim() && bodyEl.contains(sel.anchorNode))
             ? sel.toString()
-            : String(currentNote ? currentNote.notetxt : '').trim();
+            : fallbackText;
         if (!text || !navigator.clipboard) return;
         navigator.clipboard.writeText(text).then(function () {
             copyBtn.innerHTML = '✓';
-            setTimeout(function () { copyBtn.innerHTML = '⧉'; }, 3000);
+            setTimeout(function () { copyBtn.innerHTML = copyIconSvg; }, 3000);
         }).catch(function () { toast('Копирането не успя.'); });
     });
 
@@ -832,9 +1162,9 @@
     var colorBtn = document.createElement('div');
     colorBtn.id = 'modal-color-btn';
     colorBtn.className = 'modal-header-btn';
-    colorBtn.title = 'Цветове';
+    colorBtn.title = tr('changeColor', 'Change Color');
     colorBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="gray" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>';
-    colorBtn.style.cssText = 'cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0.7;';
+    colorBtn.style.cssText = 'cursor:pointer;display:none;align-items:center;justify-content:center;opacity:0.7;';
     colorBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
     headerButtons.insertBefore(colorBtn, expandBtn && expandBtn.parentNode === headerButtons ? expandBtn : null);
 
@@ -850,17 +1180,65 @@
         var f = activeField();
         colorTarget = (editing && f) ? { field: f, start: f.selectionStart, end: f.selectionEnd } : null;
     }
-    function applyTextColor(type, colorHex) {
+    var COPIED_COLORS_KEY = 'copiedPaletteColors';
+    function normHex(c) {
+        if (!c) return '';
+        var s = String(c).trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+        var m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+        if (m) return '#' + [m[1], m[2], m[3]].map(function (v) { return Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, '0'); }).join('').toUpperCase();
+        return s.toUpperCase();
+    }
+    function intToHex(v) {
+        return '#' + (v >>> 0).toString(16).slice(-6).toUpperCase();
+    }
+    function readCopiedColors() {
+        try {
+            var raw = localStorage.getItem(COPIED_COLORS_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) { return null; }
+    }
+    function getTextColorIntAt(type) {
         var t = colorTarget;
-        if (!t || !t.field || !editState) { toast('Цветът на текста се задава при редактиране, върху маркиран текст.'); return; }
-        if (t.start === t.end) { toast('Маркирай текст първо.'); return; }
+        if (!t || !t.field || !editState) return null;
+        var key = (t.field === titleField()) ? 'titleFormats' : 'bodyFormats';
+        var formats = editState[key] || [];
+        if (t.start === t.end) {
+            if (stickyColors[type] !== undefined) return stickyColors[type];
+            var P = t.start;
+            var f = formats.find(function (fm) { return fm.type === type && fm.start < P && fm.end >= P; });
+            return f ? (f.paramint | 0) : null;
+        }
+        var S = Math.min(t.start, t.end);
+        var f2 = formats.find(function (fm) { return fm.type === type && fm.start <= S && fm.end > S; });
+        return f2 ? (f2.paramint | 0) : null;
+    }
+    function applyTextColorInt(type, colorInt) {
+        var t = colorTarget;
+        if (!t || !t.field || !editState) { toast('Цветът на текста се задава при редактиране.'); return; }
+        if (t.start === t.end) {
+            stickyColors[type] = colorInt;
+            toast(colorInt === null ? 'Стандартният цвят е включен за писане.' : (type === 4 ? 'Цветът на текста е включен за писане.' : 'Фонът на текста е включен за писане.'));
+            buildPalette();
+            return;
+        }
         pushUndo();
         var key = (t.field === titleField()) ? 'titleFormats' : 'bodyFormats';
-        editState[key] = colorHex === null
+        editState[key] = colorInt === null
             ? bridge.removeColorRange(editState[key], t.start, t.end, type)
-            : bridge.addColorRange(editState[key], t.start, t.end, type, bridge.hexToColorInt(colorHex));
+            : bridge.addColorRange(editState[key], t.start, t.end, type, colorInt);
         syncBackdrops();
+        buildPalette();
         toast(type === 4 ? 'Цвят на текста е зададен.' : 'Фон на текста е зададен.');
+    }
+    function applyTextColor(type, colorHex) {
+        applyTextColorInt(type, colorHex === null ? null : bridge.hexToColorInt(colorHex));
+    }
+    function markSwatch(sw, on) {
+        sw.style.border = on ? '2px solid #555' : '1px solid #ccc';
+        sw.style.transform = on ? 'scale(1.1)' : '';
+        sw.style.borderRadius = on ? '4px' : '50%';
     }
     function swatch(color, title, onClick) {
         var sw = document.createElement('div');
@@ -871,32 +1249,78 @@
         sw.addEventListener('click', function (e) { e.stopPropagation(); onClick(); });
         return sw;
     }
-    function customSwatch(onPick) {
+    function customSwatch(onPick, initialHex) {
         var sw = document.createElement('div');
         sw.style.cssText = 'width:22px;height:22px;cursor:pointer;border-radius:50%;border:1px solid #ccc;' +
             'background:conic-gradient(red, yellow, lime, aqua, blue, magenta, red);box-sizing:border-box;position:relative;';
         sw.title = 'Произволен цвят';
         var input = document.createElement('input');
         input.type = 'color';
+        if (initialHex && /^#[0-9A-F]{6}$/.test(initialHex)) input.value = initialHex;
         input.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;';
         input.addEventListener('input', function () { onPick(input.value.toUpperCase()); });
         sw.appendChild(input);
+        sw._input = input;
         return sw;
     }
-    function paletteSection(label) {
+    function paletteSection(label, onBrush) {
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0 0 0;';
         var lab = document.createElement('div');
         lab.textContent = label;
-        lab.style.cssText = 'font-size:11px;color:#555;margin:2px 0 0 0;';
+        lab.style.cssText = 'font-size:11px;color:#555;';
+        var saved = readCopiedColors();
+        var brush = document.createElement('div');
+        brush.title = 'Приложи запомнения цвят';
+        brush.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.37 2.63L14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3z"/><path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7"/><path d="M14.5 17.5L4.5 15"/></svg>';
+        brush.style.cssText = 'width:18px;height:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#555;border-radius:4px;' +
+            (saved ? 'opacity:0.85;' : 'opacity:0.35;pointer-events:none;');
+        brush.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        brush.addEventListener('click', function (e) { e.stopPropagation(); if (onBrush) onBrush(); });
+        row.appendChild(lab);
+        row.appendChild(brush);
         var grid = document.createElement('div');
         grid.style.cssText = 'display:grid;grid-template-columns:repeat(8, 22px);gap:8px;margin-bottom:4px;';
-        palette.appendChild(lab);
+        palette.appendChild(row);
         palette.appendChild(grid);
         return grid;
     }
     function buildPalette() {
         palette.innerHTML = '';
         var closeRow = document.createElement('div');
-        closeRow.style.cssText = 'display:flex;justify-content:flex-end;';
+        closeRow.style.cssText = 'display:flex;justify-content:flex-end;align-items:center;gap:4px;';
+        var saved = readCopiedColors();
+        if (saved) {
+            var previewBox = document.createElement('div');
+            previewBox.style.cssText = 'display:flex;align-items:center;gap:3px;margin-right:2px;';
+            var addSq = function (hex, titleText) {
+                var sq = document.createElement('div');
+                sq.style.cssText = 'width:14px;height:14px;border-radius:3px;border:1px solid #bbb;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:10px;line-height:1;color:#777;background:#fff;';
+                if (hex) { sq.style.backgroundColor = hex; sq.title = titleText + ': ' + hex; }
+                else { sq.textContent = '×'; sq.title = titleText + ': Стандартен цвят'; }
+                previewBox.appendChild(sq);
+            };
+            addSq(saved.textColor !== null && saved.textColor !== undefined ? normHex(intToHex(saved.textColor)) : '', 'Цвят на текста');
+            addSq(saved.textBg !== null && saved.textBg !== undefined ? normHex(intToHex(saved.textBg)) : '', 'Фон на текста');
+            addSq(saved.noteBg || '', 'Фон на бележката');
+            closeRow.appendChild(previewBox);
+        }
+        var copyColorsBtn = document.createElement('div');
+        copyColorsBtn.id = 'color-palette-copy';
+        copyColorsBtn.title = 'Копирай цветовете (текст, фон на текст, фон на бележка)';
+        copyColorsBtn.style.cssText = 'width:20px;height:20px;cursor:pointer;border-radius:4px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#666;';
+        copyColorsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+        copyColorsBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        copyColorsBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var payload = {
+                textColor: getTextColorIntAt(4),
+                textBg: getTextColorIntAt(5),
+                noteBg: normHex(noteBgCss())
+            };
+            localStorage.setItem(COPIED_COLORS_KEY, JSON.stringify(payload));
+            buildPalette();
+        });
         var pc = document.createElement('div');
         pc.textContent = '✕';
         pc.title = 'Затвори';
@@ -904,6 +1328,7 @@
             'align-items:center;justify-content:center;color:#777;font-size:14px;';
         pc.addEventListener('mousedown', function (e) { e.preventDefault(); });
         pc.addEventListener('click', function (e) { e.stopPropagation(); closePalette(); });
+        closeRow.appendChild(copyColorsBtn);
         closeRow.appendChild(pc);
         palette.appendChild(closeRow);
         if (!bridge) {
@@ -913,35 +1338,75 @@
             palette.appendChild(msg);
             return;
         }
-        [[4, 'Цвят на текста'], [5, 'Фон на текста']].forEach(function (sec) {
-            var grid = paletteSection(sec[1]);
-            bridge.textColors().forEach(function (c) {
-                grid.appendChild(swatch(c, c, function () { applyTextColor(sec[0], c); }));
+        [[4, 'Цвят на текста', 'textColor'], [5, 'Фон на текста', 'textBg']].forEach(function (sec) {
+            var curInt = getTextColorIntAt(sec[0]);
+            var stdList = bridge.textColors();
+            var foundStd = false;
+            var grid = paletteSection(sec[1], function () {
+                var s = readCopiedColors();
+                if (!s) return;
+                applyTextColorInt(sec[0], s[sec[2]] !== undefined ? s[sec[2]] : null);
             });
-            var reset = swatch('#fff', 'Стандартен цвят', function () { applyTextColor(sec[0], null); });
-            reset.textContent = '×';
-            reset.style.color = '#777';
-            reset.style.display = 'flex';
-            reset.style.alignItems = 'center';
-            reset.style.justifyContent = 'center';
+            stdList.forEach(function (c) {
+                var on = curInt !== null && bridge.hexToColorInt(c) === curInt;
+                if (on) foundStd = true;
+                var sw = swatch(c, c, function () { applyTextColor(sec[0], c); });
+                markSwatch(sw, on);
+                grid.appendChild(sw);
+            });
+            var isCustom = curInt !== null && !foundStd;
+            var curHex = isCustom ? normHex(intToHex(curInt)) : '';
+            var cust = customSwatch(function (hex) { applyTextColor(sec[0], hex); }, curHex);
+            var reset = swatch(isCustom ? curHex : '#fff', isCustom ? curHex : 'Стандартен цвят', function () {
+                if (isCustom && cust._input) { cust._input.click(); return; }
+                applyTextColor(sec[0], null);
+            });
+            if (!isCustom) {
+                reset.textContent = '×';
+                reset.style.color = '#777';
+                reset.style.display = 'flex';
+                reset.style.alignItems = 'center';
+                reset.style.justifyContent = 'center';
+            }
+            markSwatch(reset, isCustom);
             grid.appendChild(reset);
-            grid.appendChild(customSwatch(function (hex) { applyTextColor(sec[0], hex); }));
+            grid.appendChild(cust);
         });
-        var noteGrid = paletteSection('Фон на бележката');
-        bridge.noteColors().forEach(function (c) {
-            noteGrid.appendChild(swatch(c, c, function () {
-                if (!currentNote) return;
-                var idx = bridge.noteColors().indexOf(c);
-                currentNote.color = idx !== -1 ? idx : c;
-                applyNoteBg(c);
-                palette.style.display = 'none';
-            }));
+        var curNoteHex = normHex(noteBgCss());
+        var noteColors = bridge.noteColors();
+        var stdNoteIdx = noteColors.findIndex(function (col) { return normHex(col) === curNoteHex; });
+        var isCustomNote = stdNoteIdx === -1 && /^#[0-9A-F]{6}$/.test(curNoteHex);
+        var lastNoteIdx = noteColors.length - 1;
+        var noteGrid = paletteSection('Фон на бележката', function () {
+            var s = readCopiedColors();
+            if (!s || !s.noteBg || !currentNote) return;
+            var hex = normHex(s.noteBg);
+            var idx = noteColors.findIndex(function (col) { return normHex(col) === hex; });
+            currentNote.color = idx !== -1 ? idx : (bridge.hexToColorInt ? bridge.hexToColorInt(hex) : hex);
+            applyNoteBg(hex);
+            buildPalette();
         });
-        noteGrid.appendChild(customSwatch(function (hex) {
+        var noteCust = customSwatch(function (hex) {
             if (!currentNote) return;
             currentNote.color = bridge.hexToColorInt ? bridge.hexToColorInt(hex) : hex;
             applyNoteBg(hex);
-        }));
+            buildPalette();
+        }, isCustomNote ? curNoteHex : '');
+        noteColors.forEach(function (c, idx) {
+            var isSlot = idx === lastNoteIdx && isCustomNote;
+            var bg = isSlot ? curNoteHex : c;
+            var on = isSlot || idx === stdNoteIdx;
+            var sw = swatch(bg, bg, function () {
+                if (isSlot && noteCust._input) { noteCust._input.click(); return; }
+                if (!currentNote) return;
+                currentNote.color = idx;
+                applyNoteBg(c);
+                palette.style.display = 'none';
+            });
+            markSwatch(sw, on);
+            noteGrid.appendChild(sw);
+        });
+        noteGrid.appendChild(noteCust);
     }
     function closePalette() {
         if (palette.style.display === 'none') return;
@@ -1061,6 +1526,9 @@
             bodyEl.innerHTML = bridge
                 ? bridge.renderHtml({ notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span })
                 : '';
+            if (bridge && bridge.renderAttachments && isRealNote()) {
+                bridge.renderAttachments(bodyEl, currentNote.id, currentNote.gdid, false);
+            }
             if (!bridge) bodyEl.textContent = data.notetxt;
             previewing = true;
             toast('Преглед — натисни окото пак за връщане към редактиране.');
@@ -1069,7 +1537,15 @@
             var keepTitle = draftTitle, keepBody = draftBody;
             var keepTitleFormats = editState ? editState.titleFormats : [];
             var keepBodyFormats = editState ? editState.bodyFormats : [];
+            var keepUndo = undoStack.slice(), keepRedo = redoStack.slice();
+            var keepStartState = editStartState;
+            var keepStickyFmt = stickyFormats, keepStickyCol = stickyColors;
             startEdit();
+            if (startEdit._cancelStartTimer) startEdit._cancelStartTimer();
+            editStartState = keepStartState;
+            undoStack = keepUndo; redoStack = keepRedo;
+            stickyFormats = keepStickyFmt; stickyColors = keepStickyCol;
+            updateUndoButtons();
             if (editState) {
                 editState.titleFormats = keepTitleFormats;
                 editState.bodyFormats = keepBodyFormats;
@@ -1090,7 +1566,8 @@
     function clearSearchMarks() {
         searchMarks = [];
         searchIdx = -1;
-        if (!editing && currentNote) showView();
+        if (editing) refreshBackdrops();
+        else if (currentNote) showView();
     }
     function paintSearchMarks() {
         searchMarks.forEach(function (m, i) {
@@ -1098,17 +1575,22 @@
             m.style.boxShadow = i === searchIdx ? '0 0 5px rgba(0,0,0,0.3)' : 'none';
         });
         if (searchMarks[searchIdx]) {
-            searchMarks[searchIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (editing) {
+                var bd = searchMarks[searchIdx].closest('.smart-edit-backdrop');
+                var ta = bd ? bd.parentNode.querySelector('textarea') : null;
+                if (ta) {
+                    var offsetTop = searchMarks[searchIdx].offsetTop;
+                    var targetScroll = Math.max(0, offsetTop - ta.clientHeight / 2);
+                    ta.scrollTop = targetScroll;
+                    bd.scrollTop = targetScroll;
+                }
+            } else {
+                searchMarks[searchIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
         }
     }
-    function performSearch() {
-        var q = searchInput.value.trim();
-        if (!editing && currentNote) showView();
-        searchMarks = [];
-        searchIdx = -1;
-        if (q.length < 2 || editing) return;
-        var regex = new RegExp('(' + q.replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\$&') + ')', 'gi');
-        var walker = document.createTreeWalker(bodyEl, NodeFilter.SHOW_TEXT);
+    function highlightNodesIn(root, regex) {
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         var nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
         nodes.forEach(function (node) {
@@ -1129,6 +1611,22 @@
             fragment.appendChild(document.createTextNode(text.substring(lastIdx)));
             node.parentNode.replaceChild(fragment, node);
         });
+    }
+    function performSearch() {
+        var q = searchInput.value.trim();
+        if (editing) refreshBackdrops();
+        else if (currentNote) showView();
+        searchMarks = [];
+        searchIdx = -1;
+        if (q.length < 2) return;
+        var regex = new RegExp('(' + q.replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\$&') + ')', 'gi');
+        if (editing) {
+            box.querySelectorAll('.smart-edit-backdrop').forEach(function (bd) {
+                highlightNodesIn(bd, regex);
+            });
+        } else {
+            highlightNodesIn(bodyEl, regex);
+        }
         if (searchMarks.length) {
             searchIdx = 0;
             paintSearchMarks();
@@ -1137,15 +1635,31 @@
     searchBtn.addEventListener('click', function () {
         var show = searchBar.style.display === 'none';
         searchBar.style.display = show ? 'flex' : 'none';
-        if (show) searchInput.focus();
+        if (show) { searchInput.focus(); performSearch(); }
         else clearSearchMarks();
     });
     searchInput.addEventListener('input', performSearch);
+    searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('smart-search-next').click();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            searchBar.style.display = 'none';
+            clearSearchMarks();
+        }
+    });
     document.getElementById('smart-search-close').addEventListener('click', function () {
         searchBar.style.display = 'none';
         clearSearchMarks();
     });
     document.getElementById('smart-search-next').addEventListener('click', function () {
+        if (searchMarks.length) {
+            searchIdx = (searchIdx + 1) % searchMarks.length;
+            paintSearchMarks();
+            return;
+        }
         var ta = bodyField();
         var q = searchInput.value;
         if (editing && ta && q) {
@@ -1155,13 +1669,54 @@
             if (idx === -1) { toast('Няма съвпадение.'); return; }
             ta.focus();
             ta.setSelectionRange(idx, idx + q.length);
-            return;
-        }
-        if (searchMarks.length) {
-            searchIdx = (searchIdx + 1) % searchMarks.length;
-            paintSearchMarks();
         }
     });
+    // --- Resize дръжка на модала ---
+    var resizeHandle = box.querySelector('.modal-resize-handle');
+    if (resizeHandle) {
+        var startResize = function (clientX, clientY) {
+            var rect = box.getBoundingClientRect();
+            var startW = rect.width;
+            var startH = rect.height;
+            var onMove = function (moveX, moveY) {
+                var newW = Math.max(260, Math.min(window.innerWidth - 16, startW + (moveX - clientX)));
+                var newH = Math.max(220, Math.min(window.innerHeight - 16, startH + (moveY - clientY)));
+                box.style.width = Math.round(newW) + 'px';
+                box.style.maxWidth = Math.round(newW) + 'px';
+                box.style.height = Math.round(newH) + 'px';
+                box.style.maxHeight = Math.round(newH) + 'px';
+                if (editing) syncBackdrops();
+            };
+            var onMouseMove = function (ev) { onMove(ev.clientX, ev.clientY); };
+            var onTouchMove = function (ev) {
+                if (ev.touches && ev.touches[0]) {
+                    ev.preventDefault();
+                    onMove(ev.touches[0].clientX, ev.touches[0].clientY);
+                }
+            };
+            var stopResize = function () {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', stopResize);
+                document.removeEventListener('touchmove', onTouchMove);
+                document.removeEventListener('touchend', stopResize);
+            };
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', stopResize);
+            document.addEventListener('touchmove', onTouchMove, { passive: false });
+            document.addEventListener('touchend', stopResize);
+        };
+        resizeHandle.addEventListener('mousedown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            startResize(e.clientX, e.clientY);
+        });
+        resizeHandle.addEventListener('touchstart', function (e) {
+            if (!e.touches || !e.touches[0]) return;
+            e.preventDefault();
+            e.stopPropagation();
+            startResize(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+    }
 
     // При отворена клавиатура модалът се вдига горе и се скъсява до видимото място,
     // както в основната програма, вместо клавиатурата да го закрива.
@@ -1172,10 +1727,13 @@
                 modal.style.alignItems = 'flex-start';
                 modal.style.paddingTop = '8px';
                 box.style.maxHeight = (vv.height - 16) + 'px';
+                box.style.width = '98%';
+                box.style.maxWidth = '98%';
             } else {
                 modal.style.alignItems = '';
                 modal.style.paddingTop = '';
                 box.style.maxHeight = '';
+                applyModalWidth();
             }
         };
         window.visualViewport.addEventListener('resize', dockToKeyboard);
@@ -1192,7 +1750,11 @@
         else openTestNote();
     });
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && modal.classList.contains('visible')) closeModal();
+        if (e.key !== 'Escape' || !modal.classList.contains('visible')) return;
+        if (palette.style.display === 'grid') { closePalette(); return; }
+        if (debugPanel.style.display === 'flex') { debugPanel.style.display = 'none'; return; }
+        if (searchBar.style.display !== 'none') { searchBar.style.display = 'none'; clearSearchMarks(); return; }
+        closeModal();
     });
 
     window.addEventListener('message', async function (e) {
