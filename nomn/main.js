@@ -38131,9 +38131,13 @@ initNoteWindows();
 // по-долу, за да не се чупи при минифициране с преименуване на имената
 // (--mangle --toplevel): свойствата на window не се преименуват.
 OPEN_NOTES_BAR_FLOATERS.push('smart-fab');
+appSettingsKeys.push('smartFabPosition');
 (function initSmartFab() {
     const smartFab = document.getElementById('smart-fab');
-    if (!smartFab) return;
+    if (!smartFab) {
+        document.addEventListener('DOMContentLoaded', initSmartFab, { once: true });
+        return;
+    }
     makeElementDraggable(smartFab, 'smartFabPosition');
     if (!localStorage.getItem('smartFabPosition')) {
         smartFab.style.setProperty('right', '200px', 'important');
