@@ -25,6 +25,7 @@
     var headerButtons = modal.querySelector('.modal-header-buttons');
     var headerToolbar = modal.querySelector('.modal-header-toolbar');
     var editToolbar = null;
+    var extraToolbar = null;
     var previewing = false;
     var draftTitle = '', draftBody = '';
     var undoStack = [], redoStack = [], undoTimer = null;
@@ -416,6 +417,55 @@
         refreshBackdrops();
     }
 
+    function selectWord() {
+        var ta = activeField();
+        if (!ta) return;
+        var text = ta.value;
+        var pos = ta.selectionStart;
+        var isWordChar = function (ch) { return /[\p{L}\p{N}_]/u.test(ch); };
+        if (pos >= text.length || !isWordChar(text[pos])) {
+            if (pos > 0 && isWordChar(text[pos - 1])) pos--;
+            else return;
+        }
+        var s = pos, e = pos + 1;
+        while (s > 0 && isWordChar(text[s - 1])) s--;
+        while (e < text.length && isWordChar(text[e])) e++;
+        ta.focus();
+        ta.setSelectionRange(s, e);
+    }
+    function selectSentence() {
+        var ta = activeField();
+        if (!ta) return;
+        var text = ta.value;
+        var pos = ta.selectionStart;
+        var pStart = text.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+        var pEnd = text.indexOf('\n', pos);
+        if (pEnd === -1) pEnd = text.length;
+        var para = text.slice(pStart, pEnd);
+        var rel = Math.max(0, Math.min(para.length, pos - pStart));
+        if (rel === para.length && rel > 0) rel--;
+        var isTerm = function (ch) { return ch === '.' || ch === '!' || ch === '?' || ch === '…'; };
+        var s = rel;
+        while (s > 0 && !isTerm(para[s - 1])) s--;
+        while (s < para.length && /\s/.test(para[s])) s++;
+        var e = rel;
+        while (e < para.length && !isTerm(para[e])) e++;
+        while (e < para.length && isTerm(para[e])) e++;
+        if (e <= s) { s = 0; e = para.length; }
+        ta.focus();
+        ta.setSelectionRange(pStart + s, pStart + e);
+    }
+    function selectParagraph() {
+        var ta = activeField();
+        if (!ta) return;
+        var text = ta.value;
+        var pos = ta.selectionStart;
+        var s = text.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+        var e = text.indexOf('\n', pos);
+        if (e === -1) e = text.length;
+        ta.focus();
+        ta.setSelectionRange(s, e);
+    }
     function buildEditToolbar() {
         removeEditToolbar();
         editToolbar = document.createElement('div');
@@ -468,19 +518,56 @@
             function (e) { alignTable(!!(e.ctrlKey || e.metaKey)); },
             function () { alignTable(true); });
         headerToolbar.appendChild(editToolbar);
+        extraToolbar = document.createElement('div');
+        extraToolbar.className = 'smart-extra-toolbar';
+        extraToolbar.style.gridColumn = '1 / -1';
+        extraToolbar.style.gridRow = '3';
+        extraToolbar.style.minWidth = '0';
+        extraToolbar.setAttribute('aria-label', 'Допълнителни инструменти');
+        var wordSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="8" x2="6" y2="16"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="18" y1="8" x2="18" y2="16"/></svg>';
+        var sentSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="8" x2="3" y2="16"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="21" y1="8" x2="21" y2="16"/></svg>';
+        var paraSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="15" y2="15"/></svg>';
+        var addExtra = function (svg, title, cls, action) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'modal-edit-toolbar-btn modal-header-btn ' + (cls || '');
+            b.innerHTML = svg;
+            b.title = title;
+            b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+            b.addEventListener('click', function (e) { e.preventDefault(); action(e); });
+            extraToolbar.appendChild(b);
+            return b;
+        };
+        addExtra(wordSvg, 'Маркирай дума', 'is-select-word', selectWord);
+        addExtra(sentSvg, 'Маркирай изречение', 'is-select-sentence', selectSentence);
+        addExtra(paraSvg, 'Маркирай параграф', 'is-select-paragraph', selectParagraph);
+        var popupSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+        var attachNoteSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>';
+        addExtra(popupSvg, 'Прикачи popup към маркирания текст', 'is-attach-popup', attachPopupToSelection);
+        addExtra(attachNoteSvg, 'Прикачи бележка към маркирания текст', 'is-attach-note', function () {
+            toast('Прикачване на бележка (в разработка).');
+        });
+        headerToolbar.appendChild(extraToolbar);
         box.classList.add('has-edit-toolbar');
         updateUndoButtons();
         var updateToolbarOverflow = function () {
             if (editToolbar) editToolbar.classList.toggle('is-scrollable', editToolbar.scrollWidth > editToolbar.clientWidth + 1);
+            if (extraToolbar) extraToolbar.classList.toggle('is-scrollable', extraToolbar.scrollWidth > extraToolbar.clientWidth + 1);
+            if (headerToolbar && box) box.style.setProperty('--nw-header-h', headerToolbar.offsetHeight + 'px');
         };
         requestAnimationFrame(updateToolbarOverflow);
         if (typeof ResizeObserver === 'function') {
             var ro = new ResizeObserver(updateToolbarOverflow);
             ro.observe(editToolbar);
+            ro.observe(extraToolbar);
             editToolbar._overflowObserver = ro;
         }
     }
     function removeEditToolbar() {
+        if (extraToolbar) {
+            extraToolbar.remove();
+            extraToolbar = null;
+        }
         if (!editToolbar) return;
         if (editToolbar._overflowObserver) {
             editToolbar._overflowObserver.disconnect();
@@ -493,6 +580,7 @@
         editToolbar.remove();
         editToolbar = null;
         box.classList.remove('has-edit-toolbar');
+        box.style.removeProperty('--nw-header-h');
     }
 
     function showView() {
@@ -594,7 +682,7 @@
             var seg = text.slice(s, en);
             var active = valid.filter(function (f) { return f.start <= s && f.end >= en; });
             if (!active.length) { html += escapeHtml(seg); continue; }
-            var classes = [], css = [], deco = [], italic = false;
+            var classes = [], css = [], deco = [], italic = false, pid = '';
             active.forEach(function (f) {
                 if (f.type === 1) classes.push('nmd-b');
                 else if (f.type === 2) italic = true;
@@ -604,10 +692,12 @@
                 else if (f.type === 5) css.push('background-color:' + colorIntCss(f.paramint));
                 else if (f.type === 6 && f.paramfloat > 1) classes.push('nmd-h');
                 else if (f.type === 6 && f.paramfloat > 0 && f.paramfloat < 1) classes.push('nmd-small');
+                else if (f.type === 8 && f.pid) { classes.push('smart-popup-span'); pid = f.pid; }
             });
             if (deco.length) css.push('text-decoration-line:' + Array.from(new Set(deco)).join(' '));
-            var open = (classes.length || css.length)
+            var open = (classes.length || css.length || pid)
                 ? '<span' + (classes.length ? ' class="' + classes.join(' ') + '"' : '') +
+                  (pid ? ' data-pid="' + escapeHtml(String(pid)) + '"' : '') +
                   (css.length ? ' style="' + css.join(';') + '"' : '') + '>'
                 : '';
             var wrap = function (t) { return open ? open + escapeHtml(t) + '</span>' : escapeHtml(t); };
@@ -644,6 +734,37 @@
         }
         field.addEventListener('input', sync);
         field.addEventListener('scroll', sync);
+        field.addEventListener('mousemove', function (e) {
+            var popups = (currentNote && currentNote.uiState && currentNote.uiState.popups) ? currentNote.uiState.popups : null;
+            if (!popups) { field.style.cursor = ''; hideHoverTooltip(); return; }
+            var spans = bd.querySelectorAll('.smart-popup-span[data-pid]');
+            var hit = null, hitRect = null;
+            for (var i = 0; i < spans.length; i++) {
+                var rects = spans[i].getClientRects();
+                for (var r = 0; r < rects.length; r++) {
+                    var rc = rects[r];
+                    if (e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom) {
+                        hit = spans[i];
+                        hitRect = rc;
+                        break;
+                    }
+                }
+                if (hit) break;
+            }
+            if (hit && popups[hit.dataset.pid]) {
+                field.style.cursor = 'help';
+                hoverTooltip.textContent = popups[hit.dataset.pid];
+                hoverTooltip.style.display = 'block';
+                positionHoverTooltip(e.clientX, hitRect);
+            } else {
+                field.style.cursor = '';
+                hideHoverTooltip();
+            }
+        });
+        field.addEventListener('mouseleave', function () {
+            field.style.cursor = '';
+            hideHoverTooltip();
+        });
         field._syncBackdrop = sync;
         var cs = getComputedStyle(field);
         bd.style.font = cs.font;
@@ -744,7 +865,8 @@
             body: previewing ? draftBody : (b ? b.value : ''),
             titleFormats: editState ? editState.titleFormats : [],
             bodyFormats: editState ? editState.bodyFormats : [],
-            color: currentNote ? currentNote.color : ''
+            color: currentNote ? currentNote.color : '',
+            uiState: currentNote ? currentNote.uiState : null
         });
     }
     function isDirty() {
@@ -963,14 +1085,14 @@
         if (isRealNote()) {
             var res = await bridge.save(currentNote.gdid, currentNote.id, {
                 notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
-                color: currentNote.color, openedDatemod: openedDatemod
+                color: currentNote.color, uiState: currentNote.uiState, openedDatemod: openedDatemod
             });
             if (res && res.conflict) {
                 var ok = await confirmBox('Бележката е променена на друго място, откакто е отворена. Да се презапише с твоя вариант?');
                 if (!ok) { toast('Записът е отменен.'); return; }
                 res = await bridge.save(currentNote.gdid, currentNote.id, {
                     notetxt: data.notetxt, text_span: data.text_span, title_span: data.title_span,
-                    color: currentNote.color, force: true
+                    color: currentNote.color, uiState: currentNote.uiState, force: true
                 });
             }
             if (!res) {
@@ -1442,6 +1564,185 @@
     });
 
     // --- Debug: JSON записът на бележката ---
+    function promptPopupBox(initialText) {
+        return new Promise(function (resolve) {
+            var wrap = document.getElementById('smart-popup-prompt');
+            var inp = document.getElementById('smart-popup-input');
+            var saveBtnP = document.getElementById('smart-popup-save');
+            var cancelBtnP = document.getElementById('smart-popup-cancel');
+            inp.value = initialText || '';
+            wrap.style.display = 'flex';
+            inp.focus();
+            var done = function (val) {
+                wrap.style.display = 'none';
+                saveBtnP.onclick = null;
+                cancelBtnP.onclick = null;
+                resolve(val);
+            };
+            saveBtnP.onclick = function () { done(inp.value.trim()); };
+            cancelBtnP.onclick = function () { done(null); };
+        });
+    }
+    async function attachPopupToSelection() {
+        var ta = activeField();
+        if (!ta || !editState || !currentNote) return;
+        var start = ta.selectionStart, end = ta.selectionEnd;
+        if (start === end) { toast('Маркирай текст първо.'); return; }
+        var key = ta.id === 'smart-edit-title' ? 'titleFormats' : 'bodyFormats';
+        var formats = editState[key] || [];
+        var existing = formats.find(function (f) { return f.type === 8 && f.start < end && f.end > start; });
+        var popups = (currentNote.uiState && currentNote.uiState.popups) ? currentNote.uiState.popups : {};
+        var initTxt = (existing && existing.pid && popups[existing.pid]) ? popups[existing.pid] : '';
+        var val = await promptPopupBox(initTxt);
+        if (val === null) return;
+        pushUndo();
+        formats = formats.filter(function (f) { return !(f.type === 8 && f.start < end && f.end > start); });
+        if (val) {
+            if (!currentNote.uiState || typeof currentNote.uiState !== 'object') currentNote.uiState = {};
+            if (!currentNote.uiState.popups || typeof currentNote.uiState.popups !== 'object') currentNote.uiState.popups = {};
+            var pid = (existing && existing.pid) ? existing.pid : ('p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
+            currentNote.uiState.popups[pid] = val;
+            formats.push({ start: start, end: end, type: 8, pid: pid });
+            toast('Popup подсказката е прикачена.');
+        } else {
+            if (existing && existing.pid && currentNote.uiState && currentNote.uiState.popups) {
+                delete currentNote.uiState.popups[existing.pid];
+            }
+            toast('Popup подсказката е премахната.');
+        }
+        editState[key] = formats;
+        refreshBackdrops();
+        ta.focus();
+        ta.setSelectionRange(start, end);
+    }
+    var hoverViewBtn = document.getElementById('smart-hover-view-btn');
+    var hoverModal = document.getElementById('smart-hover-modal');
+    var hoverBody = document.getElementById('smart-hover-body');
+    var hoverClose = document.getElementById('smart-hover-close');
+    var hoverTooltip = document.getElementById('smart-hover-tooltip');
+    var activeHoverPopups = {};
+    function hideHoverTooltip() {
+        if (hoverTooltip) hoverTooltip.style.display = 'none';
+    }
+    function positionHoverTooltip(x, anchorRect) {
+        if (!hoverTooltip) return;
+        var w = hoverTooltip.offsetWidth || 200;
+        var h = hoverTooltip.offsetHeight || 60;
+        var left = Math.max(8, Math.min((x || (anchorRect ? anchorRect.left : 0)) - w / 2, window.innerWidth - w - 8));
+        var top;
+        if (anchorRect) {
+            top = (anchorRect.top - h - 8 >= 8) ? (anchorRect.top - h - 8) : Math.min(window.innerHeight - h - 8, anchorRect.bottom + 8);
+        } else {
+            top = Math.max(8, (x ? 0 : 8));
+        }
+        hoverTooltip.style.left = left + 'px';
+        hoverTooltip.style.top = top + 'px';
+    }
+    function getHoveredRect(sp, clientX, clientY) {
+        var rects = sp.getClientRects();
+        for (var i = 0; i < rects.length; i++) {
+            var rc = rects[i];
+            if (clientX >= rc.left && clientX <= rc.right && clientY >= rc.top && clientY <= rc.bottom) return rc;
+        }
+        return rects[0] || sp.getBoundingClientRect();
+    }
+    if (hoverBody) {
+        hoverBody.addEventListener('mouseover', function (e) {
+            var sp = e.target && e.target.closest ? e.target.closest('.smart-popup-span[data-pid]') : null;
+            if (!sp) return;
+            var txt = activeHoverPopups[sp.dataset.pid];
+            if (!txt) return;
+            hoverTooltip.textContent = txt;
+            hoverTooltip.style.display = 'block';
+            positionHoverTooltip(e.clientX, getHoveredRect(sp, e.clientX, e.clientY));
+        });
+        hoverBody.addEventListener('mousemove', function (e) {
+            if (hoverTooltip.style.display !== 'block') return;
+            var sp = e.target && e.target.closest ? e.target.closest('.smart-popup-span[data-pid]') : null;
+            if (!sp) return;
+            positionHoverTooltip(e.clientX, getHoveredRect(sp, e.clientX, e.clientY));
+        });
+        hoverBody.addEventListener('mouseout', function (e) {
+            var sp = e.target && e.target.closest ? e.target.closest('.smart-popup-span[data-pid]') : null;
+            if (sp) hideHoverTooltip();
+        });
+        hoverBody.addEventListener('click', function (e) {
+            var sp = e.target && e.target.closest ? e.target.closest('.smart-popup-span[data-pid]') : null;
+            if (!sp) { hideHoverTooltip(); return; }
+            var txt = activeHoverPopups[sp.dataset.pid];
+            if (!txt) return;
+            hoverTooltip.textContent = txt;
+            hoverTooltip.style.display = 'block';
+            var r = sp.getBoundingClientRect();
+            positionHoverTooltip(r.left + r.width / 2, r);
+        });
+    }
+    if (hoverClose) {
+        hoverClose.addEventListener('click', function () {
+            hideHoverTooltip();
+            hoverModal.style.display = 'none';
+        });
+    }
+    if (hoverModal) {
+        hoverModal.addEventListener('click', function (e) {
+            if (e.target === hoverModal) {
+                hideHoverTooltip();
+                hoverModal.style.display = 'none';
+            }
+        });
+    }
+    if (hoverViewBtn) {
+        hoverViewBtn.addEventListener('click', function () {
+            if (!currentNote) return;
+            activeHoverPopups = (currentNote.uiState && currentNote.uiState.popups) ? currentNote.uiState.popups : {};
+            var hoverBox = hoverModal.querySelector('.hover-box');
+            if (hoverBox) {
+                var bg = noteBgCss();
+                if (bg) {
+                    hoverBox.style.backgroundColor = bg;
+                    hoverBox.style.backgroundImage = 'none';
+                } else {
+                    hoverBox.style.backgroundColor = '';
+                    hoverBox.style.backgroundImage = '';
+                }
+                hoverBox.style.width = box.style.width || '';
+                hoverBox.style.maxWidth = box.style.maxWidth || '';
+                hoverBox.style.height = box.style.height || '';
+                hoverBox.style.maxHeight = box.style.maxHeight || '';
+                hoverBox.classList.toggle('smart-expanded', modal.classList.contains('smart-expanded'));
+            }
+            var hoverTitleBar = hoverModal.querySelector('.hover-head span');
+            if (hoverTitleBar) hoverTitleBar.textContent = '';
+            var titleText = '', bodyText = '', tFmts = [], bFmts = [];
+            if (editing && editState) {
+                var tf = titleField(), bf = bodyField();
+                titleText = previewing ? draftTitle : (tf ? tf.value : '');
+                bodyText = previewing ? draftBody : (bf ? bf.value : '');
+                tFmts = editState.titleFormats || [];
+                bFmts = editState.bodyFormats || [];
+            } else {
+                var raw = String(currentNote.notetxt || '');
+                var pipe = bridge && bridge.pipeIndex ? bridge.pipeIndex(raw) : raw.indexOf('|');
+                if (pipe !== -1) {
+                    titleText = raw.substring(0, pipe);
+                    bodyText = raw.substring(pipe + 1);
+                    tFmts = bridge && bridge.parseFormats ? bridge.parseFormats(currentNote.title_span) : [];
+                    var shifted = bridge && bridge.shiftFormatsToBody ? bridge.shiftFormatsToBody(currentNote.text_span || '', pipe + 1, bodyText.length) : (currentNote.text_span || '');
+                    bFmts = bridge && bridge.parseFormats ? bridge.parseFormats(shifted) : [];
+                } else {
+                    bodyText = raw;
+                    bFmts = bridge && bridge.parseFormats ? bridge.parseFormats(currentNote.text_span) : [];
+                }
+            }
+            var html = '';
+            if (titleText) {
+                html += '<div class="hover-title">' + backdropHtml(titleText, tFmts) + '</div>';
+            }
+            html += '<div>' + backdropHtml(bodyText, bFmts) + '</div>';
+            hoverBody.innerHTML = html;
+            hoverModal.style.display = 'flex';
+        });
+    }
     var debugBtn = document.getElementById('smart-debug-btn');
     var debugPanel = document.createElement('div');
     debugPanel.style.cssText = 'position:absolute;inset:36px 8px 8px 8px;background:#111;color:#d6ffd6;' +

@@ -154,6 +154,15 @@ window.smartBridge = (function () {
         renderHtml: function (note) {
             return api.getFormattedNoteHtml(note.notetxt || '', note.text_span, note.title_span, true);
         },
+        parseFormats: function (str) {
+            return typeof api.parseFormatsString === 'function' ? api.parseFormatsString(str) : [];
+        },
+        shiftFormatsToBody: function (str, offset, bodyLen) {
+            return typeof api.nmShiftFormatsToBody === 'function' ? api.nmShiftFormatsToBody(str, offset, bodyLen) : str;
+        },
+        pipeIndex: function (str) {
+            return typeof api.getPipeIndex === 'function' ? api.getPipeIndex(str) : String(str || '').indexOf('|');
+        },
         renderAttachments: function (host, noteId, noteGdid, editMode) {
             if (typeof api.buildNoteAttachmentStrip === 'function') {
                 return api.buildNoteAttachmentStrip(host, noteId, noteGdid, editMode ? { editMode: true } : undefined);
@@ -248,6 +257,7 @@ window.smartBridge = (function () {
             noteObj.text_span = data.text_span;
             noteObj.title_span = data.title_span;
             if (data.color !== undefined) noteObj.color = data.color;
+            if (data.uiState !== undefined) noteObj.uiState = data.uiState;
             // Версия, дата, карта, отворен модал и запис по източниците — както при отметка.
             await api.saveNoteCheckboxChange(noteObj);
             return true;
