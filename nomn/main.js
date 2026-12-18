@@ -18942,8 +18942,8 @@ function applySystemBoardButtonStyle(link, boardId) {
     if (!style) return;
     const bg = boardBackgroundValue(style.color);
     if (bg) link.style.backgroundColor = bg;
-    const font = boardFontColorValue(style) || 'black';
-    link.style.color = bg ? boardTextColorOn(bg, font) : font;
+    const font = boardFontColorValue(style);
+    link.style.color = font ? font : (bg ? boardTextColorOn(bg, 'black') : 'black');
 }
 
 function getSystemBoardSortStatus(boardId) {
@@ -20873,9 +20873,12 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
         link.dataset.boardid = boardId;
         const boardBg = boardBackgroundValue(board.color);
         if (boardBg) link.style.backgroundColor = boardBg;
-        // Текстът се избира по фона: запазва цвета на борда, ако се чете, иначе бяло или черно.
-        const boardFont = boardFontColorValue(board) || 'black';
-        link.style.color = boardBg ? boardTextColorOn(boardBg, boardFont) : boardFont;
+        // Текстът се избира по фона само при подразбиращ се шрифт (colorfont=0) или изтрит борд;
+        // изрично избран цвят на шрифта се запазва такъв, какъвто е зададен.
+        const boardFont = boardFontColorValue(board);
+        link.style.color = (boardFont && board.status !== 1)
+            ? boardFont
+            : (boardBg ? boardTextColorOn(boardBg, boardFont || 'black') : (boardFont || 'black'));
         addBoardButtonEvents(link, boardId);
         allButtonLinks.push(link);
     });
@@ -21584,8 +21587,9 @@ async function loadGlobalFoldersJson() {
         if (activeFolderData) {
             if (activeFolderData.boardMenuOrder && Array.isArray(activeFolderData.boardMenuOrder) && activeFolderData.boardMenuOrder.length > 0) {
                 const localBmo = localStorage.getItem('boardMenuOrder');
-                if (!localBmo || localBmo === '[]') {
-                    localStorage.setItem('boardMenuOrder', JSON.stringify(activeFolderData.boardMenuOrder));
+                const remoteBmo = JSON.stringify(activeFolderData.boardMenuOrder);
+                if (localBmo !== remoteBmo) {
+                    localStorage.setItem('boardMenuOrder', remoteBmo);
                     changed = true;
                 }
             }
@@ -36280,18 +36284,24 @@ async function showNewBoardModal() {
         }
 
         // Font color logic matching createBoardsUI
-        if (typeof selectedFontColor === 'number' && selectedFontColor >= 0 && selectedFontColor < fontColors.length) {
+        let hasExplicitFontColor = false;
+        if (typeof selectedFontColor === 'number' && selectedFontColor > 0 && selectedFontColor < fontColors.length) {
             previewTab.style.color = fontColors[selectedFontColor];
+            hasExplicitFontColor = true;
+        } else if (selectedFontColor === 0) {
+            previewTab.style.color = fontColors[0];
         } else if (typeof selectedFontColor === 'string' && selectedFontColor.startsWith('#')) {
             previewTab.style.color = selectedFontColor;
+            hasExplicitFontColor = true;
         } else if (typeof selectedFontColor === 'number' && selectedFontColor < 0) {
             const hexFontColor = '#' + (selectedFontColor >>> 0).toString(16).slice(-6);
             previewTab.style.color = hexFontColor;
+            hasExplicitFontColor = true;
         } else {
             // Default logic if font color not explicitly set or not custom
             previewTab.style.color = (selectedColor == 1 || selectedColor == 5) ? '#000000' : '#FFFFFF';
         }
-        if (previewTab.style.backgroundColor) {
+        if (!hasExplicitFontColor && previewTab.style.backgroundColor) {
             previewTab.style.color = boardTextColorOn(previewTab.style.backgroundColor, previewTab.style.color);
         }
 
@@ -36557,12 +36567,14 @@ async function showNewBoardModal() {
     function renderColorOptions(current) {
         colorsContainer.innerHTML = '';
         const docStyles = getComputedStyle(document.documentElement);
+        const defaultBoardColorNames = ['Green', 'Red', 'Orange-Red', 'Yellow', 'Cyan', 'Magenta', 'Blue'];
         for (let i = 0; i <= 6; i++) {
             const colorDiv = document.createElement('div');
             const themeColor = docStyles.getPropertyValue(`--board-bg-${i}`).trim().toLowerCase();
             const currentStr = (current !== undefined && current !== null) ? current.toString().toLowerCase() : "";
             // Match by index OR by actual HEX color string
             const isMatch = (i.toString() === currentStr) || (currentStr === themeColor);
+            colorDiv.title = _(`boardColor${i}`) || defaultBoardColorNames[i];
 
             Object.assign(colorDiv.style, {
                 width: '26px', height: '26px', borderRadius: '50%',
@@ -36584,10 +36596,12 @@ async function showNewBoardModal() {
     function renderFontColorOptions(current) {
         fontColorsContainer.innerHTML = '';
         const currentStr = (current !== undefined && current !== null) ? current.toString().toLowerCase() : "";
+        const defaultFontColorNames = ['Black', 'White', 'Red', 'Blue'];
         fontColors.forEach((color, i) => {
             const fcDiv = document.createElement('div');
             const paletteColor = color.toLowerCase();
             const isMatch = (i.toString() === currentStr) || (currentStr === paletteColor);
+            fcDiv.title = _(`boardFontColor${i}`) || defaultFontColorNames[i] || color;
 
             Object.assign(fcDiv.style, {
                 width: '100%', maxWidth: '26px', aspectRatio: '1/1', borderRadius: '4px',

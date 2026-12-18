@@ -657,5 +657,16 @@
     "aiConfirmNote": "Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет",
     "aiWaiting": "Чакам отговор от модела...",
     "aiErrorStatus": "Грешка: ",
-    "aiConnectionError": "Грешка при връзката: "
+    "aiConnectionError": "Грешка при връзката: ",
+    "boardColor0": "Зелен",
+    "boardColor1": "Червен",
+    "boardColor2": "Оранжево-червен",
+    "boardColor3": "Жълт",
+    "boardColor4": "Циан",
+    "boardColor5": "Пурпурен",
+    "boardColor6": "Син",
+    "boardFontColor0": "Черен",
+    "boardFontColor1": "Бял",
+    "boardFontColor2": "Червен",
+    "boardFontColor3": "Син"
 }

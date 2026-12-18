@@ -657,5 +657,16 @@
     "aiConfirmNote": "The note text will be sent to an AI service on the internet",
     "aiWaiting": "Waiting for model response...",
     "aiErrorStatus": "Error: ",
-    "aiConnectionError": "Connection error: "
+    "aiConnectionError": "Connection error: ",
+    "boardColor0": "Green",
+    "boardColor1": "Red",
+    "boardColor2": "Orange-Red",
+    "boardColor3": "Yellow",
+    "boardColor4": "Cyan",
+    "boardColor5": "Magenta",
+    "boardColor6": "Blue",
+    "boardFontColor0": "Black",
+    "boardFontColor1": "White",
+    "boardFontColor2": "Red",
+    "boardFontColor3": "Blue"
 }
