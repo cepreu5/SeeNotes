@@ -6977,13 +6977,3 @@ header.title-hidden>div:first-child {
 .note-week-debug-json {
     justify-self: end;
 }
-
-body:not(.app-ready) #smart-fab {
-    display: none !important;
-}
-body.open-notes-bar-visible #smart-fab {
-    bottom: calc(10px + var(--open-notes-bar-h) + 8px);
-}
-body:has(.note-window.visible:not(.note-window-hidden)) #smart-fab {
-    display: none !important;
-}

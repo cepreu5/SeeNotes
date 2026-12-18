@@ -1245,49 +1245,6 @@
         </script>
     </div>
 
-    <button id="smart-fab" title="Smart" style="
-        position: fixed;
-        bottom: 10px;
-        right: 200px;
-        width: 50px;
-        height: 50px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #48b7a2 0%, #3a9688 100%);
-        color: white;
-        border: none;
-        cursor: pointer;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-        z-index: 9997;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: transform 0.2s, box-shadow 0.2s, opacity 0.3s;
-        opacity: 0.4;
-    " onmouseover="this.style.transform='scale(1.1)'; this.style.boxShadow='0 6px 20px rgba(58, 150, 136, 0.4)'; this.style.opacity='1'"
-        onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='0 4px 12px rgba(0,0,0,0.2)'; this.style.opacity='0.4'">
-        <img src="owl.svg" alt="Smart" style="width: 36px; height: 36px; object-fit: contain; pointer-events: none;">
-    </button>
-
-    <script>
-        (function () {
-            var fab = document.getElementById('smart-fab');
-            var loading = false;
-            if (!fab) return;
-            fab.addEventListener('click', function () {
-                if (window.openSmartOverlay || loading) return;
-                loading = true;
-                var s = document.createElement('script');
-                s.src = 'smart.js';
-                s.onload = function () {
-                    loading = false;
-                    if (typeof window.openSmartOverlay === 'function') window.openSmartOverlay();
-                };
-                s.onerror = function () { loading = false; };
-                document.body.appendChild(s);
-            });
-        })();
-    </script>
-
     <!-- KB Assistant: kb-assistant.css/.js и msmstyle.css/msmrtt.js се зареждат при първо отваряне (ensureKBAssistant в main.js) -->
     <button id="kb-fab" class="kb-fab" title="Assistant" data-key-title="assistantTitle"><img src="msm/msm-assist.png"
             alt="Assistant" style="width: 40px; height: 40px; object-fit: contain;"></button>
