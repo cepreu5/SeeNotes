@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75">
+  <path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5z" />
+  <polyline points="14 3.5 14 8.5 18.5 8.5" />
+  <line x1="3.5" y1="14.5" x2="12.5" y2="14.5" />
+  <polyline points="9.8 11.8 12.5 14.5 9.8 17.2" />
+</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75">
+  <circle cx="6.5" cy="17.5" r="2.8" />
+  <circle cx="17.5" cy="17.5" r="2.8" />
+  <line x1="8.7" y1="15.3" x2="18.5" y2="4.5" />
+  <line x1="15.3" y1="15.3" x2="5.5" y2="4.5" />
+</svg>

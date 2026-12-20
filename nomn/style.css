@@ -4242,7 +4242,7 @@ body.selection-locked .note.active-selection-note .note-content {
     pointer-events: auto;
     z-index: 10001;
     flex-wrap: wrap;
-    border-top: 1px solid rgba(0, 0, 0, 0.05);
+    border-top: 1px solid rgba(0, 0, 0, 1);
     /* Slight separation */
 }
 
@@ -4310,7 +4310,7 @@ body.selection-locked .note.active-selection-note .note-content {
     grid-row: 2;
     margin-top: 8px;
     padding-bottom: 8px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.18);
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
     pointer-events: auto;
     overflow-x: auto;
     overflow-y: hidden;

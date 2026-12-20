@@ -626,12 +626,12 @@ const boardIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24
 const arrowSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V3M5 10l7-7 7 7"/></svg>`;
 const noteIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 20l7 -7" /><path d="M13 20v-6a1 1 0 0 1 1 -1h6v-7a2 2 0 0 0 -2 -2h-12a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7" /></svg>`;
 const clockIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" /></svg>`;
-const lockIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`;
+const lockIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3.5" y="10.2" width="17" height="11.6" rx="2.2" ry="2.2" /><path d="M7.2 10.2V6.6a4.8 4.8 0 0 1 9.6 0v3.6" /><circle cx="12" cy="14.9" r="1.4" /><line x1="12" y1="16.3" x2="12" y2="19.2" /></svg>`;
 const pinIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="2.4" stroke="currentColor" fill="none"><circle class="pin-dot" cx="12" cy="12" r="7"></circle></svg>`;
 // Отключено катинарче (b5.64): същото катинарче като заключеното, но задраскано с диагонална черта.
 // Решение на собственика (25.11.2026): състоянието се вижда по картинката, не по фон, а отворената
 // скоба от b5.63 не се различаваше добре от заключеното катинарче.
-const unlockIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path><line x1="4" y1="20" x2="20" y2="4" stroke-width="2.8"></line></svg>`;
+const unlockIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3.5" y="10.2" width="17" height="11.6" rx="2.2" ry="2.2" /><path d="M7.2 10.2V6.1a4.8 4.8 0 0 1 8.9-2.5" /><circle cx="12" cy="14.9" r="1.4" /><line x1="12" y1="16.3" x2="12" y2="19.2" /></svg>`;
 
 /* ---------------------------------------------------------------------------------------------
    Криптиране на заключените бележки (b5.53).
@@ -16577,7 +16577,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 renderCalendarView();
             }
         });
-        footerToolbar.appendChild(calendarBtn);
+        footerToolbar.insertBefore(calendarBtn, moveBtn);
 
         // --- Duplicate (Copy) Button ---
         const noteDuplicateBtn = document.createElement('div');
@@ -33911,11 +33911,12 @@ function createModalEditToolbar(modalContentBox) {
     const toolbar = document.createElement('div');
     toolbar.className = 'modal-edit-toolbar';
     toolbar.setAttribute('aria-label', 'Инструменти за форматиране');
-    const addButton = ({ label, title, className = '', action, onLongPress }) => {
+    const addButton = ({ label, html, title, className = '', action, onLongPress }) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `modal-edit-toolbar-btn modal-header-btn ${className}`.trim();
-        button.textContent = label;
+        if (html) button.innerHTML = html;
+        else button.textContent = label;
         button.title = title;
         button.setAttribute('aria-label', title);
         button.addEventListener('mousedown', (event) => event.preventDefault());
@@ -33994,6 +33995,12 @@ function createModalEditToolbar(modalContentBox) {
         left: { normal: '←', escalate: '↑' },
         right: { normal: '→', escalate: '↓' },
     };
+    const ARROW_SVGS = {
+        left: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>',
+        right: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>',
+        up: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" style="transform:rotate(90deg)"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>',
+        down: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" style="transform:rotate(90deg)"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>'
+    };
     const arrowButtons = {};
     const arrowTitle = (dir, escalated) => {
         const key = dir === 'left'
@@ -34009,10 +34016,11 @@ function createModalEditToolbar(modalContentBox) {
         if (!button) return;
         const escalated = !!(toolbar._arrowEscalation && toolbar._arrowEscalation[dir]);
         const title = arrowTitle(dir, escalated);
-        button.textContent = ARROW_GLYPHS[dir][escalated ? 'escalate' : 'normal'];
+        const svgKey = dir === 'left' ? (escalated ? 'up' : 'left') : (escalated ? 'down' : 'right');
+        button.innerHTML = ARROW_SVGS[svgKey];
         button.title = title;
         button.setAttribute('aria-label', title);
-        button.dataset.glyph = button.textContent;
+        button.dataset.glyph = ARROW_GLYPHS[dir][escalated ? 'escalate' : 'normal'];
         button.classList.toggle('is-escalated', escalated);
     };
     const clearArrowEscalation = () => {
@@ -34057,13 +34065,13 @@ function createModalEditToolbar(modalContentBox) {
     };
     // Undo ↶ / redo ↷: first, before B - the history is the text's, not navigation's.
     addButton({
-        label: '↶',
+        html: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>',
         title: _('undoTooltip') || 'Undo (Ctrl+Z)',
         className: 'is-undo',
         action: () => undoNoteEdit(getNoteEditUndoBodyFrom(toolbar))
     });
     addButton({
-        label: '↷',
+        html: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>',
         title: _('redoTooltip') || 'Redo (Ctrl+Shift+Z)',
         className: 'is-redo',
         action: () => redoNoteEdit(getNoteEditUndoBodyFrom(toolbar))
@@ -34079,14 +34087,14 @@ function createModalEditToolbar(modalContentBox) {
         toolbar.appendChild(button);
     });
     arrowButtons.left = addButton({
-        label: '←',
+        html: ARROW_SVGS.left,
         title: _('lineStartTooltip') || 'One character left · Ctrl/hold: line start',
         className: 'is-caret-left',
         action: (e) => arrowMove('left', !!(e && (e.ctrlKey || e.metaKey))),
         onLongPress: () => arrowMove('left', true)
     });
     arrowButtons.right = addButton({
-        label: '→',
+        html: ARROW_SVGS.right,
         title: _('lineEndTooltip') || 'One character right · Ctrl/hold: line end',
         className: 'is-caret-right',
         action: (e) => arrowMove('right', !!(e && (e.ctrlKey || e.metaKey))),
@@ -35718,6 +35726,21 @@ function previewEditedNote() {
         const moveBtn = document.getElementById('note-move-btn');
         if (saveBtn) { saveBtn.style.display = 'flex'; }
         if (editBtn) { editBtn.style.display = 'flex'; }
+        const calBtn = document.getElementById('note-calendar-btn');
+        const searchBtn = document.getElementById('note-search-btn');
+        const lockBtn = document.getElementById('note-lock-btn');
+        const footerToolbar = (editBtn && editBtn.parentElement) || (saveBtn && saveBtn.parentElement);
+        if (footerToolbar) {
+            if (calBtn && moveBtn && calBtn.parentElement === footerToolbar && moveBtn.parentElement === footerToolbar) {
+                footerToolbar.insertBefore(calBtn, moveBtn);
+            }
+            if (editBtn && lockBtn && editBtn.parentElement === footerToolbar && lockBtn.parentElement === footerToolbar) {
+                footerToolbar.insertBefore(editBtn, lockBtn);
+            }
+            if (searchBtn && lockBtn && searchBtn.parentElement === footerToolbar && lockBtn.parentElement === footerToolbar) {
+                footerToolbar.insertBefore(searchBtn, lockBtn);
+            }
+        }
         if (previewBtn) { previewBtn.style.display = 'none'; }
         if (moveBtn) { moveBtn.style.display = 'flex'; }
         const colorBtnPreview = document.getElementById('modal-color-btn');
