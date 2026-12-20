@@ -17,7 +17,7 @@ const ASSETS_TO_CACHE = [
   './languages.json',
   './lang/i18n-bg.json',
   './lang/i18n-en.json',
-  './MNVLogo.png',
+  './CXLogo.png',
   './skin/NoteFav.png',
   './skin/Refresh.png',
   './skin/Logout.png',
