@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Избор на цвят</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font-family:system-ui,sans-serif; }
+  #cp { width:300px; user-select:none; -webkit-user-select:none; }
+  #cp .sw { height:64px; border-radius:12px; background:#16a085; border:1px solid #ddd; }
+  #cp .controls { display:grid; gap:14px; margin:16px 0; }
+  #cp .row { display:flex; align-items:center; gap:10px; font-size:13px; }
+  #cp .track { flex:1; height:6px; border-radius:3px; background:#ddd; position:relative; touch-action:none; }
+  #cp .thumb { position:absolute; top:50%; width:20px; height:20px; border-radius:50%;
+               transform:translate(-50%,-50%); }
+  #cp .footer { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  #cp .hex { width:96px; font-family:monospace; font-size:15px; padding:6px 8px;
+             border:1px solid #ccc; border-radius:8px; }
+  #cp button { border:1px solid #ccc; background:none; border-radius:8px; padding:6px 14px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="cp">
+  <div class="sw"></div>
+  <div class="controls">
+    <div class="row">R<div class="track" data-ch="0"><div class="thumb" style="background:#e74c3c"></div></div></div>
+    <div class="row">G<div class="track" data-ch="1"><div class="thumb" style="background:#27ae60"></div></div></div>
+    <div class="row">B<div class="track" data-ch="2"><div class="thumb" style="background:#2980b9"></div></div></div>
+  </div>
+  <div class="footer">
+    <input class="hex" value="#16a085" spellcheck="false">
+    <button class="copy">Копирай</button>
+  </div>
+</div>
+<script>
+(function () {
+  const root = document.getElementById('cp');
+  const vals = [22, 160, 133];
+  const tracks = [...root.querySelectorAll('.track')];
+  const hexEl = root.querySelector('.hex');
+
+  function render(fromHex) {
+    const hex = '#' + vals.map(v => v.toString(16).padStart(2, '0')).join('');
+    root.querySelector('.sw').style.background = hex;
+    tracks.forEach((t, i) => { t.querySelector('.thumb').style.left = (vals[i] / 255 * 100) + '%'; });
+    if (!fromHex) hexEl.value = hex;
+  }
+
+  tracks.forEach(track => {
+    const ch = +track.dataset.ch;
+    function set(e) {
+      const r = track.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      vals[ch] = Math.round(p * 255);
+      render(false);
+    }
+    track.addEventListener('pointerdown', e => {
+      track.setPointerCapture(e.pointerId);
+      set(e);
+      const move = ev => set(ev);
+      const up = () => {
+        track.removeEventListener('pointermove', move);
+        track.removeEventListener('pointerup', up);
+      };
+      track.addEventListener('pointermove', move);
+      track.addEventListener('pointerup', up);
+    });
+  });
+
+  hexEl.addEventListener('input', () => {
+    let v = hexEl.value.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map(c => c + c).join('');
+    if (!/^[0-9a-f]{6}$/i.test(v)) { hexEl.style.borderColor = '#e74c3c'; return; }
+    hexEl.style.borderColor = '';
+    vals[0] = parseInt(v.slice(0, 2), 16);
+    vals[1] = parseInt(v.slice(2, 4), 16);
+    vals[2] = parseInt(v.slice(4, 6), 16);
+    render(true);
+  });
+  hexEl.addEventListener('blur', () => render(false));
+
+  root.querySelector('.copy').onclick = e => {
+    navigator.clipboard.writeText(hexEl.value).then(() => {
+      e.target.textContent = 'Копирано!';
+      setTimeout(() => e.target.textContent = 'Копирай', 1200);
+    });
+  };
+
+  render(false);
+})();
+</script>
+</body>
+</html>
