@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.122';
+const CACHE_NAME = 'nomn-b5.123';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -436,12 +436,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   const isNavigation = event.request.mode === 'navigate';
-  // Адресът на споделянето носи ?share_id=, а тестът за паралелност ?conc= - кешът да ги търси без параметрите.
-  const reqParams = new URL(event.request.url).searchParams;
-  const ignoreQuery = reqParams.has('share_id') || reqParams.has('conc');
+  // Адресът на споделянето носи ?share_id= - кешът да го търси без параметрите.
+  const hasShareId = new URL(event.request.url).searchParams.has('share_id');
 
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: ignoreQuery }).then((cachedResponse) => {
+    caches.match(event.request, { ignoreSearch: hasShareId }).then((cachedResponse) => {
       // 1. If match in cache, return it
       if (cachedResponse) {
         return cachedResponse;
