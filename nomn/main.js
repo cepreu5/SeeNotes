@@ -2548,6 +2548,15 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
             localStorage.setItem('nomn_bench_history', JSON.stringify(history));
             if (filename === 'note.txt') {
                 console.table(history.filter(h => h.file === 'note.txt'));
+                const existingBadge = document.getElementById('nomn-bench-badge');
+                if (existingBadge) existingBadge.remove();
+                const badge = document.createElement('div');
+                badge.id = 'nomn-bench-badge';
+                badge.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(20,24,32,0.92);color:#fff;padding:10px 14px;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,0.35);max-width:92vw;text-align:center;cursor:pointer;';
+                badge.textContent = `limit=${CONCURRENCY_LIMIT} | ${totalFiles} ф. | ${(downloadMs / 1000).toFixed(2)}s (${filesPerSec}/s) | kicks:${kickCount} | err:${failedCount}${rateLimitCount ? ` | 429/403:${rateLimitCount}` : ''}  ✕`;
+                badge.onclick = () => badge.remove();
+                document.body.appendChild(badge);
+                setTimeout(() => { if (badge.parentNode) badge.remove(); }, 25000);
             }
         } catch (e) { }
     }
