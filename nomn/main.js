@@ -2363,6 +2363,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
     let query = `'${folderId}' in parents and name = '${filename}' and mimeType='text/plain' and trashed = false`;
     if (modifiedSince) query += ` and modifiedTime > '${modifiedSince}'`;
     let allFiles = [];
+    const tListStart = performance.now();
     if (filename) console.time(`fetchFiles_${filename}_List`);
 
     const listFiles = async (token) => {
@@ -2414,6 +2415,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
             try { console.timeEnd(`fetchFiles_${filename}_List`); } catch (e) { }
         }
     }
+    const listMs = Math.round(performance.now() - tListStart);
     if (allFiles.length === 0) return [];
     let loadedFiles = 0;
     const totalFiles = allFiles.length;
@@ -2424,9 +2426,18 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         console.error("No access token found for file download!");
         throw new Error("Missing auth token.");
     }
-    // LIMIT CONCURRENCY: Don't overwhelm the browser socket pool
-    const CONCURRENCY_LIMIT = 50;
+    // LIMIT CONCURRENCY: Default 50; override via ?conc=N or localStorage.nomn_conc_limit for benchmarking
+    const concParam = Number(new URLSearchParams(window.location.search).get('conc'));
+    const concStored = Number(localStorage.getItem('nomn_conc_limit'));
+    const rawConc = (Number.isFinite(concParam) && concParam > 0) ? concParam
+        : ((Number.isFinite(concStored) && concStored > 0) ? concStored : 50);
+    const CONCURRENCY_LIMIT = Math.max(1, Math.min(200, Math.round(rawConc)));
+    let kickCount = 0;
+    let retryCount = 0;
+    let rateLimitCount = 0;
+    let failedCount = 0;
     console.log(`[${filename}] Starting throttled fetch. Total: ${totalFiles}, Limit: ${CONCURRENCY_LIMIT}`);
+    const tDownloadStart = performance.now();
     if (filename) {
         try { console.time(`fetchFiles_${filename}_Total`); } catch (e) { }
     }
@@ -2444,6 +2455,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
             clearTimeout(kickId);
 
             if (!response.ok) {
+                if (response.status === 429 || response.status === 403) rateLimitCount++;
                 if (response.status === 401) {
                     console.warn(`Got 401 fetching file ${file.id}, refreshing token...`);
                     const refreshResult = await refreshAuthToken(false, true);
@@ -2481,11 +2493,14 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         } catch (error) {
             clearTimeout(kickId);
             if ((error.name === 'AbortError' || error.message.includes('aborted')) && attempt === 1) {
+                kickCount++;
                 return downloadWithKick(file, 2);
             }
             if (attempt < 3 && error.name !== 'AbortError') {
+                retryCount++;
                 return new Promise(resolve => setTimeout(() => resolve(downloadWithKick(file, attempt + 1)), 500));
             }
+            failedCount++;
             console.error(`[${filename}] Error for ${file.name}:`, error.message);
             return { res: null, id: file.id };
         }
@@ -2505,8 +2520,45 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         pool.add(promise);
     }
     const finalResults = await Promise.all(results);
+    const downloadMs = Math.round(performance.now() - tDownloadStart);
+    const totalMs = listMs + downloadMs;
+    const filesPerSec = downloadMs > 0 ? Number((totalFiles / (downloadMs / 1000)).toFixed(1)) : 0;
     if (filename) {
         try { console.timeEnd(`fetchFiles_${filename}_Total`); } catch (e) { }
+    }
+    console.log(`[BENCH][${filename}] limit=${CONCURRENCY_LIMIT} | files=${totalFiles} | list=${listMs}ms | download=${downloadMs}ms | total=${totalMs}ms | speed=${filesPerSec} files/s | kicks=${kickCount} | retries=${retryCount} | failed=${failedCount}${rateLimitCount ? ` | rateLimit=${rateLimitCount}` : ''}`);
+    if (filename === 'note.txt' || totalFiles >= 10) {
+        try {
+            const history = JSON.parse(localStorage.getItem('nomn_bench_history') || '[]');
+            history.push({
+                time: new Date().toLocaleTimeString(),
+                file: filename,
+                limit: CONCURRENCY_LIMIT,
+                files: totalFiles,
+                listMs,
+                downloadMs,
+                totalMs,
+                filesPerSec,
+                kicks: kickCount,
+                retries: retryCount,
+                rateLimit: rateLimitCount,
+                failed: failedCount
+            });
+            if (history.length > 30) history.splice(0, history.length - 30);
+            localStorage.setItem('nomn_bench_history', JSON.stringify(history));
+            if (filename === 'note.txt') {
+                console.table(history.filter(h => h.file === 'note.txt'));
+                const existingBadge = document.getElementById('nomn-bench-badge');
+                if (existingBadge) existingBadge.remove();
+                const badge = document.createElement('div');
+                badge.id = 'nomn-bench-badge';
+                badge.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:999999;background:rgba(20,24,32,0.92);color:#fff;padding:10px 14px;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,0.35);max-width:92vw;text-align:center;cursor:pointer;';
+                badge.textContent = `limit=${CONCURRENCY_LIMIT} | ${totalFiles} ф. | ${(downloadMs / 1000).toFixed(2)}s (${filesPerSec}/s) | kicks:${kickCount} | err:${failedCount}${rateLimitCount ? ` | 429/403:${rateLimitCount}` : ''}  ✕`;
+                badge.onclick = () => badge.remove();
+                document.body.appendChild(badge);
+                setTimeout(() => { if (badge.parentNode) badge.remove(); }, 25000);
+            }
+        } catch (e) { }
     }
     return finalResults;
 }
