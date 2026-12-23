@@ -2425,7 +2425,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
         throw new Error("Missing auth token.");
     }
     // LIMIT CONCURRENCY: Don't overwhelm the browser socket pool
-    const CONCURRENCY_LIMIT = 10;
+    const CONCURRENCY_LIMIT = 50;
     console.log(`[${filename}] Starting throttled fetch. Total: ${totalFiles}, Limit: ${CONCURRENCY_LIMIT}`);
     if (filename) {
         try { console.time(`fetchFiles_${filename}_Total`); } catch (e) { }
@@ -2434,7 +2434,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
 
     const downloadWithKick = async (file, attempt = 1) => {
         const controller = new AbortController();
-        const kickId = setTimeout(() => { if (attempt === 1) controller.abort(); }, 8000);
+        const kickId = setTimeout(() => { if (attempt === 1) controller.abort(); }, 1200);
         try {
             const response = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&t=${Date.now()}`, {
                 headers: { 'Authorization': `Bearer ${accessToken}` },
