@@ -10250,6 +10250,18 @@ function updateModeButton() {
  * Обновява глобалните променливи за режим на работа от localStorage.
  * Извиква се, за да се синхронизира състоянието на приложението с настройките.
  */
+function ensureGoogleDriveWhenDbMissing() {
+    if (IS_DEMO_MODE || isOffline || dbExists) return false;
+    if (!(useIndexedDb && !useGoogleDb && !useLocalFolder && !useArhDb)) return false;
+    localStorage.setItem('useGoogleDb', 'true');
+    updateGlobalStateFlags();
+    dbSourceGlobal = 1;
+    dbNoteIdTypeGlobal = 'gdid';
+    const useGDCheckbox = document.getElementById('use-google-db-checkbox');
+    if (useGDCheckbox) useGDCheckbox.checked = true;
+    if (typeof updateModeButton === 'function') updateModeButton();
+    return true;
+}
 function updateGlobalStateFlags() {
     useGoogleDb = localStorage.getItem('useGoogleDb') !== 'false'; // true по подразбиране
     useLocalFolder = localStorage.getItem('useLocalDb') === 'true';
@@ -10530,6 +10542,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
         let boardsCountInDb = 0;
         if (useIndexedDb || localStorage.getItem('useIndexedDb') !== 'false') {
             dbExists = await checkDbExists(NOTES_DB_NAME);
+            if (!dbExists) ensureGoogleDriveWhenDbMissing();
             if (dbExists) {
                 boardsCountInDb = await countFromDB(BOARD_STORE_NAME);
                 if (boardsCountInDb > 0) {
@@ -10638,6 +10651,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
             return;
         }
         updateGlobalStateFlags();
+        ensureGoogleDriveWhenDbMissing();
         // НОВА ПРОВЕРКА: Ако е избрана само база данни, но тя е празна
         if (useIndexedDb && !useGoogleDb && !useLocalFolder && !useArhDb && dbExists && boardsCountInDb === 0) {
             showToast(_('errorDbOnlyAndEmpty'), 15000);
@@ -15472,6 +15486,222 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pageshow', () => checkOpenNoteWindowsOnDrive());
 window.addEventListener('focus', () => checkOpenNoteWindowsOnDrive());
 
+let activeCustomColorPickerCleanup = null;
+function closeCustomColorPicker(applyCancel = false) {
+    if (typeof activeCustomColorPickerCleanup === 'function') {
+        activeCustomColorPickerCleanup(applyCancel);
+    }
+}
+function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = ((g - b) / d) + (g < b ? 6 : 0);
+        else if (max === g) h = ((b - r) / d) + 2;
+        else h = ((r - g) / d) + 4;
+        h /= 6;
+    }
+    return [Math.round(h * 360), Math.round(s * 100), Math.round(l * 100)];
+}
+function hslToRgb(h, s, l) {
+    h = ((Number(h) % 360) + 360) % 360 / 360;
+    s = Math.max(0, Math.min(100, Number(s))) / 100;
+    l = Math.max(0, Math.min(100, Number(l))) / 100;
+    if (s === 0) {
+        const v = Math.round(l * 255);
+        return [v, v, v];
+    }
+    const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return [
+        Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+        Math.round(hue2rgb(p, q, h) * 255),
+        Math.round(hue2rgb(p, q, h - 1 / 3) * 255)
+    ];
+}
+function openCustomColorPicker({ initialColor, anchorEl, onInput, onApply, onCancel } = {}) {
+    closeCustomColorPicker(false);
+    const startHex = normalizeHexColor(initialColor || '#16A085');
+    const validStart = /^#[0-9A-F]{6}$/.test(startHex) ? startHex : '#16A085';
+    const vals = [
+        parseInt(validStart.slice(1, 3), 16),
+        parseInt(validStart.slice(3, 5), 16),
+        parseInt(validStart.slice(5, 7), 16)
+    ];
+    let hsl = rgbToHsl(vals[0], vals[1], vals[2]);
+    let mode = localStorage.getItem('cxCpMode') === 'hsl' ? 'hsl' : 'rgb';
+    const popup = document.createElement('div');
+    popup.className = 'cx-cp-popup';
+    const swatch = document.createElement('div');
+    swatch.className = 'cx-cp-swatch';
+    const controls = document.createElement('div');
+    controls.className = 'cx-cp-controls';
+    const labels = [];
+    const sliders = [0, 1, 2].map((idx) => {
+        const row = document.createElement('div');
+        row.className = 'cx-cp-row';
+        const label = document.createElement('span');
+        labels.push(label);
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = '0';
+        slider.className = 'cx-cp-slider';
+        slider.addEventListener('input', () => {
+            const v = Number(slider.value) || 0;
+            if (mode === 'rgb') {
+                vals[idx] = v;
+                hsl = rgbToHsl(vals[0], vals[1], vals[2]);
+            } else {
+                hsl[idx] = v;
+                const rgb = hslToRgb(hsl[0], hsl[1], hsl[2]);
+                vals[0] = rgb[0]; vals[1] = rgb[1]; vals[2] = rgb[2];
+            }
+            render(false, true);
+        });
+        row.appendChild(label);
+        row.appendChild(slider);
+        controls.appendChild(row);
+        return slider;
+    });
+    const footer = document.createElement('div');
+    footer.className = 'cx-cp-footer';
+    const hexInput = document.createElement('input');
+    hexInput.type = 'text';
+    hexInput.className = 'cx-cp-hex';
+    hexInput.spellcheck = false;
+    const modeBtn = document.createElement('button');
+    modeBtn.type = 'button';
+    modeBtn.className = 'cx-cp-btn cx-cp-mode-btn';
+    modeBtn.title = _('colorModeSwitchTooltip') || 'Switch RGB / HSL';
+    const actions = document.createElement('div');
+    actions.className = 'cx-cp-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'cx-cp-btn';
+    cancelBtn.textContent = '×';
+    cancelBtn.title = _('cancelButton') || 'Cancel';
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'cx-cp-btn is-primary';
+    okBtn.textContent = '✓';
+    okBtn.title = _('okButton') || 'OK';
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    footer.appendChild(hexInput);
+    footer.appendChild(modeBtn);
+    footer.appendChild(actions);
+    popup.appendChild(swatch);
+    popup.appendChild(controls);
+    popup.appendChild(footer);
+    const currentHex = () => '#' + vals.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const syncModeMeta = () => {
+        const isHsl = mode === 'hsl';
+        modeBtn.textContent = isHsl ? 'HSL' : 'RGB';
+        const chNames = isHsl ? ['H', 'S', 'L'] : ['R', 'G', 'B'];
+        const maxVals = isHsl ? ['360', '100', '100'] : ['255', '255', '255'];
+        labels.forEach((lbl, i) => { lbl.textContent = chNames[i]; });
+        sliders.forEach((s, i) => { s.max = maxVals[i]; });
+    };
+    const render = (fromHex, notify) => {
+        const hex = currentHex();
+        swatch.style.backgroundColor = hex;
+        if (mode === 'rgb') {
+            sliders[0].style.background = `linear-gradient(to right, rgb(0,${vals[1]},${vals[2]}), rgb(255,${vals[1]},${vals[2]}))`;
+            sliders[1].style.background = `linear-gradient(to right, rgb(${vals[0]},0,${vals[2]}), rgb(${vals[0]},255,${vals[2]}))`;
+            sliders[2].style.background = `linear-gradient(to right, rgb(${vals[0]},${vals[1]},0), rgb(${vals[0]},${vals[1]},255))`;
+            sliders.forEach((s, i) => { if (Number(s.value) !== vals[i]) s.value = String(vals[i]); });
+        } else {
+            sliders[0].style.background = 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)';
+            sliders[1].style.background = `linear-gradient(to right, hsl(${hsl[0]},0%,${hsl[2]}%), hsl(${hsl[0]},100%,${hsl[2]}%))`;
+            sliders[2].style.background = `linear-gradient(to right, #000, hsl(${hsl[0]},${hsl[1]}%,50%), #fff)`;
+            sliders.forEach((s, i) => { if (Number(s.value) !== hsl[i]) s.value = String(hsl[i]); });
+        }
+        if (!fromHex) {
+            hexInput.value = hex;
+            hexInput.style.borderColor = '';
+        }
+        if (notify && typeof onInput === 'function') onInput(hex);
+    };
+    modeBtn.onclick = (e) => {
+        e.stopPropagation();
+        mode = mode === 'rgb' ? 'hsl' : 'rgb';
+        localStorage.setItem('cxCpMode', mode);
+        if (mode === 'hsl') hsl = rgbToHsl(vals[0], vals[1], vals[2]);
+        syncModeMeta();
+        render(false, false);
+    };
+    hexInput.addEventListener('input', () => {
+        let v = hexInput.value.trim().replace(/^#/, '');
+        if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map(c => c + c).join('');
+        if (!/^[0-9a-f]{6}$/i.test(v)) {
+            hexInput.style.borderColor = '#e74c3c';
+            return;
+        }
+        hexInput.style.borderColor = '';
+        vals[0] = parseInt(v.slice(0, 2), 16);
+        vals[1] = parseInt(v.slice(2, 4), 16);
+        vals[2] = parseInt(v.slice(4, 6), 16);
+        hsl = rgbToHsl(vals[0], vals[1], vals[2]);
+        render(true, true);
+    });
+    hexInput.addEventListener('blur', () => render(false, false));
+    popup.addEventListener('mousedown', (e) => e.stopPropagation());
+    popup.addEventListener('click', (e) => e.stopPropagation());
+    document.body.appendChild(popup);
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : { left: window.innerWidth / 2 - 130, bottom: window.innerHeight / 2 - 90, top: window.innerHeight / 2 - 90 };
+    const pw = popup.offsetWidth || 260;
+    const ph = popup.offsetHeight || 220;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8));
+    let top = rect.bottom + 6;
+    if (top + ph > window.innerHeight - 8) top = Math.max(8, rect.top - ph - 6);
+    popup.style.left = `${Math.round(left)}px`;
+    popup.style.top = `${Math.round(top)}px`;
+    let closed = false;
+    const cleanup = (callCancel) => {
+        if (closed) return;
+        closed = true;
+        if (activeCustomColorPickerCleanup === cleanup) activeCustomColorPickerCleanup = null;
+        popup.remove();
+        document.removeEventListener('mousedown', onOutside, true);
+        document.removeEventListener('keydown', onKey, true);
+        if (callCancel && typeof onCancel === 'function') onCancel();
+    };
+    const onOutside = (e) => {
+        if (!popup.contains(e.target) && (!anchorEl || !anchorEl.contains(e.target))) cleanup(true);
+    };
+    const onKey = (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); cleanup(true); }
+        else if (e.key === 'Enter' && document.activeElement !== hexInput) { e.preventDefault(); applyAndClose(); }
+    };
+    const applyAndClose = () => {
+        const hex = currentHex();
+        cleanup(false);
+        if (typeof onApply === 'function') onApply(hex);
+    };
+    cancelBtn.onclick = (e) => { e.stopPropagation(); cleanup(true); };
+    okBtn.onclick = (e) => { e.stopPropagation(); applyAndClose(); };
+    activeCustomColorPickerCleanup = cleanup;
+    syncModeMeta();
+    render(false, false);
+    setTimeout(() => {
+        if (!closed) {
+            document.addEventListener('mousedown', onOutside, true);
+            document.addEventListener('keydown', onKey, true);
+        }
+    }, 0);
+}
 // Draws a note into its window (showModal picks the window; it is the active one meanwhile).
 function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, fresh = false) {
     // Нова бележка в модала: звукът от предишната спира тук, преди да се строи новата лента.
@@ -16086,6 +16316,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (t.wasFocused) { try { t.field.focus({ preventScroll: true }); } catch (e) { /* nothing to hand back */ } }
             };
             const closePaletteDropdown = () => {
+                if (typeof closeCustomColorPicker === 'function') closeCustomColorPicker(false);
                 if (palette.style.display === 'none') return;
                 palette.style.display = 'none';
                 restoreNativeSelection();
@@ -16107,7 +16338,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                         markSwatch(sw, on);
                     });
                     const custom = grid.querySelector('.color-swatch-custom');
-                    const customInput = custom ? custom.querySelector('input[type="color"]') : null;
                     const resetSwatch = grid.querySelector('.color-swatch-default');
                     const isCustom = (current !== null && !found);
                     if (resetSwatch) {
@@ -16119,7 +16349,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                             resetSwatch.style.backgroundColor = hex;
                             resetSwatch.title = hex;
                             markSwatch(resetSwatch, true);
-                            if (customInput && /^#[0-9A-F]{6}$/.test(hex)) customInput.value = hex;
+                            if (custom && /^#[0-9A-F]{6}$/.test(hex)) custom.dataset.customHex = hex;
                         } else {
                             resetSwatch.dataset.isCustom = '';
                             resetSwatch.dataset.customHex = '';
@@ -16173,11 +16403,41 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 resetSwatch.textContent = '×';
                 resetSwatch.title = _('standardColor') || 'Standard colour';
                 resetSwatch.addEventListener('mousedown', (e) => e.preventDefault());
+                const openTextPicker = (anchor, startHex) => {
+                    snapColorTarget();
+                    const prevField = colorTarget ? colorTarget.field : null;
+                    const prevColor = (prevField && prevField.isConnected)
+                        ? getNoteEditColorAt(prevField, type, colorTarget.start, colorTarget.end)
+                        : null;
+                    const refocus = () => {
+                        const t = colorTarget;
+                        if (t && t.field && t.field.isConnected) {
+                            t.field.focus({ preventScroll: true });
+                            t.field.setSelectionRange(t.start, t.end);
+                        }
+                    };
+                    openCustomColorPicker({
+                        initialColor: startHex || custom.dataset.customHex || (type === 4 ? '#000000' : '#FFFF00'),
+                        anchorEl: anchor,
+                        onInput: (hex) => {
+                            custom.dataset.customHex = hex;
+                            applyTextColor(type, hexToColorInt(hex), true);
+                        },
+                        onApply: (hex) => {
+                            custom.dataset.customHex = hex;
+                            applyTextColor(type, hexToColorInt(hex), true);
+                            refocus();
+                        },
+                        onCancel: () => {
+                            applyTextColor(type, prevColor, true);
+                            refocus();
+                        }
+                    });
+                };
                 resetSwatch.onclick = (e) => {
                     e.stopPropagation();
                     if (resetSwatch.dataset.isCustom === '1') {
-                        if (input && /^#[0-9A-F]{6}$/.test(resetSwatch.dataset.customHex || '')) input.value = resetSwatch.dataset.customHex;
-                        if (input) input.click();
+                        openTextPicker(resetSwatch, resetSwatch.dataset.customHex);
                         return;
                     }
                     applyTextColor(type, null, true);
@@ -16191,22 +16451,11 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative'
                 });
                 custom.title = _('customColor') || 'Custom color';
-                const input = document.createElement('input');
-                input.type = 'color';
-                Object.assign(input.style, {
-                    position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
-                });
-                const onPick = (e) => applyTextColor(type, hexToColorInt(e.target.value.toUpperCase()), true);
-                input.oninput = onPick;
-                input.onchange = (e) => {
-                    onPick(e);
-                    const t = colorTarget;
-                    if (t && t.field && t.field.isConnected) {
-                        t.field.focus({ preventScroll: true });
-                        t.field.setSelectionRange(t.start, t.end);
-                    }
+                custom.addEventListener('mousedown', (e) => e.preventDefault());
+                custom.onclick = (e) => {
+                    e.stopPropagation();
+                    openTextPicker(custom, custom.dataset.customHex);
                 };
-                custom.appendChild(input);
                 grid.appendChild(custom);
             };
             buildTextColorSection(4, 'textColorLabel', 'Text colour');
@@ -16224,11 +16473,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative'
                 });
                 customSwatch.title = _('customColor') || 'Custom color';
-                const colorInput = document.createElement('input');
-                colorInput.type = 'color';
-                Object.assign(colorInput.style, {
-                    position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer'
-                });
                 let isPenultimateCustom = false;
                 const refreshNoteBgSwatches = () => {
                     const curHex = normalizeHexColor(modalBody.dataset.color || modalContentBox.style.backgroundColor || getDefaultNoteBg());
@@ -16243,7 +16487,37 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                         sw.style.borderRadius = isSelected ? '4px' : '50%';
                         markSwatch(sw, isSelected);
                     });
-                    if (/^#[0-9A-F]{6}$/.test(curHex)) colorInput.value = curHex;
+                    if (/^#[0-9A-F]{6}$/.test(curHex)) customSwatch.dataset.customHex = curHex;
+                };
+                const applyNoteBgHex = (hex, saveDefault) => {
+                    modalContentBox.style.backgroundColor = hex;
+                    modalBody.dataset.color = hex;
+                    modalBody.dataset.colorIndex = -1;
+                    if (saveDefault) setDefaultNoteBg(hex);
+                    refreshNoteBgSwatches();
+                };
+                const openNoteBgPicker = (anchor) => {
+                    const prevBg = modalContentBox.style.backgroundColor || '';
+                    const prevDataColor = modalBody.dataset.color;
+                    const prevDataIdx = modalBody.dataset.colorIndex;
+                    const curHex = normalizeHexColor(prevDataColor || prevBg || getDefaultNoteBg());
+                    openCustomColorPicker({
+                        initialColor: /^#[0-9A-F]{6}$/.test(curHex) ? curHex : (customSwatch.dataset.customHex || getDefaultNoteBg()),
+                        anchorEl: anchor,
+                        onInput: (hex) => applyNoteBgHex(hex, false),
+                        onApply: (hex) => {
+                            applyNoteBgHex(hex, true);
+                            closePaletteDropdown();
+                        },
+                        onCancel: () => {
+                            modalContentBox.style.backgroundColor = prevBg;
+                            if (prevDataColor !== undefined) modalBody.dataset.color = prevDataColor;
+                            else delete modalBody.dataset.color;
+                            if (prevDataIdx !== undefined) modalBody.dataset.colorIndex = prevDataIdx;
+                            else delete modalBody.dataset.colorIndex;
+                            refreshNoteBgSwatches();
+                        }
+                    });
                 };
                 noteColorMap.forEach((c, idx) => {
                     const swatch = document.createElement('div');
@@ -16260,9 +16534,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     swatch.onclick = (e) => {
                         e.stopPropagation();
                         if (idx === lastStdIdx && isPenultimateCustom) {
-                            const curHex = normalizeHexColor(modalBody.dataset.color || modalContentBox.style.backgroundColor || getDefaultNoteBg());
-                            if (/^#[0-9A-F]{6}$/.test(curHex)) colorInput.value = curHex;
-                            colorInput.click();
+                            openNoteBgPicker(swatch);
                             return;
                         }
                         modalContentBox.style.backgroundColor = c;
@@ -16275,18 +16547,11 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     noteSwatches.push(swatch);
                     noteGrid.appendChild(swatch);
                 });
-                colorInput.oninput = (e) => {
-                    const hex = e.target.value.toUpperCase();
-                    modalContentBox.style.backgroundColor = hex;
-                    modalBody.dataset.color = hex;
-                    modalBody.dataset.colorIndex = -1; // -1 показва, че е потребителски цвят
-                    setDefaultNoteBg(hex); // last background becomes the default for new notes
-                    refreshNoteBgSwatches();
+                customSwatch.addEventListener('mousedown', (e) => e.preventDefault());
+                customSwatch.onclick = (e) => {
+                    e.stopPropagation();
+                    openNoteBgPicker(customSwatch);
                 };
-                colorInput.onchange = () => {
-                    closePaletteDropdown();
-                };
-                customSwatch.appendChild(colorInput);
                 noteGrid.appendChild(customSwatch);
                 refreshNoteBgSwatches();
                 palette._refreshNoteBgSwatches = refreshNoteBgSwatches;
@@ -16350,7 +16615,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             });
             // Click outside to close (simple handler)
             const closePalette = (e) => {
-                if (palette.style.display === 'grid' && !palette.contains(e.target) && e.target !== colorBtn) {
+                if (palette.style.display === 'grid' && !palette.contains(e.target) && e.target !== colorBtn && !(e.target && e.target.closest && e.target.closest('.cx-cp-popup'))) {
                     closePaletteDropdown();
                 }
             };
@@ -17098,12 +17363,14 @@ function toggleBoardColorFilterPalette(anchorEl) {
         position: 'relative', overflow: 'hidden'
     });
     customSwatch.title = _('customColor') || 'Custom Color';
-    const colorInput = document.createElement('input');
-    colorInput.type = 'color';
-    Object.assign(colorInput.style, { position: 'absolute', opacity: '0', left: '0', top: '0', width: '100%', height: '100%', cursor: 'pointer' });
-    colorInput.value = activeColorFilterHex || getDefaultNoteBg();
-    colorInput.onchange = (e) => applySelectedColor(e.target.value);
-    customSwatch.appendChild(colorInput);
+    customSwatch.onclick = (e) => {
+        e.stopPropagation();
+        openCustomColorPicker({
+            initialColor: activeColorFilterHex || getDefaultNoteBg(),
+            anchorEl: customSwatch,
+            onApply: (hex) => applySelectedColor(hex)
+        });
+    };
     noteGrid.appendChild(customSwatch);
     palette.appendChild(noteGrid);
     document.body.appendChild(palette);
@@ -36206,7 +36473,8 @@ function showBoardReorderPopup() {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay reorder-overlay';
     overlay.style.cssText = 'display:flex;align-items:center;justify-content:center;z-index:100000;';
-    overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+    const closeReorderModal = () => { if (typeof finishDrag === 'function') finishDrag(); overlay.remove(); };
+    overlay.onclick = (e) => { if (e.target === overlay) closeReorderModal(); };
     const box = document.createElement('div');
     box.className = 'modal-content-box';
     box.style.cssText = `background-image:url('skin/Frame.jpg');background-size:cover;border-radius:12px;padding:50px 20px 20px 20px;width:auto;min-width:300px;max-width:95vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.5);position:relative;`;
@@ -36214,32 +36482,163 @@ function showBoardReorderPopup() {
     closeBtn.innerHTML = '&times;';
     closeBtn.className = 'modal-close';
     closeBtn.style.cssText = `position:absolute;top:10px;right:10px;background:#d6d6d6;border:none;border-radius:6px;width:44px;height:32px;cursor:pointer;font-size:28px;display:flex;align-items:center;justify-content:center;color:#333;box-shadow:0 2px 5px rgba(0,0,0,0.2);`;
-    closeBtn.onclick = () => overlay.remove();
+    closeBtn.onclick = closeReorderModal;
     box.appendChild(closeBtn);
     const title = document.createElement('h3');
     title.textContent = _('reorderBoards') || 'Нареди бордовете';
     title.style.cssText = 'margin:0 0 15px 0;font-size:1.2em;color:#fff;text-shadow:1px 1px 3px rgba(0,0,0,0.8);text-align:center;';
     box.appendChild(title);
     const listContainer = document.createElement('div');
-    listContainer.style.cssText = 'overflow-y:auto;flex:1;padding:4px;display:flex;flex-direction:column;align-items:center;width:100%;';
+    listContainer.style.cssText = 'overflow-y:auto;flex:1;padding:4px;display:flex;flex-direction:column;align-items:center;width:100%;overscroll-behavior:contain;';
 
     const itemWidth = Math.max(maxWidthForButtons, 220);
 
-    let draggedItem = null;
-    let placeholder = document.createElement('div');
-    placeholder.style.cssText = `height:40px;width:${itemWidth}px;border:2px dashed #fff;border-radius:4px;margin-bottom:8px;background:rgba(255,255,255,0.2);`;
+    let dragState = null;
+    const placeholder = document.createElement('div');
+    placeholder.style.cssText = `height:40px;width:${itemWidth}px;border:2px dashed #fff;border-radius:4px;margin-bottom:8px;background:rgba(255,255,255,0.2);flex-shrink:0;box-sizing:border-box;`;
+
+    const updatePlacement = (clientY) => {
+        if (!dragState) return;
+        const rows = [...listContainer.children].filter(el => el.classList.contains('reorder-row') && el !== dragState.row);
+        let inserted = false;
+        for (const r of rows) {
+            const rect = r.getBoundingClientRect();
+            if (clientY < rect.top + rect.height / 2) {
+                if (placeholder.nextSibling !== r) listContainer.insertBefore(placeholder, r);
+                inserted = true;
+                break;
+            }
+        }
+        if (!inserted) listContainer.appendChild(placeholder);
+    };
+
+    const tickAutoScroll = () => {
+        if (!dragState || !dragState.active) return;
+        const rect = listContainer.getBoundingClientRect();
+        const zone = 48;
+        const y = dragState.lastY;
+        let delta = 0;
+        if (y < rect.top + zone) {
+            const ratio = Math.min(1.5, (rect.top + zone - y) / zone);
+            delta = -Math.ceil(4 + ratio * 10);
+        } else if (y > rect.bottom - zone) {
+            const ratio = Math.min(1.5, (y - (rect.bottom - zone)) / zone);
+            delta = Math.ceil(4 + ratio * 10);
+        }
+        if (delta !== 0) {
+            const prev = listContainer.scrollTop;
+            listContainer.scrollTop += delta;
+            if (listContainer.scrollTop !== prev) updatePlacement(y);
+        }
+        dragState.rafId = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const beginDrag = (row, clientY) => {
+        if (!dragState || dragState.active) return;
+        dragState.active = true;
+        const rect = row.getBoundingClientRect();
+        dragState.offsetY = clientY - rect.top;
+        const ghost = row.cloneNode(true);
+        ghost.classList.add('reorder-ghost');
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top}px`;
+        document.body.appendChild(ghost);
+        dragState.ghost = ghost;
+        placeholder.style.height = `${rect.height}px`;
+        listContainer.insertBefore(placeholder, row);
+        row.style.display = 'none';
+        document.body.style.cursor = 'grabbing';
+        dragState.rafId = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const finishDrag = () => {
+        if (!dragState) return;
+        const st = dragState;
+        dragState = null;
+        if (st.holdTimer) clearTimeout(st.holdTimer);
+        if (st.rafId) cancelAnimationFrame(st.rafId);
+        window.removeEventListener('pointermove', onPointerMove, true);
+        window.removeEventListener('pointerup', finishDrag, true);
+        window.removeEventListener('pointercancel', finishDrag, true);
+        window.removeEventListener('touchmove', onTouchMoveGuard, { passive: false });
+        document.body.style.cursor = '';
+        if (st.ghost) st.ghost.remove();
+        if (st.active) {
+            st.row.style.display = '';
+            if (placeholder.parentNode === listContainer) {
+                listContainer.insertBefore(st.row, placeholder);
+                placeholder.remove();
+            }
+        }
+    };
+
+    const onTouchMoveGuard = (e) => {
+        if (dragState && dragState.active && e.cancelable) e.preventDefault();
+    };
+
+    const onPointerMove = (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        dragState.lastX = e.clientX;
+        dragState.lastY = e.clientY;
+        if (!dragState.active) {
+            const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+            if (dragState.isTouch) {
+                if (dist > 8) finishDrag();
+                return;
+            }
+            if (dist > 4) beginDrag(dragState.row, e.clientY);
+            else return;
+        }
+        if (dragState.ghost) dragState.ghost.style.top = `${Math.round(e.clientY - dragState.offsetY)}px`;
+        updatePlacement(e.clientY);
+    };
+
+    const startRowPointer = (e, row, immediate) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        if (dragState) finishDrag();
+        const isTouch = e.pointerType === 'touch';
+        dragState = {
+            row,
+            pointerId: e.pointerId,
+            isTouch,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            offsetY: 0,
+            active: false,
+            ghost: null,
+            holdTimer: null,
+            rafId: null
+        };
+        window.addEventListener('pointermove', onPointerMove, true);
+        window.addEventListener('pointerup', finishDrag, true);
+        window.addEventListener('pointercancel', finishDrag, true);
+        window.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
+        if (immediate) {
+            if (e.cancelable) e.preventDefault();
+            beginDrag(row, e.clientY);
+        } else if (isTouch) {
+            dragState.holdTimer = setTimeout(() => {
+                if (!dragState || dragState.active) return;
+                if (navigator.vibrate) navigator.vibrate(25);
+                beginDrag(row, dragState.lastY);
+            }, 220);
+        }
+    };
 
     function renderList(entries) {
         listContainer.innerHTML = '';
         entries.forEach((entry) => {
             const board = entry.board || null;
             const row = document.createElement('div');
-            row.style.cssText = `display:flex;align-items:center;width:${itemWidth}px;margin-bottom:8px;flex-shrink:0;`;
+            row.className = 'reorder-row';
+            row.style.width = `${itemWidth}px`;
             const item = document.createElement('div');
             item.className = `board-filter-link reorder-item ${entry.className || ''}`.trim();
             item.dataset.boardkey = getBoardOrderEntryKey(entry);
-            item.draggable = true;
-            item.style.cssText = `width:${itemWidth - 40}px;cursor:default;flex-shrink:0;display:flex;align-items:center;justify-content:flex-start;padding:0 10px;box-sizing:border-box;`;
+            item.style.cssText = `width:${itemWidth - 40}px;flex-shrink:0;display:flex;align-items:center;justify-content:flex-start;padding:0 10px;box-sizing:border-box;`;
             const rowBackground = entry.backgroundColor || (board ? boardBackgroundValue(board.color) : null);
             if (rowBackground) item.style.backgroundColor = rowBackground;
             const text = document.createElement('span');
@@ -36257,71 +36656,15 @@ function showBoardReorderPopup() {
             const handle = document.createElement('div');
             handle.className = 'reorder-handle';
             handle.innerHTML = '⠿';
-            handle.style.cssText = 'width:40px;height:100%;min-height:36px;display:flex;align-items:center;justify-content:center;cursor:grab;font-size:18px;opacity:0.5;color:#fff;flex-shrink:0;user-select:none;-webkit-user-select:none;';
             row.appendChild(item);
             row.appendChild(handle);
-            handle.addEventListener('dragstart', (e) => {
-                draggedItem = row;
-                e.dataTransfer.effectAllowed = 'move';
-                setTimeout(() => { row.style.opacity = '0'; }, 0);
-            });
-            handle.draggable = true;
-            handle.addEventListener('dragend', () => {
-                row.style.opacity = '1';
-                if (placeholder.parentNode) placeholder.remove();
-                draggedItem = null;
-            });
-            handle.addEventListener('touchstart', (e) => {
-                if (e.touches.length !== 1) return;
-                e.preventDefault();
-                draggedItem = row;
-                row.style.opacity = '0.5';
-            }, { passive: false });
-            handle.addEventListener('touchmove', (e) => {
-                if (!draggedItem || draggedItem !== row) return;
-                e.preventDefault();
-                const y = e.touches[0].clientY;
-                const target = document.elementFromPoint(e.touches[0].clientX, y);
-                const scrollItem = target ? target.closest('.reorder-item') : null;
-                const scrollRow = scrollItem ? scrollItem.parentElement : (target ? target.closest('.reorder-handle')?.parentElement : null);
-                if (scrollRow && scrollRow !== row && scrollRow.parentElement === listContainer) {
-                    const rect = scrollRow.getBoundingClientRect();
-                    if (y < rect.top + rect.height / 2) listContainer.insertBefore(placeholder, scrollRow);
-                    else listContainer.insertBefore(placeholder, scrollRow.nextSibling);
-                }
-            }, { passive: false });
-            handle.addEventListener('touchend', () => {
-                if (!draggedItem) return;
-                row.style.opacity = '1';
-                if (placeholder.parentNode) {
-                    listContainer.insertBefore(row, placeholder);
-                    placeholder.remove();
-                }
-                draggedItem = null;
-            });
+            handle.addEventListener('pointerdown', (e) => startRowPointer(e, row, true));
+            item.addEventListener('pointerdown', (e) => startRowPointer(e, row, false));
             listContainer.appendChild(row);
         });
     }
 
     renderList(orderedEntries);
-    listContainer.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        const itemTarget = e.target.closest('.reorder-item');
-        const handleTarget = e.target.closest('.reorder-handle');
-        const target = itemTarget ? itemTarget.parentElement : (handleTarget ? handleTarget.parentElement : null);
-        if (target && target !== draggedItem && target.parentElement === listContainer) {
-            const rect = target.getBoundingClientRect();
-            if (e.clientY < rect.top + rect.height / 2) listContainer.insertBefore(placeholder, target);
-            else listContainer.insertBefore(placeholder, target.nextSibling);
-        }
-    });
-    listContainer.addEventListener('drop', (e) => {
-        e.preventDefault();
-        if (draggedItem && placeholder.parentNode) {
-            listContainer.insertBefore(draggedItem, placeholder);
-            placeholder.remove();
-        }
-    });
     box.appendChild(listContainer);
     const footer = document.createElement('div');
     footer.style.cssText = 'display:flex;justify-content:center;gap:15px;margin-top:15px;';
