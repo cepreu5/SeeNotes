@@ -12536,7 +12536,9 @@ function setNoteWindowBaseGeometry(modalBodyElem) {
 function getNoteWindowCurrentSize(modalBodyElem) {
     const box = modalBodyElem && modalBodyElem.closest('.modal-content-box');
     if (!box) return null;
-    const width = Math.round(box.offsetWidth), height = Math.round(box.offsetHeight);
+    const width = Math.round(box.offsetWidth);
+    const unclampedH = box.dataset.unclampedHeight ? Number(box.dataset.unclampedHeight) : NaN;
+    const height = (Number.isFinite(unclampedH) && unclampedH > 0) ? Math.round(unclampedH) : Math.round(box.offsetHeight);
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
     return { width, height };
 }
@@ -13227,9 +13229,15 @@ function syncOpenNotesBarLift(visible) {
     if (visible) {
         setOpenNotesBarHeightVar(openNotesBarHeight());
         document.body.classList.add('open-notes-bar-visible');
+        if (typeof getOpenNoteWindows === 'function' && typeof clampNoteWindowAboveBar === 'function') {
+            getOpenNoteWindows().forEach(clampNoteWindowAboveBar);
+        }
     } else {
         document.body.classList.remove('open-notes-bar-visible');
         setOpenNotesBarHeightVar(0);
+        if (typeof getOpenNoteWindows === 'function' && typeof unclampNoteWindowFromBar === 'function') {
+            getOpenNoteWindows().forEach(unclampNoteWindowFromBar);
+        }
     }
     applyOpenNotesBarLift();
 }
@@ -14318,6 +14326,7 @@ function findNoteForWindow(win) {
 // screen width used to be shrunk and left a gap on the right). win.geomSize is what was applied, so
 // a move alone does not change it.
 function applyNoteWindowSize(win, box, size) {
+    if (box) delete box.dataset.unclampedHeight;
     let w, h;
     if (size) {
         w = size.width; h = size.height;
@@ -14428,6 +14437,38 @@ function fitNoteWindowToScreen(win) {
     if (win.geomSize) win.geomSize = { width: Math.round(box.offsetWidth), height: Math.round(box.offsetHeight) };
 }
 
+function clampNoteWindowAboveBar(win) {
+    const box = win && win.box;
+    if (!win || !box || !win.open || win.hidden) return;
+    if (win.body && win.body.dataset.isExpanded === 'true') return;
+    if (win.el && (win.el.classList.contains('note-window-kb-top') || noteKeyboardFocusInside(win.el))) return;
+    const barH = openNotesBarHeight();
+    if (!barH) return;
+    const maxBottom = window.innerHeight - barH - OPEN_NOTES_BAR_LIFT_GAP;
+    const top = Math.round(parseFloat(box.style.top) || 0);
+    const curH = Math.round(box.offsetHeight);
+    if (top + curH > maxBottom) {
+        const clampedH = Math.max(160, maxBottom - top);
+        if (clampedH < curH) {
+            if (!box.dataset.unclampedHeight) {
+                box.dataset.unclampedHeight = String(curH);
+            }
+            box.style.height = clampedH + 'px';
+        }
+    }
+}
+
+function unclampNoteWindowFromBar(win) {
+    const box = win && win.box;
+    if (!win || !box || !box.dataset.unclampedHeight) return;
+    if (win.body && win.body.dataset.isExpanded === 'true') {
+        delete box.dataset.unclampedHeight;
+        return;
+    }
+    box.style.height = box.dataset.unclampedHeight + 'px';
+    delete box.dataset.unclampedHeight;
+}
+
 function refitOpenNoteWindowsAfterRotation() {
     getOpenNoteWindows().forEach(win => {
         if (!win.open || !win.box || !win.box.offsetWidth) return;
@@ -14441,6 +14482,7 @@ function refitOpenNoteWindowsAfterRotation() {
         applyNoteWindowSize(win, win.box, size);
         fitNoteWindowToScreen(win);
         placeNoteWindow(win, false, note);
+        clampNoteWindowAboveBar(win);
     });
 }
 
@@ -15231,6 +15273,7 @@ function wireNoteWindowResize(win, resizeHandle) {
             withNoteWindow(win, () => updateModalExpandButton(false));
             setExpandedModalFloatingControls(false);
         }
+        delete modalContentBox.dataset.unclampedHeight;
         rememberNoteWindowGeometry(win);
         isIndividualResize = false;
         resizeHandle.classList.remove('individual-resize-active');
@@ -16713,6 +16756,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     // Прозорецът е напълнен и поставен: лентата на отворените бележки вече знае за него (заглавие,
     // снимка, кой е активен) - иначе нов прозорец се появява в лентата чак при следващото вдигане.
     refreshOpenNotesBar();
+    if (win) clampNoteWindowAboveBar(win);
 }
 
 // Изрично излагане на window: минифицираният продукционен билд (Beta/mainn.js) преименува
