@@ -2430,7 +2430,6 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
     if (filename) {
         try { console.time(`fetchFiles_${filename}_Total`); } catch (e) { }
     }
-    const UI_STEP = totalFiles <= 50 ? 1 : Math.max(5, Math.floor(totalFiles / 50));
 
     const downloadWithKick = async (file, attempt = 1) => {
         const controller = new AbortController();
@@ -2465,9 +2464,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
                     const body = await retryResponse.text();
 
                     loadedFiles++;
-                    if (onProgress && (loadedFiles % UI_STEP === 0 || loadedFiles === totalFiles)) {
-                        onProgress(loadedFiles, totalFiles);
-                    }
+                    if (onProgress) onProgress(loadedFiles, totalFiles);
                     return { res: { body }, id: file.id };
                 }
                 throw new Error(`HTTP Error ${response.status}`);
@@ -2478,9 +2475,7 @@ async function fetchFiles(filename, folderId, onProgress, modifiedSince = null) 
                 console.warn(`[DEBUG-LOAD] Content of ${file.id}:`, body.substring(0, 200));
             }
             loadedFiles++;
-            if (onProgress && (loadedFiles % UI_STEP === 0 || loadedFiles === totalFiles)) {
-                onProgress(loadedFiles, totalFiles);
-            }
+            if (onProgress) onProgress(loadedFiles, totalFiles);
             return { res: { body }, id: file.id };
 
         } catch (error) {
