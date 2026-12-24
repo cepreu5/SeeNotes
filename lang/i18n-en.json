@@ -473,6 +473,7 @@
     "bulletListTooltip": "Bulleted list",
     "numberedListTooltip": "Numbered list",
     "pasteFromClipboardTooltip": "Paste from clipboard",
+    "cutToClipboardTooltip": "Cut to clipboard",
     "modalExpandTooltip": "Expand note",
     "modalCollapseTooltip": "Restore normal size",
     "addProfileTooltip": "Add new profile",
@@ -529,16 +530,16 @@
             "text": "/8  or  /paste — Paste copied notes"
         },
         {
+            "cmd": "/9",
+            "text": "/9  or  /adv — Advanced search (normalised)"
+        },
+        {
             "cmd": "/%",
             "text": "/%number — Zoom (e.g. /%50)"
         },
         {
             "cmd": "/0",
             "text": "/0  or  /wipe — Erase data and close tab"
-        },
-        {
-            "cmd": "/9",
-            "text": "/9  or  /adv — Advanced search (normalised)"
         }
     ],
     "wipeConfirmationPrompt": "Enter confirmation code {code} to wipe all data:",

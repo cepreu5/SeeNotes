@@ -416,12 +416,22 @@
                         title="Copy content"></button>
                     <button data-mwid="paste-modal-btn" class="nw-paste-modal-btn"
                         data-key-title="pasteFromClipboardTooltip" title="Paste from clipboard" style="display: none;">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="8" y="3" width="8" height="4" rx="1"></rect>
-                            <path d="M7 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"></path>
-                            <path d="M13 13h8"></path>
-                            <path d="m18 9 4 4-4 4"></path>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="1.75">
+                            <path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5z" />
+                            <polyline points="14 3.5 14 8.5 18.5 8.5" />
+                            <line x1="3.5" y1="14.5" x2="12.5" y2="14.5" />
+                            <polyline points="9.8 11.8 12.5 14.5 9.8 17.2" />
+                        </svg>
+                    </button>
+                    <button data-mwid="cut-modal-btn" class="nw-cut-modal-btn"
+                        data-key-title="cutToClipboardTooltip" title="Cut to clipboard" style="display: none;">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="1.75">
+                            <circle cx="6.5" cy="17.5" r="2.8" />
+                            <circle cx="17.5" cy="17.5" r="2.8" />
+                            <line x1="8.7" y1="15.3" x2="18.5" y2="4.5" />
+                            <line x1="15.3" y1="15.3" x2="5.5" y2="4.5" />
                         </svg>
                     </button>
                     <button data-mwid="delete-modal-btn" class="nw-delete-modal-btn" data-key-title="deleteNoteTooltip"

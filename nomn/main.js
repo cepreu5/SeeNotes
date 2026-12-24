@@ -15207,6 +15207,31 @@ function wireNoteWindow(win) {
         });
     }
 
+    const cutModalBtn = pick('cut-modal-btn');
+    if (cutModalBtn) {
+        cutModalBtn.style.display = 'none';
+        cutModalBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        cutModalBtn.addEventListener('click', async () => {
+            const textarea = getActiveModalEditor();
+            if (!textarea) return;
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            if (start === undefined || end === undefined || start === end) return;
+            const selectedText = textarea.value.slice(start, end);
+            try {
+                if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                await navigator.clipboard.writeText(selectedText);
+                textarea.setRangeText('', start, end, 'start');
+                textarea.focus();
+                textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                scrollCaretIntoView(textarea);
+            } catch (error) {
+                console.warn('Failed to cut to clipboard:', error);
+                showToast((typeof _ === 'function' && _('errorCopyFailed')) || 'Failed to copy content.');
+            }
+        });
+    }
+
     const closeBtn = el.querySelector('.modal-close');
     if (closeBtn) {
         closeBtn.addEventListener('click', async () => {
@@ -15214,6 +15239,7 @@ function wireNoteWindow(win) {
             el.classList.remove('visible');
             if (win.copyBtn) win.copyBtn.style.display = 'flex';
             if (pasteModalBtn) pasteModalBtn.style.display = 'none';
+            if (cutModalBtn) cutModalBtn.style.display = 'none';
             el.classList.remove('popup-mode');
         });
     }
@@ -16758,6 +16784,8 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     copyBtn.innerHTML = copyIconSvg;
     const pasteModalBtn = document.getElementById('paste-modal-btn');
     if (pasteModalBtn) pasteModalBtn.style.display = 'none';
+    const cutModalBtn = document.getElementById('cut-modal-btn');
+    if (cutModalBtn) cutModalBtn.style.display = 'none';
     // --- Логика за навигация между бележките ---
     const prevBtn = document.getElementById('prev-note-btn');
     const nextBtn = document.getElementById('next-note-btn');
@@ -17565,9 +17593,9 @@ function renderCommandsHelpPopup() {
         { cmd: '/6', text: '/6  or  /norm — Exit expanded mode' },
         { cmd: '/7', text: '/7  or  /ex — Enter expanded mode' },
         { cmd: '/8', text: '/8  or  /paste — Paste copied notes' },
+        { cmd: '/9', text: '/9  or  /adv — Advanced search (normalised)' },
         { cmd: '/%', text: '/%number — Zoom (e.g. /%50)' },
-        { cmd: '/0', text: '/0  or  /wipe — Erase data and close tab' },
-        { cmd: '/9', text: '/9  or  /adv — Advanced search (normalised)' }
+        { cmd: '/0', text: '/0  or  /wipe — Erase data and close tab' }
     ];
     const rawList = (typeof _ === 'function') ? _('searchCommandsList') : null;
     const commandsList = (Array.isArray(rawList) && rawList.length > 0) ? rawList : defaultList;
@@ -32198,6 +32226,8 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     if (numberedBtn) numberedBtn.style.display = 'flex';
     const pasteModalBtn = document.getElementById('paste-modal-btn');
     if (pasteModalBtn) pasteModalBtn.style.display = 'flex';
+    const cutModalBtn = document.getElementById('cut-modal-btn');
+    if (cutModalBtn) cutModalBtn.style.display = 'flex';
 
     // Какво показва редакторът в момента на отваряне. Отварянето подравнява таблиците (plan 9), така
     // че текстът тук се различава от записания, без потребителят да е пипал нищо. Затова отметката за
@@ -36068,6 +36098,8 @@ function previewEditedNote() {
         if (colorBtnPreview) colorBtnPreview.style.display = 'none';
         const pasteBtnPreview = document.getElementById('paste-modal-btn');
         if (pasteBtnPreview) pasteBtnPreview.style.display = 'none';
+        const cutBtnPreview = document.getElementById('cut-modal-btn');
+        if (cutBtnPreview) cutBtnPreview.style.display = 'none';
         const attachBtnPreview = document.getElementById('note-attach-btn');
         if (attachBtnPreview) attachBtnPreview.style.display = 'none';
         const dupBtn = document.getElementById('note-duplicate-btn');
@@ -36101,6 +36133,8 @@ function disableNoteEditing(modalBodyElem) {
     if (colorBtn) colorBtn.style.display = 'none';
     const pasteModalBtn = document.getElementById('paste-modal-btn');
     if (pasteModalBtn) pasteModalBtn.style.display = 'none';
+    const cutModalBtn = document.getElementById('cut-modal-btn');
+    if (cutModalBtn) cutModalBtn.style.display = 'none';
     const imgBgrdEnabled = localStorage.getItem('imgBgrd') === 'true';
     const modalContentBox = document.querySelector('#content-modal .modal-content-box');
     if (modalContentBox) {

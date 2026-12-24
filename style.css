@@ -1242,6 +1242,7 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: text-bottom;
+    text-indent: 0;
     cursor: pointer;
 }
 
@@ -1259,6 +1260,7 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: text-bottom;
+    text-indent: 0;
 }
 
 /* Линк към картинка на самостоятелен ред: показва се като снимка в ширината на бележката, а целият
@@ -3029,7 +3031,8 @@ code {
     background-color: #b0c4d8;
 }
 
-#scaleSlider {
+#scaleSlider,
+.cx-cp-slider {
     appearance: none;
     flex-grow: 1;
     height: 5px;
@@ -3039,13 +3042,110 @@ code {
     outline: none;
 }
 
-#scaleSlider::-webkit-slider-thumb {
+#scaleSlider::-webkit-slider-thumb,
+.cx-cp-slider::-webkit-slider-thumb {
     appearance: none;
     width: 15px;
     height: 15px;
     background-color: #17202a;
     border-radius: 50%;
     cursor: pointer;
+}
+
+.cx-cp-slider::-moz-range-thumb {
+    width: 15px;
+    height: 15px;
+    background-color: #17202a;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.cx-cp-popup {
+    position: fixed;
+    z-index: 10050;
+    width: 260px;
+    max-width: calc(100vw - 16px);
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    box-sizing: border-box;
+    font-family: inherit;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.cx-cp-swatch {
+    height: 48px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    margin-bottom: 12px;
+}
+
+.cx-cp-controls {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.cx-cp-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #333;
+}
+
+.cx-cp-row span {
+    width: 16px;
+    text-align: center;
+}
+
+.cx-cp-mode-btn {
+    padding: 5px 7px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.cx-cp-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cx-cp-hex {
+    width: 86px;
+    font-family: monospace;
+    font-size: 14px;
+    padding: 5px 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.cx-cp-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.cx-cp-btn {
+    padding: 5px 10px;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: #f5f5f5;
+    color: #222;
+    cursor: pointer;
+}
+
+.cx-cp-btn.is-primary {
+    background: #4a90e2;
+    border-color: #4a90e2;
+    color: #fff;
 }
 
 #scaleValue {
@@ -4240,7 +4340,7 @@ body.selection-locked .note.active-selection-note .note-content {
     pointer-events: auto;
     z-index: 10001;
     flex-wrap: wrap;
-    border-top: 1px solid rgba(0, 0, 0, 0.05);
+    border-top: 1px solid rgba(0, 0, 0, 1);
     /* Slight separation */
 }
 
@@ -4308,7 +4408,7 @@ body.selection-locked .note.active-selection-note .note-content {
     grid-row: 2;
     margin-top: 8px;
     padding-bottom: 8px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.18);
+    border-bottom: 1px solid rgba(0, 0, 0, 1);
     pointer-events: auto;
     overflow-x: auto;
     overflow-y: hidden;
@@ -4832,8 +4932,18 @@ body.selection-locked .note.active-selection-note .note-content {
     background: rgba(0, 0, 0, 0.5);
 }
 
+.reorder-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+}
+
 .reorder-item {
     transition: background 0.2s, transform 0.2s;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .reorder-item:hover {
@@ -4843,7 +4953,32 @@ body.selection-locked .note.active-selection-note .note-content {
 
 .reorder-item:active {
     cursor: grabbing;
-    transform: scale(1.02);
+}
+
+.reorder-handle {
+    width: 40px;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    font-size: 18px;
+    opacity: 0.85;
+    color: #fff;
+    flex-shrink: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.reorder-ghost {
+    position: fixed;
+    z-index: 100001;
+    pointer-events: none;
+    opacity: 0.92;
+    transform: scale(1.03);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    margin: 0 !important;
 }
 
 #create-db-btn {

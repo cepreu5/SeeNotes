@@ -473,6 +473,7 @@
     "bulletListTooltip": "Списък с маркери",
     "numberedListTooltip": "Номериран списък",
     "pasteFromClipboardTooltip": "Постави",
+    "cutToClipboardTooltip": "Изрежи",
     "modalExpandTooltip": "Максимизиране на бележката",
     "modalCollapseTooltip": "Връщане нормален размер",
     "addProfileTooltip": "Добави нов профил",
@@ -529,16 +530,16 @@
             "text": "/8  или  /paste — Поставяне на копираните бележки"
         },
         {
+            "cmd": "/9",
+            "text": "/9  или  /adv — Разширено търсене (нормализирано)"
+        },
+        {
             "cmd": "/%",
             "text": "/%число — Мащабиране (Zoom напр. /%50)"
         },
         {
             "cmd": "/0",
             "text": "/0  или  /wipe — Изтриване на данни и затваряне"
-        },
-        {
-            "cmd": "/9",
-            "text": "/9  или  /adv — Разширено търсене (нормализирано)"
         }
     ],
     "wipeConfirmationPrompt": "Въведете кода за потвърждение {code}, за да изтриете всички данни:",
