@@ -1,0 +1,531 @@
+// TTS бутон в редактора на бележки (проба само в muse/): четене на глас с
+// bgmtts3-fast („Глас БГ“, BRAIN++, модел CC-BY-4.0, Мони Дочев; атрибуция в
+// bgmtts3-fast/NOTICE.md) изцяло в браузъра — текстът не напуска устройството.
+// Отделен модул като ai.js: само DOM, никакви зависимости от main.js (той се
+// минифицира с преименуване на имената).
+//
+// Двигателят и q8 моделът са в bgmtts3-fast/ (измерено на телефона на Сергей
+// 2026-12-24: RTF 1,37× без дупки срещу 0,59× и 7 дупки при bgmtts2q);
+// моделът за ударения и ORT wasm-ът се споделят от tts-engine/. Всичко се
+// зарежда при първо ползване от сървъра на приложението, после от кеша.
+// Двигателят е само за български: бутонът 🔊 се показва само при български
+// интерфейс (localStorage 'language', както го пази main.js).
+//
+// uiState.sp = 1 (изговаряне при отваряне): задържане на 🔊 или Ctrl+клик
+// превключва ключа през window.cxTtsApi (блокът „TTS sp“ в края на main.js);
+// при отваряне main.js праща DOM събитие cx-tts-note-opened с текста.
+// Тук няма зависимости от имена в main.js.
+(function () {
+  'use strict';
+  const ENGINE_URL = 'bgmtts3-fast/js/worker.js';
+  const VOICES = [
+    ['woman', 'Женски глас'],
+    ['man', 'Мъжки глас'],
+    ['woman2', 'Женски глас 2'],
+    ['man2', 'Мъжки глас 2'],
+    ['woman3', 'Женски глас 3'],
+    ['man3', 'Мъжки глас 3'],
+  ];
+  let worker = null;
+  let ready = false;
+  let seq = 0;
+  let job = null; // { id } на текущия synth (цялата бележка наведнъж)
+  let playing = false;
+  let synthDone = false; // worker-ът е върнал done за текущия job
+  let audioCtx = null;
+  let sources = new Set(); // насрочени/свирещи chunk-ове
+  let nextTime = 0; // кога свършва последният насрочен chunk (audioCtx време)
+  let panel = null;
+  let pendingText = '';
+  let synthInFlight = null; // id на synth, чийто done/error още не е дошъл
+  let queuedSynth = null; // текст, чакащ отменения synth да приключи
+
+  // Двигателят е само за български. Езикът на интерфейса се пази от main.js
+  // в localStorage 'language'; без запис - bg/en според езика на браузъра
+  // (същата формула като в index.html за първоначалните преводи).
+  function isBulgarianUi() {
+    const lang =
+      localStorage.getItem('language') ||
+      (navigator.language && navigator.language.startsWith('bg') ? 'bg' : 'en');
+    return lang === 'bg';
+  }
+  function applyButtonVisibility() {
+    const show = isBulgarianUi();
+    document.querySelectorAll('.nw-tts-btn').forEach((btn) => {
+      btn.style.display = show ? '' : 'none';
+    });
+    if (!show && panel) {
+      stopAll();
+      panel.remove();
+      panel = null;
+    }
+  }
+  // Бележките се клонират от шаблон, а езикът може да се смени без
+  // презареждане (setLanguage пише в localStorage и пренаписва DOM-а):
+  // наблюдаваме DOM-а и преоценяваме видимостта при всяка промяна.
+  let visQueued = false;
+  new MutationObserver(() => {
+    if (visQueued) return;
+    visQueued = true;
+    requestAnimationFrame(() => {
+      visQueued = false;
+      applyButtonVisibility();
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'language') applyButtonVisibility();
+  });
+
+  // TTS sp: бележка с uiState.sp = 1 - бутонът стои с тъмен фон и точка.
+  const spStyle = document.createElement('style');
+  spStyle.textContent =
+    '.nw-tts-btn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}' +
+    '.nw-tts-btn.nw-tts-sp-on{background:#33102a!important;color:#fff!important;' +
+    'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}';
+  document.head.appendChild(spStyle);
+
+  const fmtMB = (n) =>
+    n == null ? '?' : (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
+
+  function ensurePanel() {
+    if (panel) return panel;
+    panel = document.createElement('div');
+    panel.id = 'tts-panel';
+    panel.style.cssText =
+      'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
+      'max-width:min(92vw,460px);background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:12px;padding:14px 16px;' +
+      'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+    panel.innerHTML =
+      '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+      '<div id="tts-status"></div>' +
+      '<div style="height:6px;background:#2a3350;border-radius:3px;margin:10px 0;overflow:hidden">' +
+      '<div id="tts-bar" style="height:100%;width:0;background:#48b7a2;transition:width .2s"></div></div>' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      '<select id="tts-voice" style="padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee"></select>' +
+      '<button id="tts-play" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">▶ Прочети</button>' +
+      '<button id="tts-stop" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">■ Спри</button>' +
+      '</div>';
+    document.body.appendChild(panel);
+    const sel = panel.querySelector('#tts-voice');
+    VOICES.forEach(([id, label]) => {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = label;
+      sel.appendChild(o);
+    });
+    const savedVoice = localStorage.getItem('ttsVoice');
+    sel.value = VOICES.some(([id]) => id === savedVoice) ? savedVoice : 'woman';
+    sel.addEventListener('change', () =>
+      localStorage.setItem('ttsVoice', sel.value)
+    );
+    panel.querySelector('#tts-close').addEventListener('click', () => {
+      stopAll();
+      panel.remove();
+      panel = null;
+    });
+    panel.querySelector('#tts-stop').addEventListener('click', stopAll);
+    panel.querySelector('#tts-play').addEventListener('click', () => {
+      if (pendingText) startReading(pendingText);
+    });
+    return panel;
+  }
+
+  function setStatus(text, frac) {
+    ensurePanel();
+    panel.querySelector('#tts-status').textContent = text;
+    if (frac != null)
+      panel.querySelector('#tts-bar').style.width =
+        Math.round(Math.min(1, frac) * 100) + '%';
+  }
+
+  // Проверка за постоянно хранилище ПРЕДИ зареждане/кеширане на модела:
+  // persisted() -> ако е false, persist() -> estimate usage/quota.
+  // Връща { persisted, usage, quota }.
+  async function checkStorage() {
+    const out = { persisted: false, usage: null, quota: null };
+    try {
+      if (navigator.storage && navigator.storage.persisted) {
+        out.persisted = await navigator.storage.persisted();
+        if (!out.persisted && navigator.storage.persist) {
+          out.persisted = await navigator.storage.persist();
+        }
+      }
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        out.usage = est.usage;
+        out.quota = est.quota;
+      }
+    } catch (e) {
+      /* хранилището не отговаря — продължаваме с потвърждение от потребителя */
+    }
+    return out;
+  }
+
+  function initEngine() {
+    if (worker) return;
+    worker = new Worker(ENGINE_URL, { type: 'module' });
+    worker.onmessage = onWorker;
+    worker.onerror = (e) => {
+      const where = e.filename
+        ? ' (' + e.filename.split('/').pop() + ':' + (e.lineno || '?') + ')'
+        : '';
+      setStatus(
+        'Гласът не се зареди: ' + (e.message || 'грешка в браузъра') + where
+      );
+      worker = null; // следващото натискане да опита отново
+      ready = false;
+      synthInFlight = null;
+      queuedSynth = null;
+    };
+    const threads = self.crossOriginIsolated
+      ? Math.min(4, navigator.hardwareConcurrency || 4)
+      : 1;
+    worker.postMessage({
+      type: 'init',
+      model: 'small',
+      tts: 'bgmtts3fq', // bgmtts3-fast q8 моделът в bgmtts3-fast/models/
+      threads,
+    });
+    setStatus('Зареждаме гласа – само първия път…', 0);
+  }
+
+  function onWorker({ data: m }) {
+    if (m.type === 'status') {
+      if (!ready)
+        setStatus(
+          'Зареждаме гласа – само първия път… ' +
+            Math.round((m.frac || 0) * 100) +
+            '%',
+          m.frac
+        );
+    } else if (m.type === 'ready') {
+      ready = true;
+      worker.postMessage({ type: 'stress' }); // моделът за ударения, на заден план
+      setStatus('Гласът е готов.', 1);
+      if (pendingText) startReading(pendingText);
+    } else if (m.type === 'error') {
+      if (m.id != null && synthInFlight === m.id) synthInFlight = null;
+      // Грешка от стар (отменен) synth не трябва да спира текущото четене.
+      if (job && m.id != null && m.id !== job.id) {
+        flushQueuedSynth();
+        return;
+      }
+      queuedSynth = null;
+      stopPlaybackOnly();
+      setStatus('Грешка: ' + m.msg);
+    } else if (m.type === 'chunk') {
+      // Поточно свирене: chunk-ът се насрочва веднага, без да се чака done.
+      if (job && m.id === job.id && playing) {
+        scheduleChunk(m.wav, m.sr);
+        if (m.n) setStatus('Чета…', (m.i + 1) / m.n);
+      }
+    } else if (m.type === 'done') {
+      if (synthInFlight === m.id) synthInFlight = null;
+      if (!job || m.id !== job.id) {
+        // done на отменен synth: чак сега е безопасно да тръгне следващият.
+        flushQueuedSynth();
+        return;
+      }
+      job = null;
+      synthDone = true;
+      maybeFinish();
+    }
+  }
+
+  // Пауза преди нов ред: worker-ът свива новите редове до интервал и
+  // съединява късите парчета (joinMin 20), затова редовете от списък се
+  // сливаха без пауза. Затова всеки ред се завършва с точка, ако няма
+  // пунктуация за край на изречение, а joinMin се сваля на 4: всяко
+  // изречение/ред става отделно парче и получава стандартната endPause
+  // (0,65 s след точка). 4, а не 1, за да не се отделят фрагменти като
+  // „1.“ от номериран списък или „3.“ от десетично число — те се
+  // съединяват със следващото парче.
+  function textForSpeech(text) {
+    return text
+      .replace(/(\d)\.(\d)/g, '$1,$2') // десетични числа/дати: точката не е край на изречение
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/[,;:]+$/, ''))
+      .filter(Boolean)
+      .map((line) => (/[.!?…]["»“”']?$/.test(line) ? line : line + '.'))
+      .join(' ');
+  }
+
+  // Цялата бележка се подава с ЕДИН synth: worker-ът сам я реже на парчета
+  // (pieces) и връща chunk-ове поточно по време на синтеза. Така следващото
+  // парче се синтезира, докато текущото свири, и няма паузи между параграфите.
+  function startReading(text) {
+    pendingText = text;
+    if (!worker || !ready) {
+      ready = false;
+      initEngine();
+      return;
+    }
+    stopPlaybackOnly();
+    playing = true;
+    synthDone = false;
+    nextTime = 0;
+    setStatus('Чета…', null);
+    job = { id: ++seq };
+    // След „Спри“ отмененият synth още може да върви в worker-а. Нов synth
+    // паралелно с него върху същите ONNX сесии увисваше без chunk-ове
+    // („Чета…“, но нищо не се случва), затова чакаме неговия done/error.
+    if (synthInFlight != null) {
+      queuedSynth = text;
+      return;
+    }
+    sendSynth(text);
+  }
+
+  function sendSynth(text) {
+    synthInFlight = job.id;
+    worker.postMessage({
+      type: 'synth',
+      id: job.id,
+      text: textForSpeech(text),
+      params: { joinMin: 4 }, // пауза след всеки ред/изречение (виж textForSpeech)
+      speed: 1,
+      useStress: true,
+      noLex: false,
+      voice: panel.querySelector('#tts-voice').value,
+    });
+  }
+
+  function flushQueuedSynth() {
+    if (queuedSynth == null || synthInFlight != null) return;
+    const text = queuedSynth;
+    queuedSynth = null;
+    if (playing && job && worker && ready) sendSynth(text);
+  }
+
+  // Насрочва chunk веднага след предишния в Web Audio времето. Ако синтезът
+  // изостава (nextTime е в миналото), тръгва почти веднага — дупка само
+  // колкото е закъснението, без застъпване.
+  function scheduleChunk(wav, sr) {
+    if (!wav || !wav.length) return;
+    if (!audioCtx)
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const buf = audioCtx.createBuffer(1, wav.length, sr || 24000);
+    buf.getChannelData(0).set(wav);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    const startAt = Math.max(audioCtx.currentTime + 0.05, nextTime);
+    nextTime = startAt + buf.duration;
+    sources.add(src);
+    src.onended = () => {
+      sources.delete(src);
+      maybeFinish();
+    };
+    src.start(startAt);
+  }
+
+  function maybeFinish() {
+    if (playing && synthDone && sources.size === 0) {
+      playing = false;
+      setStatus('Готово.', 1);
+    }
+  }
+
+  function stopPlaybackOnly() {
+    sources.forEach((src) => {
+      src.onended = null;
+      try {
+        src.stop();
+      } catch (e) {}
+    });
+    sources.clear();
+    nextTime = 0;
+    if (job && worker) worker.postMessage({ type: 'cancel', id: job.id });
+    queuedSynth = null;
+    job = null;
+    synthDone = false;
+    playing = false;
+  }
+
+  function stopAll() {
+    stopPlaybackOnly();
+    if (panel) setStatus('Спряно.', null);
+  }
+
+  // Първо ползване: проверка за persist + estimate, показване на състоянието
+  // и зареждане само ако хранилището е постоянно или потребителят потвърди.
+  async function firstUseConfirm() {
+    ensurePanel();
+    setStatus('Проверявам хранилището…', null);
+    const st = await checkStorage();
+    const lines = [
+      'Четенето на глас работи изцяло на устройството, текстът не се изпраща никъде.',
+      'Първия път се зарежда моделът на гласа (около 33 MB, а заедно с ударенията и двигателя общо около 65 MB) от сървъра на приложението и се кешира в браузъра.',
+      st.persisted
+        ? 'Хранилището на приложението е постоянно — кешът няма да се изтрие сам.'
+        : 'Хранилището НЕ е постоянно — браузърът може да изтрие кеша и моделът да се зарежда отново.',
+      'Заето: ' + fmtMB(st.usage) + ' от ' + fmtMB(st.quota) + '.',
+    ];
+    setStatus(lines.join(' '), 0);
+    const playBtn = panel.querySelector('#tts-play');
+    playBtn.textContent = st.persisted
+      ? '▶ Зареди гласа и прочети'
+      : '▶ Въпреки това зареди и прочети';
+    // startReading се вика от бутона; initEngine тръгва едва след потвърждението.
+  }
+
+  // AudioContext се създава/събужда в жеста на потребителя (клик/отваряне),
+  // иначе autoplay политиката го държи suspended и chunk-овете не тръгват.
+  function primeAudio() {
+    if (!audioCtx)
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  // Общ вход за четене (ръчно и автоматично при отваряне): гласът не се
+  // зарежда без потвърждение - при първо ползване се показва persist панелът.
+  function readText(text) {
+    if (!isBulgarianUi()) return; // двигателят е само за български
+    text = String(text || '').trim();
+    if (!text) {
+      ensurePanel();
+      setStatus('Бележката е празна.', null);
+      return;
+    }
+    pendingText = text;
+    ensurePanel();
+    primeAudio();
+    if (!worker) {
+      firstUseConfirm();
+    } else if (ready) {
+      // Без потребителски жест (напр. отваряне от аларма) звукът може да е
+      // блокиран: не синтезираме на празно, чакаме натискане на ▶.
+      if (audioCtx.state === 'suspended' &&
+          !(navigator.userActivation && navigator.userActivation.isActive)) {
+        panel.querySelector('#tts-play').textContent = '▶ Прочети';
+        setStatus('Бележката се изговаря при отваряне. Натисни ▶, за да я чуеш.', null);
+        return;
+      }
+      startReading(text);
+    } else {
+      setStatus('Гласът още се зарежда…', null);
+    }
+  }
+
+  function noteBodyOf(btn) {
+    const win = btn.closest('.note-window') || document;
+    return win.querySelector('.nw-modal-body');
+  }
+
+  // TTS sp: задържане / Ctrl+клик превключва uiState.sp през cxTtsApi.
+  async function toggleSpeakOnOpen(btn) {
+    const api = window.cxTtsApi;
+    const body = noteBodyOf(btn);
+    ensurePanel();
+    if (!api || !body) {
+      setStatus('Изговарянето при отваряне не е налично тук.', null);
+      return;
+    }
+    const on = await api.toggleSpeakOnOpen(body);
+    if (on === null) {
+      setStatus('Бележката още не е записана — първо я запиши.', null);
+      return;
+    }
+    btn.classList.toggle('nw-tts-sp-on', on);
+    pendingText = (body.innerText || '').trim();
+    if (navigator.vibrate) navigator.vibrate(30);
+    panel.querySelector('#tts-play').textContent = '▶ Прочети';
+    setStatus(
+      on
+        ? 'Бележката ще се изговаря при отваряне.'
+        : 'Изговарянето при отваряне е изключено.',
+      null
+    );
+  }
+
+  // Задържане на мобилно (и с мишка): след 550 ms превключва sp, а кликът
+  // при отпускане се поглъща, за да не тръгне и обикновено четене.
+  let pressTimer = null;
+  let suppressClick = false;
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const btn = e.target.closest('.nw-tts-btn');
+      if (!btn || e.ctrlKey || e.metaKey || !isBulgarianUi()) return;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 800);
+        toggleSpeakOnOpen(btn);
+      }, 550);
+    },
+    true
+  );
+  ['pointerup', 'pointercancel'].forEach((type) =>
+    document.addEventListener(
+      type,
+      () => {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      },
+      true
+    )
+  );
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (e.target.closest('.nw-tts-btn')) e.preventDefault();
+    },
+    true
+  );
+
+  // TTS sp: main.js съобщава отваряне на бележка с uiState.sp = 1.
+  document.addEventListener('cx-tts-note-opened', (e) => {
+    const text =
+      (e.detail && e.detail.text) ||
+      (e.detail && e.detail.windowEl
+        ? (e.detail.windowEl.querySelector('.nw-modal-body') || {}).innerText
+        : '');
+    readText(text);
+  });
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('.nw-tts-btn');
+      if (!btn || !isBulgarianUi()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        toggleSpeakOnOpen(btn);
+        return;
+      }
+      const win = btn.closest('.note-window') || document;
+      const editor =
+        win.querySelector('#note-edit-textarea, textarea') ||
+        document.getElementById('note-edit-textarea');
+      const body = win.querySelector('.nw-modal-body');
+      let selected = '';
+      if (
+        editor &&
+        typeof editor.selectionStart === 'number' &&
+        editor.selectionEnd > editor.selectionStart
+      ) {
+        selected = editor.value
+          .slice(editor.selectionStart, editor.selectionEnd)
+          .trim();
+      }
+      if (!selected) selected = String(window.getSelection() || '').trim();
+      readText(
+        selected ||
+          (editor && editor.value ? editor.value : body ? body.innerText : '')
+      );
+    },
+    true
+  );
+
+  applyButtonVisibility();
+})();

@@ -1,4 +1,9 @@
-const CACHE_NAME = 'nomn-b5.124';
+const CACHE_NAME = 'nomn-b5.125';
+// TTS моделът (bgmtts3-fast q8 ~33 MB + споделени ударения/ORT от tts-engine/)
+// не е в предкеша: тегли се от bgmtts3-fast/ и tts-engine/ при първо ползване
+// на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
+// приложението (иначе моделът щеше да се тегли отново след всяка нова версия).
+const TTS_CACHE = 'cx-tts-model-v1';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -13,6 +18,15 @@ const ASSETS_TO_CACHE = [
   './style.css',
   './main.js',
   './ai.js',
+  './tts.js',
+  './bgmtts3-fast/js/worker.js',
+  './bgmtts3-fast/js/stress.js',
+  './bgmtts3-fast/js/g2p/g2p_bg.js',
+  './bgmtts3-fast/js/g2p/lexicon.js',
+  './bgmtts3-fast/js/g2p/normalize.js',
+  './bgmtts3-fast/js/g2p/text.js',
+  './tts-engine/vendor/ort-1.20.1/ort.wasm.min.mjs',
+  './tts-engine/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs',
   './fs.js',
   './languages.json',
   './lang/i18n-bg.json',
@@ -210,7 +224,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
+          if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== 'bgmtts3-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
             return caches.delete(cacheName);
           }
         })
@@ -439,8 +453,10 @@ self.addEventListener('fetch', (event) => {
   // Адресът на споделянето носи ?share_id= - кешът да го търси без параметрите.
   const hasShareId = new URL(event.request.url).searchParams.has('share_id');
 
+  const ttsPath = new URL(event.request.url).pathname;
+  const isTtsAsset = ttsPath.includes('/tts-engine/') || ttsPath.includes('/bgmtts3-fast/');
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: hasShareId }).then((cachedResponse) => {
+    caches.match(event.request, { ignoreSearch: hasShareId || isTtsAsset }).then((cachedResponse) => {
       // 1. If match in cache, return it
       if (cachedResponse) {
         return cachedResponse;
@@ -448,9 +464,9 @@ self.addEventListener('fetch', (event) => {
 
       // 2. If not in cache, try network
       return fetch(event.request).then((networkResponse) => {
-        if (networkResponse.ok && LAZY_ASSET_URLS.includes(event.request.url)) {
+        if (networkResponse.ok && (LAZY_ASSET_URLS.includes(event.request.url) || isTtsAsset)) {
           const copy = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          caches.open(isTtsAsset ? TTS_CACHE : CACHE_NAME).then(cache => cache.put(event.request, copy));
         }
         return networkResponse;
       }).catch(() => {
