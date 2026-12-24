@@ -1,7 +1,8 @@
-// CX Notes (muse/) copy: JS files copied unchanged from HF Space monydochev/bgmtts2-demo
-// (MIT, Mony Dochev) because HF serves .js as text/plain and module imports refuse it.
-// Only two adaptations, marked "CX Notes adaptation": ROOT points to HF for data/model
-// fetch, and ORT wasmPaths loads the .mjs same-origin, the .wasm from HF.
+// CX Notes (muse/) copy: engine, models and data copied unchanged from HF Space
+// monydochev/bgmtts2-demo (MIT, Mony Dochev) into tts-engine/ and served same-origin
+// (HF was slow and serves .js as text/plain, which module imports refuse).
+// Adaptations are marked "CX Notes adaptation": ROOT is the tts-engine/ folder and
+// ORT wasmPaths loads both .mjs and .wasm same-origin.
 // bgmtts2 in the browser: text -> stress -> IPA -> text.onnx + decoder.onnx -> 24 kHz audio, all in this worker.
 // Readable source (2026-12-05). Every rule after the model is a parameter in P (defaults = what the demo plays);
 // a "synth" message may carry {params} to override them for that call, and {info: true} to get back where the text
@@ -58,8 +59,9 @@ const VTAG = /\[\s*(мъж\s?2|жена\s?[23]|man2|woman[23]|мъжки|мъж|
 const tagVoice = t => (t = t.toLowerCase().replace(/\s/g, ""), /^(мъж2|man2)$/.test(t) ? "man2" : /^(жена2|woman2)$/.test(t) ? "woman2" : /^(жена3|woman3)$/.test(t) ? "woman3" : /^(мъжки|мъж|man)$/.test(t) ? "man" : "woman");
 const post = (m, tr) => self.postMessage(m, tr || []);
 const status = (text, frac) => post({type: "status", text, frac});
-// CX Notes adaptation: data and models are fetched from HF (fetch + CORS is fine there)
-const ROOT = new URL("https://huggingface.co/spaces/monydochev/bgmtts2-demo/resolve/main/"), G2PV = "20261205b";
+// CX Notes adaptation: data and models live in tts-engine/ next to this worker
+// (js/worker.js -> ../), same-origin; the service worker caches them on first use.
+const ROOT = new URL("../", import.meta.url), G2PV = "20261205b";
 // model files keep their names between releases and the hosts send max-age=86400: without a version in the URL a
 // browser kept the 0.3 files (4 voices) under 0.4 (bg-reader, 2026-12-05). Bump MV with every new model.
 const MV = "040", mv = u => u + (u.includes("?") ? "&" : "?") + "v=" + MV;
@@ -351,7 +353,7 @@ async function synth({id, text, speed, useStress, noLex, voice, params: over, in
 async function init({threads, model, tts}) {
   const t0 = performance.now();
   stressModel = model;
-  // CX Notes adaptation: .mjs same-origin (HF text/plain breaks import), .wasm from HF
+  // CX Notes adaptation: .mjs and .wasm both same-origin from tts-engine/vendor/
   ort.env.wasm.wasmPaths = {
     mjs: new URL("../vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs", import.meta.url).href,
     wasm: new URL("vendor/ort-1.20.1/ort-wasm-simd-threaded.wasm", ROOT).href,
