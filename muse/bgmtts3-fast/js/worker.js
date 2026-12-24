@@ -1,5 +1,7 @@
 // CX Notes (muse/bgmtts3-fast) copy from HF Space monydochev/bgmtts3-fast-demo (model CC-BY-4.0, Mony Dochev).
-// Adaptations marked "CX Notes adaptation": ORT + stress model + symbols shared with ../tts-engine/ (no 44 MB duplicate),
+// Adaptations marked "CX Notes adaptation": ORT + stress model shared with ../tts-engine/ (no 44 MB duplicate).
+// symbols.json is NOT shared: bgmtts3-fast has its own table (ʦ at 122, where bgmtts2 has ʘ) —
+// sharing the bgmtts2 table silently dropped every ц from the speech.
 // only the q8 model (bgmtts3fq) is included (fp16 sound.onnx is 32.5 MB, over the GitHub web-upload limit).
 // bgmtts3-fast in the browser: text -> stress -> IPA -> text.onnx + sound.onnx -> 24 kHz audio, all in this worker.
 // Built by fast/build_space.py from the bgmtts3 demo's worker. Mirrors bgmtts3_fast/tts.py.
@@ -79,7 +81,7 @@ const tagVoice = t => {
 const post = (m, tr) => self.postMessage(m, tr || []);
 const status = (text, frac) => post({type: "status", text, frac});
 const ROOT = new URL("../", import.meta.url), G2PV = "20261210c";
-const SHARED = new URL("../../tts-engine/", import.meta.url); // CX Notes adaptation: stress model + symbols shared
+const SHARED = new URL("../../tts-engine/", import.meta.url); // CX Notes adaptation: stress model shared (symbols.json is our own, see header)
 const MV = "1797604108", mv = u => u + (u.includes("?") ? "&" : "?") + "v=" + MV;
 
 async function fetchBytes(url, onProg) {
@@ -332,7 +334,7 @@ async function init({threads, model, tts}) {
   ];
   const [lexB, acrB, multiB, vocB, sym] = await Promise.all([
     ...files.map(([u]) => fetchBytes(u)),
-    fetch(new URL("models/symbols.json?v=" + G2PV, SHARED)).then(r => r.json()),
+    fetch(new URL("models/symbols.json?v=" + G2PV, ROOT)).then(r => r.json()), // CX Notes adaptation: own symbols (ʦ), not the shared bgmtts2 table
   ]);
   SYM_LIST = sym;
   SYM = new Map(sym.map((s, i) => [s, i]));
