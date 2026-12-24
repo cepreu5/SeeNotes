@@ -16480,7 +16480,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         const noteDuplicateBtn = document.createElement('div');
         noteDuplicateBtn.id = 'note-duplicate-btn';
         // Use a custom SVG to match the scale and style of other footer buttons
-        noteDuplicateBtn.innerHTML = '📑'; // проба: емотикона вместо SVG в долния тулбар
+        noteDuplicateBtn.innerHTML = '📒'; // проба: емотикона вместо SVG в долния тулбар
         noteDuplicateBtn.className = 'modal-footer-btn';
         noteDuplicateBtn.title = _('copyNoteTooltip') || 'Copy note';
         noteDuplicateBtn.addEventListener('click', async (e) => {
