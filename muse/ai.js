@@ -14,7 +14,8 @@
     aiEmptyNote: 'Бележката е празна.',
     aiConfirmSelected: 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет',
     aiConfirmNote: 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет',
-    aiWaiting: 'Чакам отговор от модела...',
+    aiWaiting: 'Чакам отговор от модела ',
+    aiAnsweredBy: 'Отговор от модела ',
     aiErrorStatus: 'Грешка: ',
     aiConnectionError: 'Грешка при връзката: '
   };
@@ -22,6 +23,17 @@
     const lang = (localStorage.getItem('language') || 'en').toLowerCase();
     return (lang.startsWith('bg') && BG_STRINGS[key]) ? BG_STRINGS[key] : fallback;
   };
+  // Същата проверка като в сървърната функция, за да се покаже името на
+  // модела още докато се чака отговорът.
+  const BGGPT_MODEL = 'BgGPT-4-Q3.8-27B';
+  const OPENROUTER_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
+  function expectedModel(text, mode) {
+    const cyrillic = (text.match(/[\u0400-\u04FF]/g) || []).length;
+    const latin = (text.match(/[A-Za-z]/g) || []).length;
+    return mode !== 'translate' && cyrillic > 0 && cyrillic > latin
+      ? BGGPT_MODEL
+      : OPENROUTER_MODEL;
+  }
   function box() {
     let b = document.getElementById('ai-result-box');
     if (!b) {
@@ -190,7 +202,8 @@
       confirmSend(message, () =>
       menu(btn, async (mode) => {
         btn.disabled = true;
-        show(t('aiWaiting', 'Waiting for model response...'), false);
+        const waitingModel = expectedModel(text, mode);
+        show(t('aiWaiting', 'Waiting for response from model ') + waitingModel + '...', false);
         try {
           const r = await fetch('/.netlify/functions/ai', {
             method: 'POST',
@@ -199,8 +212,14 @@
           });
           const data = await r.json().catch(() => ({}));
           lastResult = data.result || '';
+          // Ако сървърът е паднал обратно на другия модел, казваме кой
+          // реално е отговорил. lastResult остава само резултатът.
+          const answeredBy =
+            data.result && data.model && data.model !== waitingModel
+              ? t('aiAnsweredBy', 'Response from model ') + data.model + ':\n\n'
+              : '';
           show(
-            data.result || data.error || t('aiErrorStatus', 'Error: ') + r.status,
+            answeredBy + (data.result || data.error || t('aiErrorStatus', 'Error: ') + r.status),
             Boolean(data.result)
           );
         } catch (err) {
