@@ -101,7 +101,7 @@ const sec = t0 => ((performance.now() - t0) / 1e3).toFixed(1).replace(".", ",");
 
 // ---- bgmtts3-fast: two graphs (text -> hidden states + durations, sound -> waveform). Mirrors bgmtts3_fast/tts.py.
 const HOP = 256;
-async function loadTTS(name, t0 = performance.now()) {
+async function loadTTS(name, t0 = performance.now(), deferReady = false) { // CX Notes adaptation: deferReady при init
   const key = MODELS[name] ? name : "bgmtts3fq", files = MODELS[key], total = files.reduce((a, f) => a + f[1], 0), got = files.map(() => 0);
   const bytes = await Promise.all(files.map(([u], i) => fetchBytes(mv(u), g => {
     got[i] = g; status("Тегля модела…", Math.min(0.95, 0.95 * got.reduce((a, x) => a + x, 0) / total));
@@ -110,7 +110,8 @@ async function loadTTS(name, t0 = performance.now()) {
   for (const s of [textSess, soundSess]) try { s && await s.release(); } catch {}
   textSess = await ort.InferenceSession.create(bytes[0]);
   soundSess = await ort.InferenceSession.create(bytes[1]);
-  post({type: "ready", secs: sec(t0), voices: VOICES, model: key, defaults: DEFAULTS});
+  if (!deferReady) post({type: "ready", secs: sec(t0), voices: VOICES, model: key, defaults: DEFAULTS});
+  return key;
 }
 
 // the vocoder's noise: the same for every sentence, so the same text always sounds the same
@@ -326,7 +327,14 @@ async function init({threads, model, tts}) {
   const multi = parseMultiLex(new TextDecoder().decode(await gunzip(multiB)));
   g2p = createG2P({lex, enIpa: EN_CACHE, multi, acr: {bg: new Map(Object.entries(acr.bg)), latin: new Map(Object.entries(acr.latin))}});
   g2p.textToIpa("Проба.");
-  await loadTTS(tts, t0);
+  // CX Notes adaptation: моделът за ударения се зарежда УСПОРЕДНО с TTS
+  // модела и ready се праща чак когато и двата са готови. Преди ready
+  // идваше веднага след TTS модела, а ударенията се зареждаха на заден
+  // план и първото четене ги чакаше вътре в „Подготвям…“.
+  const stressReady = ensureStress().catch(() => {});
+  const key = await loadTTS(tts, t0, true);
+  await stressReady;
+  post({type: "ready", secs: sec(t0), voices: VOICES, model: key, defaults: DEFAULTS});
 }
 
 // CX Notes adaptation: synth заявките се изпълняват една след друга. Без това
