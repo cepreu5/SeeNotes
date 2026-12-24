@@ -1,4 +1,8 @@
-const CACHE_NAME = 'muse-tts-4';
+const CACHE_NAME = 'muse-tts-5';
+// TTS моделът (~45 MB) не е в предкеша: тегли се от tts-engine/ при първо ползване
+// на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
+// приложението (иначе моделът щеше да се тегли отново след всяка нова версия).
+const TTS_CACHE = 'cx-tts-model-v1';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -223,7 +227,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
+          if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== 'bgmtts2-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
             return caches.delete(cacheName);
           }
         })
@@ -452,8 +456,9 @@ self.addEventListener('fetch', (event) => {
   // Адресът на споделянето носи ?share_id= - кешът да го търси без параметрите.
   const hasShareId = new URL(event.request.url).searchParams.has('share_id');
 
+  const isTtsAsset = new URL(event.request.url).pathname.includes('/tts-engine/');
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: hasShareId }).then((cachedResponse) => {
+    caches.match(event.request, { ignoreSearch: hasShareId || isTtsAsset }).then((cachedResponse) => {
       // 1. If match in cache, return it
       if (cachedResponse) {
         return cachedResponse;
@@ -461,9 +466,9 @@ self.addEventListener('fetch', (event) => {
 
       // 2. If not in cache, try network
       return fetch(event.request).then((networkResponse) => {
-        if (networkResponse.ok && LAZY_ASSET_URLS.includes(event.request.url)) {
+        if (networkResponse.ok && (LAZY_ASSET_URLS.includes(event.request.url) || isTtsAsset)) {
           const copy = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          caches.open(isTtsAsset ? TTS_CACHE : CACHE_NAME).then(cache => cache.put(event.request, copy));
         }
         return networkResponse;
       }).catch(() => {

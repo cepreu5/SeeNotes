@@ -16571,7 +16571,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             });
         } else {
             // Standard edit button
-            editBtn.innerHTML = '✏️'; // проба: емотикона вместо SVG в долния тулбар
+            editBtn.innerHTML = '📝'; // проба: емотикона вместо SVG в долния тулбар (знакът на Coding Muse)
             editBtn.title = _('editNoteTooltip') || "Edit note";
             editBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
