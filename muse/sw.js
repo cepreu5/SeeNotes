@@ -1,4 +1,4 @@
-const CACHE_NAME = 'muse-tts-9';
+const CACHE_NAME = 'muse-tts-10';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + споделени ударения/ORT от tts-engine/)
 // не е в предкеша: тегли се от bgmtts3-fast/ и tts-engine/ при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
