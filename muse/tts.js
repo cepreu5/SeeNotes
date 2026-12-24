@@ -1,14 +1,13 @@
 // TTS бутон в редактора на бележки (проба само в muse/): четене на глас с
-// bgmtts („Глас БГ“, BRAIN++, MIT, Мони Дочев) изцяло в браузъра — текстът не
-// напуска устройството. Отделен модул като ai.js: само DOM, никакви
-// зависимости от main.js (той се минифицира с преименуване на имената).
+// bgmtts3-fast („Глас БГ“, BRAIN++, модел CC-BY-4.0, Мони Дочев; атрибуция в
+// bgmtts3-fast/NOTICE.md) изцяло в браузъра — текстът не напуска устройството.
+// Отделен модул като ai.js: само DOM, никакви зависимости от main.js (той се
+// минифицира с преименуване на имената).
 //
-// JS файловете на двигателя са копирани в tts-engine/ (MIT, Мони Дочев,
-// HF Space monydochev/bgmtts2-demo — същият двигател като в демото на
-// brainplusplus.bg). Причина: HF сервира .js с Content-Type: text/plain и
-// браузърът отказва module import оттам (blob worker-ът не тръгваше).
-// Моделите, g2p данните и wasm-ът са копирани в tts-engine/ и се зареждат
-// при първо ползване от сървъра на приложението, после от кеша на браузъра.
+// Двигателят и q8 моделът са в bgmtts3-fast/ (измерено на телефона на Сергей
+// 2026-12-24: RTF 1,37× без дупки срещу 0,59× и 7 дупки при bgmtts2q);
+// моделът за ударения и ORT wasm-ът се споделят от tts-engine/. Всичко се
+// зарежда при първо ползване от сървъра на приложението, после от кеша.
 // Двигателят е само за български: бутонът 🔊 се показва само при български
 // интерфейс (localStorage 'language', както го пази main.js).
 //
@@ -18,13 +17,14 @@
 // Тук няма зависимости от имена в main.js.
 (function () {
   'use strict';
-  const ENGINE_URL = 'tts-engine/js/worker.js';
+  const ENGINE_URL = 'bgmtts3-fast/js/worker.js';
   const VOICES = [
     ['woman', 'Женски глас'],
     ['man', 'Мъжки глас'],
     ['woman2', 'Женски глас 2'],
     ['man2', 'Мъжки глас 2'],
     ['woman3', 'Женски глас 3'],
+    ['man3', 'Мъжки глас 3'],
   ];
   let worker = null;
   let ready = false;
@@ -114,7 +114,8 @@
       o.textContent = label;
       sel.appendChild(o);
     });
-    sel.value = localStorage.getItem('ttsVoice') || 'woman';
+    const savedVoice = localStorage.getItem('ttsVoice');
+    sel.value = VOICES.some(([id]) => id === savedVoice) ? savedVoice : 'woman';
     sel.addEventListener('change', () =>
       localStorage.setItem('ttsVoice', sel.value)
     );
@@ -183,7 +184,7 @@
     worker.postMessage({
       type: 'init',
       model: 'small',
-      tts: 'bgmtts2q',
+      tts: 'bgmtts3fq', // bgmtts3-fast q8 моделът в bgmtts3-fast/models/
       threads,
     });
     setStatus('Зареждаме гласа – само първия път…', 0);
@@ -356,7 +357,7 @@
     const st = await checkStorage();
     const lines = [
       'Четенето на глас работи изцяло на устройството, текстът не се изпраща никъде.',
-      'Първия път се зарежда моделът на гласа (около 44 MB) от сървъра на приложението и се кешира в браузъра.',
+      'Първия път се зарежда моделът на гласа (около 33 MB, а заедно с ударенията и двигателя общо около 65 MB) от сървъра на приложението и се кешира в браузъра.',
       st.persisted
         ? 'Хранилището на приложението е постоянно — кешът няма да се изтрие сам.'
         : 'Хранилището НЕ е постоянно — браузърът може да изтрие кеша и моделът да се зарежда отново.',

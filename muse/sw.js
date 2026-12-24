@@ -1,5 +1,6 @@
-const CACHE_NAME = 'muse-tts-6';
-// TTS моделът (~45 MB) не е в предкеша: тегли се от tts-engine/ при първо ползване
+const CACHE_NAME = 'muse-tts-7';
+// TTS моделът (bgmtts3-fast q8 ~33 MB + споделени ударения/ORT от tts-engine/)
+// не е в предкеша: тегли се от bgmtts3-fast/ и tts-engine/ при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
 // приложението (иначе моделът щеше да се тегли отново след всяка нова версия).
 const TTS_CACHE = 'cx-tts-model-v1';
@@ -18,12 +19,12 @@ const ASSETS_TO_CACHE = [
   './main.js',
   './ai.js',
   './tts.js',
-  './tts-engine/js/worker.js',
-  './tts-engine/js/stress.js',
-  './tts-engine/js/g2p/g2p_bg.js',
-  './tts-engine/js/g2p/lexicon.js',
-  './tts-engine/js/g2p/normalize.js',
-  './tts-engine/js/g2p/text.js',
+  './bgmtts3-fast/js/worker.js',
+  './bgmtts3-fast/js/stress.js',
+  './bgmtts3-fast/js/g2p/g2p_bg.js',
+  './bgmtts3-fast/js/g2p/lexicon.js',
+  './bgmtts3-fast/js/g2p/normalize.js',
+  './bgmtts3-fast/js/g2p/text.js',
   './tts-engine/vendor/ort-1.20.1/ort.wasm.min.mjs',
   './tts-engine/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs',
   './smart.html',
@@ -227,7 +228,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== 'bgmtts2-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
+          if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== 'bgmtts2-stress-v1' && cacheName !== 'bgmtts3-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
             return caches.delete(cacheName);
           }
         })
@@ -456,7 +457,8 @@ self.addEventListener('fetch', (event) => {
   // Адресът на споделянето носи ?share_id= - кешът да го търси без параметрите.
   const hasShareId = new URL(event.request.url).searchParams.has('share_id');
 
-  const isTtsAsset = new URL(event.request.url).pathname.includes('/tts-engine/');
+  const ttsPath = new URL(event.request.url).pathname;
+  const isTtsAsset = ttsPath.includes('/tts-engine/') || ttsPath.includes('/bgmtts3-fast/');
   event.respondWith(
     caches.match(event.request, { ignoreSearch: hasShareId || isTtsAsset }).then((cachedResponse) => {
       // 1. If match in cache, return it
