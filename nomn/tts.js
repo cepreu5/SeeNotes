@@ -29,7 +29,7 @@
   let worker = null;
   let ready = false;
   let seq = 0;
-  let job = null; // { id } на текущия synth (цялата бележка наведнъж)
+  let job = null; // { id, useBuffer } на текущия synth (цялата бележка наведнъж)
   let playing = false;
   let synthDone = false; // worker-ът е върнал done за текущия job
   let audioCtx = null;
@@ -89,8 +89,23 @@
   const fmtMB = (n) =>
     n == null ? '?' : (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
 
+  // Буфер от 1 парче: изключен по подразбиране (подготовката отнема време),
+  // включва се с чекбокса в панела; стойността се пази в localStorage и се
+  // проверява при всяко изговаряне.
+  function bufferEnabled() {
+    return localStorage.getItem('ttsBuffer') === '1';
+  }
+  function syncBufferCheckbox() {
+    if (!panel) return;
+    const cb = panel.querySelector('#tts-buffer');
+    if (cb) cb.checked = bufferEnabled();
+  }
+
   function ensurePanel() {
-    if (panel) return panel;
+    if (panel) {
+      syncBufferCheckbox();
+      return panel;
+    }
     panel = document.createElement('div');
     panel.id = 'tts-panel';
     panel.style.cssText =
@@ -105,6 +120,7 @@
       '<div id="tts-bar" style="height:100%;width:0;background:#48b7a2;transition:width .2s"></div></div>' +
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       '<select id="tts-voice" style="padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee"></select>' +
+      '<label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="tts-buffer"> Буфер</label>' +
       '<button id="tts-play" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">▶ Прочети</button>' +
       '<button id="tts-stop" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">■ Спри</button>' +
       '</div>';
@@ -120,6 +136,11 @@
     sel.value = VOICES.some(([id]) => id === savedVoice) ? savedVoice : 'woman';
     sel.addEventListener('change', () =>
       localStorage.setItem('ttsVoice', sel.value)
+    );
+    const bufferCb = panel.querySelector('#tts-buffer');
+    bufferCb.checked = bufferEnabled();
+    bufferCb.addEventListener('change', () =>
+      localStorage.setItem('ttsBuffer', bufferCb.checked ? '1' : '0')
     );
     panel.querySelector('#tts-close').addEventListener('click', () => {
       stopAll();
@@ -219,12 +240,14 @@
       stopPlaybackOnly();
       setStatus('Грешка: ' + m.msg);
     } else if (m.type === 'chunk') {
-      // Буфер от 1 парче: първото се задържа, докато дойде второто, за да
-      // има синтезът преднина и малките закъснения да не се чуват като
-      // паузи. При едно-единствено парче свиренето тръгва веднага след него.
+      // Буфер от 1 парче (само ако чекбоксът „Буфер“ е включен за това
+      // изговаряне): първото се задържа, докато дойде второто, за да има
+      // синтезът преднина и малките закъснения да не се чуват като паузи.
+      // При едно-единствено парче свиренето тръгва веднага след него.
+      // Без буфер свиренето тръгва с първото парче, без подготовка.
       if (job && m.id === job.id && playing) {
         const frac = m.n ? (m.i + 1) / m.n : null;
-        if (!playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
+        if (job.useBuffer && !playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
           pendingChunks.push([m.wav, m.sr]);
           setStatus('Подготвям…', frac);
         } else {
@@ -282,8 +305,10 @@
     nextTime = 0;
     pendingChunks = [];
     playbackStarted = false;
-    setStatus('Подготвям…', null);
-    job = { id: ++seq };
+    // Проверката за буфера е при всяко изговаряне, от localStorage.
+    const useBuffer = bufferEnabled();
+    setStatus(useBuffer ? 'Подготвям…' : 'Чета…', null);
+    job = { id: ++seq, useBuffer };
     // След „Спри“ отмененият synth още може да върви в worker-а. Нов synth
     // паралелно с него върху същите ONNX сесии увисваше без chunk-ове
     // („Чета…“, но нищо не се случва), затова чакаме неговия done/error.
