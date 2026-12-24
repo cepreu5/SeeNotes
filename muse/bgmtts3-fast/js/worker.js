@@ -280,13 +280,21 @@ async function synth({id, text, speed, useStress, noLex, voice, params: over, in
   for (const m of text.matchAll(VTAG)) { push(v, text.slice(last, m.index)); v = tagVoice(m[1]); last = m.index + m[0].length; }
   push(v, text.slice(last));
   if (!phon) for (const g of segs) g.s = aloneText(g.s) ?? g.s;
-  if (useStress && !phon) {
+  // CX Notes adaptation: ударенията се поставят парче по парче, в ритъма на
+  // синтеза, не за целия текст в началото. Преди при дълга бележка моделът за
+  // ударения минаваше през всички изречения, преди да тръгне първото парче, и
+  // чакането растеше линейно с дължината. Парчетата се режат по край на
+  // изречение (.!?…), а моделът за ударения и без това работи изречение по
+  // изречение вътре в prepare(), така че контекстът и резултатът не се менят.
+  // whole/ipaOnly запазват стария път (там резултатът така или иначе е наведнъж).
+  const stressPerPiece = useStress && !phon && !whole && !ipaOnly;
+  if (useStress && !phon && !stressPerPiece) {
     const sts = [];
     for (const g of segs) { if (stopped()) return post({type: "done", id, stopped: true}); const st = await stressText(g.s, !!noLex); g.s = st.voice ?? st.text; delete st.voice; sts.push({v: g.v, st}); }
     post({type: "stress", id, st: sts});
   }
   const ss = segs.flatMap(g => (phon ? g.s.split(/\n+/).map(x => x.trim()).filter(Boolean) : whole ? [g.s] : pieces(g.s, p))
-    .map(s => ({s, v: g.v, ipa: phon ? s : undefined})));
+    .map(s => ({s, v: g.v, ipa: phon ? s : undefined, needStress: stressPerPiece})));
   if (ipaOnly) {
     for (const x of ss) if (x.ipa == null) await prepEn(x.s);
     post({type: "ipa", id, pieces: ss.map(x => ({v: x.v, text: x.s.replaceAll(NONE, ""), ipa: x.ipa ?? g2p.textToIpa(x.s)}))});
@@ -295,6 +303,12 @@ async function synth({id, text, speed, useStress, noLex, voice, params: over, in
   for (let i = 0; i < ss.length; i++) {
     if (stopped()) return post({type: "done", id, stopped: true});
     post({type: "progress", id, i, n: ss.length});
+    if (ss[i].needStress) { // CX Notes adaptation: ударения само за това парче, точно преди синтеза му
+      const st = await stressText(ss[i].s, !!noLex);
+      ss[i].s = st.voice ?? st.text; delete st.voice;
+      post({type: "stress", id, st: [{v: ss[i].v, st}]});
+      if (stopped()) return post({type: "done", id, stopped: true});
+    }
     speed = Number.isFinite(speed) && speed > 0 ? speed : 1;
     const stretch = p.stretchAbove != null && speed > p.stretchAbove;
     const ep = i === ss.length - 1 ? endPause : undefined;
