@@ -35,6 +35,8 @@
   let audioCtx = null;
   let sources = new Set(); // насрочени/свирещи chunk-ове
   let nextTime = 0; // кога свършва последният насрочен chunk (audioCtx време)
+  let pendingChunks = []; // първото парче, докато се синтезира буферното
+  let playbackStarted = false; // свиренето е тръгнало (има 1 парче преднина)
   let panel = null;
   let pendingText = '';
   let synthInFlight = null; // id на synth, чийто done/error още не е дошъл
@@ -177,6 +179,8 @@
       ready = false;
       synthInFlight = null;
       queuedSynth = null;
+      pendingChunks = [];
+      playbackStarted = false;
     };
     const threads = self.crossOriginIsolated
       ? Math.min(4, navigator.hardwareConcurrency || 4)
@@ -215,10 +219,19 @@
       stopPlaybackOnly();
       setStatus('Грешка: ' + m.msg);
     } else if (m.type === 'chunk') {
-      // Поточно свирене: chunk-ът се насрочва веднага, без да се чака done.
+      // Буфер от 1 парче: първото се задържа, докато дойде второто, за да
+      // има синтезът преднина и малките закъснения да не се чуват като
+      // паузи. При едно-единствено парче свиренето тръгва веднага след него.
       if (job && m.id === job.id && playing) {
-        scheduleChunk(m.wav, m.sr);
-        if (m.n) setStatus('Чета…', (m.i + 1) / m.n);
+        const frac = m.n ? (m.i + 1) / m.n : null;
+        if (!playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
+          pendingChunks.push([m.wav, m.sr]);
+          setStatus('Подготвям…', frac);
+        } else {
+          flushPendingChunks();
+          scheduleChunk(m.wav, m.sr);
+          setStatus('Чета…', frac);
+        }
       }
     } else if (m.type === 'done') {
       if (synthInFlight === m.id) synthInFlight = null;
@@ -229,6 +242,8 @@
       }
       job = null;
       synthDone = true;
+      // Ако са дошли по-малко парчета от очакваното, задържаното тръгва сега.
+      if (flushPendingChunks()) setStatus('Чета…', 1);
       maybeFinish();
     }
   }
@@ -265,7 +280,9 @@
     playing = true;
     synthDone = false;
     nextTime = 0;
-    setStatus('Чета…', null);
+    pendingChunks = [];
+    playbackStarted = false;
+    setStatus('Подготвям…', null);
     job = { id: ++seq };
     // След „Спри“ отмененият synth още може да върви в worker-а. Нов synth
     // паралелно с него върху същите ONNX сесии увисваше без chunk-ове
@@ -296,6 +313,17 @@
     const text = queuedSynth;
     queuedSynth = null;
     if (playing && job && worker && ready) sendSynth(text);
+  }
+
+  // Пуска задържаното първо парче, щом буферното е готово (или synth-ът е
+  // свършил). Връща дали е имало задържано парче.
+  function flushPendingChunks() {
+    if (playbackStarted) return false;
+    playbackStarted = true;
+    const held = pendingChunks;
+    pendingChunks = [];
+    held.forEach(([wav, sr]) => scheduleChunk(wav, sr));
+    return held.length > 0;
   }
 
   // Насрочва chunk веднага след предишния в Web Audio времето. Ако синтезът
@@ -337,6 +365,8 @@
     });
     sources.clear();
     nextTime = 0;
+    pendingChunks = [];
+    playbackStarted = false;
     if (job && worker) worker.postMessage({ type: 'cancel', id: job.id });
     queuedSynth = null;
     job = null;
