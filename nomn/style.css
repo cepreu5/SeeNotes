@@ -4368,14 +4368,14 @@ body.selection-locked .note.active-selection-note .note-content {
 .modal-footer-btn {
     width: 40px;
     height: 40px;
-    background-color: #585e67; /* проба: сив фон (20% по-тъмен), за да изпъкват емотиконите */
+    background-color: #8f979f; /* проба: по-светъл сив фон, за да не се слива дръжката на лупата и емотиконите да изпъкват */
     border-radius: 50%;
     display: flex;
     justify-content: center;
     align-items: center;
     box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23);
     cursor: pointer;
-    border: 1px solid #3e434b; /* проба: ръб в същия тон */
+    border: 1px solid #6f767e; /* проба: ръб в същия тон */
     flex-shrink: 0;
     color: #fff; /* проба: светъл текст върху сивия фон */
     font-size: 20px; /* проба: размер на емотиконите в долния тулбар */
@@ -4384,11 +4384,11 @@ body.selection-locked .note.active-selection-note .note-content {
 
 /* проба: hover/active върху сивия фон на емотиконите */
 .modal-footer-btn:hover {
-    background-color: #656b72;
+    background-color: #9ea6ae;
 }
 
 .modal-footer-btn:active {
-    background-color: #4a4e56;
+    background-color: #7e868e;
 }
 
 .modal-footer-toolbar .modal-search-bar {

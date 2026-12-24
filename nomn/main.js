@@ -34556,7 +34556,7 @@ function initNoteEditUI() {
         lockBtnEl = document.createElement('div');
         lockBtnEl.id = 'note-lock-btn';
         lockBtnEl.className = 'modal-footer-btn';
-        lockBtnEl.innerHTML = '🔒'; // проба: емотикона вместо SVG в долния тулбар
+        lockBtnEl.innerHTML = '🔑'; // проба: емотикона вместо SVG в долния тулбар (отключена — ключ)
         lockBtnEl.title = (typeof _ === 'function') ? _('lockNoteTooltip') || "Lock the note" : "Lock the note";
         lockBtnEl.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -35688,7 +35688,7 @@ function syncModalNoteLockBtn(btn) {
     const el = btn || document.getElementById('note-lock-btn');
     if (!el) return;
     const locked = nmEncModalLockShown();
-    el.innerHTML = locked ? '🔒' : '🔓'; // проба: емотикони вместо SVG в долния тулбар
+    el.innerHTML = locked ? '🔒' : '🔑'; // проба: емотикони вместо SVG в долния тулбар (отключена — ключ, заключена — катинар)
     el.dataset.nmEncLockShown = locked ? 'locked' : 'unlocked';
     el.title = locked ? (_('unlockNoteTooltip') || 'Отключи бележката') : (_('lockNoteTooltip') || 'Заключи бележката');
 }
@@ -35825,7 +35825,7 @@ function ensureModalLockButton(modalBodyElem, hasNote) {
         btn = document.createElement('div');
         btn.id = 'note-lock-btn';
         btn.className = 'modal-footer-btn';
-        btn.innerHTML = '🔒'; // проба: емотикона вместо SVG в долния тулбар
+        btn.innerHTML = '🔑'; // проба: емотикона вместо SVG в долния тулбар (отключена — ключ)
         btn.title = (typeof _ === 'function') ? _('lockNoteTooltip') || 'Lock the note' : 'Lock the note';
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
