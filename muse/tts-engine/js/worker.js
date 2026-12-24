@@ -369,11 +369,20 @@ async function init({threads, model, tts}) {
   await loadTTS(tts, t0);
 }
 
+// CX Notes adaptation: synth заявките се изпълняват една след друга.
+// Без това нов synth след cancel тръгваше паралелно със стария върху
+// същите ONNX сесии и увисваше без chunk-ове („Чета…“, но без звук).
+let synthChain = Promise.resolve();
 self.onmessage = async ({data: m}) => {
   try {
     if (m.type === "init") await init(m);
     else if (m.type === "stress") await ensureStress();
-    else if (m.type === "synth") await synth(m);
+    else if (m.type === "synth") {
+      synthChain = synthChain
+        .then(() => synth(m))
+        .catch(e => post({type: "error", id: m.id, where: m.type, msg: e.message || String(e)}));
+      await synthChain;
+    }
     else if (m.type === "cancel") cancelled = m.id;
     else if (m.type === "model") await loadTTS(m.tts);
     else if (m.type === "params") { P = params(m.params); post({type: "params", params: P}); }  // defaults for later calls
