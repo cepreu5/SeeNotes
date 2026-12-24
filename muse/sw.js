@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-smart-3';
+const CACHE_NAME = 'muse-tts-1';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
   './style.css',
   './main.js',
   './ai.js',
+  './tts.js',
   './smart.html',
   './smart.js',
   './smart-editor.js',
