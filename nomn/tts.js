@@ -36,6 +36,7 @@
   let sources = new Set(); // насрочени/свирещи chunk-ове
   let nextTime = 0; // кога свършва последният насрочен chunk (audioCtx време)
   let pendingChunks = []; // първото парче, докато се синтезира буферното
+  let bufferTimer = null; // таван на чакането за буферното парче
   let playbackStarted = false; // свиренето е тръгнало (има 1 парче преднина)
   let panel = null;
   let panelNoteWindow = null; // прозорецът на бележката, за която е панелът
@@ -284,6 +285,16 @@
         if (job.useBuffer && !playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
           pendingChunks.push([m.wav, m.sr]);
           setStatus('Подготвям…', frac);
+          // Таван на подготовката: буферът е преднина от 1 парче, но ако
+          // синтезът на второто се бави, не чакаме безкрайно — след 1,5 s
+          // първото тръгва, а второто се насрочва след него както обикновено.
+          // Подготовката иначе е синтез на ДВЕ парчета подред и на по-бавен
+          // компютър изглежда като увисване.
+          clearTimeout(bufferTimer);
+          bufferTimer = setTimeout(() => {
+            bufferTimer = null;
+            if (job && playing && flushPendingChunks()) setStatus('Чета…', null);
+          }, 1500);
         } else {
           flushPendingChunks();
           scheduleChunk(m.wav, m.sr);
@@ -377,6 +388,8 @@
   // Пуска задържаното първо парче, щом буферното е готово (или synth-ът е
   // свършил). Връща дали е имало задържано парче.
   function flushPendingChunks() {
+    clearTimeout(bufferTimer);
+    bufferTimer = null;
     if (playbackStarted) return false;
     playbackStarted = true;
     const held = pendingChunks;
@@ -424,6 +437,8 @@
     });
     sources.clear();
     nextTime = 0;
+    clearTimeout(bufferTimer);
+    bufferTimer = null;
     pendingChunks = [];
     playbackStarted = false;
     if (job && worker) worker.postMessage({ type: 'cancel', id: job.id });
