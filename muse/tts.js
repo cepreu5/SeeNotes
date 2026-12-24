@@ -38,6 +38,9 @@
   let pendingChunks = []; // първото парче, докато се синтезира буферното
   let playbackStarted = false; // свиренето е тръгнало (има 1 парче преднина)
   let panel = null;
+  let panelNoteWindow = null; // прозорецът на бележката, за която е панелът
+  let panelNoteWasVisible = false;
+  let panelNoteObserver = null;
   let pendingText = '';
   let synthInFlight = null; // id на synth, чийто done/error още не е дошъл
   let queuedSynth = null; // текст, чакащ отменения synth да приключи
@@ -56,11 +59,7 @@
     document.querySelectorAll('.nw-tts-btn').forEach((btn) => {
       btn.style.display = show ? '' : 'none';
     });
-    if (!show && panel) {
-      stopAll();
-      panel.remove();
-      panel = null;
-    }
+    if (!show && panel) closePanel();
   }
   // Бележките се клонират от шаблон, а езикът може да се смени без
   // презареждане (setLanguage пише в localStorage и пренаписва DOM-а):
@@ -99,6 +98,43 @@
     if (!panel) return;
     const cb = panel.querySelector('#tts-buffer');
     if (cb) cb.checked = bufferEnabled();
+  }
+
+  // Панелът принадлежи на конкретен прозорец на бележка: затварянето на
+  // бележката затваря и панела и спира четенето. Затваряне в приложението е
+  // сваляне на класа 'visible' от прозореца (той може да остане в DOM като
+  // празен/idle и да се преизползва), затова следим прехода visible -> не.
+  // Скриването добавя само 'note-window-hidden' и не сваля 'visible', а
+  // разширяването и prev/next в същия прозорец също го пазят — панелът
+  // остава. Друг прозорец не се наблюдава, затова затварянето му не влияе.
+  function closePanel() {
+    stopPlaybackOnly();
+    pendingText = '';
+    if (panelNoteObserver) panelNoteObserver.disconnect();
+    panelNoteObserver = null;
+    panelNoteWindow = null;
+    panelNoteWasVisible = false;
+    if (panel) panel.remove();
+    panel = null;
+  }
+  function bindPanelToNoteWindow(winEl) {
+    if (!winEl || !winEl.classList || panelNoteWindow === winEl) return;
+    if (panelNoteObserver) panelNoteObserver.disconnect();
+    panelNoteWindow = winEl;
+    // При изговаряне при отваряне 'visible' се добавя в следващия кадър:
+    // затваряме само при преход от видимо към невидимо, не преди показването.
+    panelNoteWasVisible = winEl.classList.contains('visible');
+    panelNoteObserver = new MutationObserver(() => {
+      if (panelNoteWindow !== winEl) return;
+      const visible = winEl.classList.contains('visible');
+      const closed = panelNoteWasVisible && !visible;
+      panelNoteWasVisible = visible;
+      if (closed || !winEl.isConnected) closePanel();
+    });
+    panelNoteObserver.observe(winEl, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
   }
 
   function ensurePanel() {
@@ -142,11 +178,7 @@
     bufferCb.addEventListener('change', () =>
       localStorage.setItem('ttsBuffer', bufferCb.checked ? '1' : '0')
     );
-    panel.querySelector('#tts-close').addEventListener('click', () => {
-      stopAll();
-      panel.remove();
-      panel = null;
-    });
+    panel.querySelector('#tts-close').addEventListener('click', closePanel);
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
     panel.querySelector('#tts-play').addEventListener('click', () => {
       if (pendingText) startReading(pendingText);
@@ -155,7 +187,9 @@
   }
 
   function setStatus(text, frac) {
-    ensurePanel();
+    // Затворен панел (напр. заедно с бележката) не се възкресява от късен
+    // статус на worker-а или от асинхронна проверка на хранилището.
+    if (!panel) return;
     panel.querySelector('#tts-status').textContent = text;
     if (frac != null)
       panel.querySelector('#tts-bar').style.width =
@@ -329,7 +363,7 @@
       speed: 1,
       useStress: true,
       noLex: false,
-      voice: panel.querySelector('#tts-voice').value,
+      voice: panel ? panel.querySelector('#tts-voice').value : localStorage.getItem('ttsVoice') || 'woman',
     });
   }
 
@@ -410,6 +444,7 @@
     ensurePanel();
     setStatus('Проверявам хранилището…', null);
     const st = await checkStorage();
+    if (!panel) return; // бележката/панелът са затворени междувременно
     const lines = [
       'Четенето на глас работи изцяло на устройството, текстът не се изпраща никъде.',
       'Първия път се зарежда моделът на гласа (около 33 MB, а заедно с ударенията и двигателя общо около 65 MB) от сървъра на приложението и се кешира в браузъра.',
@@ -437,16 +472,18 @@
 
   // Общ вход за четене (ръчно и автоматично при отваряне): гласът не се
   // зарежда без потвърждение - при първо ползване се показва persist панелът.
-  function readText(text) {
+  function readText(text, noteWindowEl) {
     if (!isBulgarianUi()) return; // двигателят е само за български
     text = String(text || '').trim();
     if (!text) {
       ensurePanel();
+      bindPanelToNoteWindow(noteWindowEl);
       setStatus('Бележката е празна.', null);
       return;
     }
     pendingText = text;
     ensurePanel();
+    bindPanelToNoteWindow(noteWindowEl);
     primeAudio();
     if (!worker) {
       firstUseConfirm();
@@ -475,11 +512,13 @@
     const api = window.cxTtsApi;
     const body = noteBodyOf(btn);
     ensurePanel();
+    bindPanelToNoteWindow(btn.closest('.note-window'));
     if (!api || !body) {
       setStatus('Изговарянето при отваряне не е налично тук.', null);
       return;
     }
     const on = await api.toggleSpeakOnOpen(body);
+    if (!panel) return; // бележката/панелът са затворени междувременно
     if (on === null) {
       setStatus('Бележката още не е записана — първо я запиши.', null);
       return;
@@ -540,7 +579,7 @@
       (e.detail && e.detail.windowEl
         ? (e.detail.windowEl.querySelector('.nw-modal-body') || {}).innerText
         : '');
-    readText(text);
+    readText(text, e.detail && e.detail.windowEl);
   });
 
   document.addEventListener(
@@ -576,7 +615,8 @@
       if (!selected) selected = String(window.getSelection() || '').trim();
       readText(
         selected ||
-          (editor && editor.value ? editor.value : body ? body.innerText : '')
+          (editor && editor.value ? editor.value : body ? body.innerText : ''),
+        win === document ? null : win
       );
     },
     true
