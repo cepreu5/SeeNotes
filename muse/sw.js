@@ -1,4 +1,4 @@
-const CACHE_NAME = 'muse-tts-1';
+const CACHE_NAME = 'muse-tts-2';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -14,6 +14,14 @@ const ASSETS_TO_CACHE = [
   './main.js',
   './ai.js',
   './tts.js',
+  './tts-engine/js/worker.js',
+  './tts-engine/js/stress.js',
+  './tts-engine/js/g2p/g2p_bg.js',
+  './tts-engine/js/g2p/lexicon.js',
+  './tts-engine/js/g2p/normalize.js',
+  './tts-engine/js/g2p/text.js',
+  './tts-engine/vendor/ort-1.20.1/ort.wasm.min.mjs',
+  './tts-engine/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs',
   './smart.html',
   './smart.js',
   './smart-editor.js',

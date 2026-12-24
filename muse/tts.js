@@ -3,18 +3,16 @@
 // напуска устройството. Отделен модул като ai.js: само DOM, никакви
 // зависимости от main.js (той се минифицира с преименуване на имената).
 //
-// Двигателят (worker + модел + ONNX Runtime Web) се зарежда при първо
-// ползване от Hugging Face Space monydochev/bgmtts2-demo — същият, който
-// brainplusplus.bg копира непроменен в демото си. От brainplusplus.bg не
-// може: файловете там са с Cross-Origin-Resource-Policy: same-origin и без
-// CORS, а HF връща Access-Control-Allow-Origin за нашия origin.
-// Worker-ът е cross-origin, затова се стартира през blob, който го импортира;
-// вътре import.meta.url сочи към HF и всички относителни пътища (модел,
-// stress, g2p, wasm) се теглят оттам.
+// JS файловете на двигателя са копирани в tts-engine/ (MIT, Мони Дочев,
+// HF Space monydochev/bgmtts2-demo — същият двигател като в демото на
+// brainplusplus.bg). Причина: HF сервира .js с Content-Type: text/plain и
+// браузърът отказва module import оттам (blob worker-ът не тръгваше).
+// Моделите, g2p данните и wasm-ът се теглят при първо ползване от HF с
+// fetch — там CORS е наред. От brainplusplus.bg не може: файловете им са
+// с Cross-Origin-Resource-Policy: same-origin и без CORS.
 (function () {
   'use strict';
-  const ENGINE_URL =
-    'https://huggingface.co/spaces/monydochev/bgmtts2-demo/resolve/main/js/worker.js';
+  const ENGINE_URL = 'tts-engine/js/worker.js';
   const VOICES = [
     ['woman', 'Женски глас'],
     ['man', 'Мъжки глас'],
@@ -112,14 +110,17 @@
 
   function initEngine() {
     if (worker) return;
-    const code = 'import ' + JSON.stringify(ENGINE_URL) + ';';
-    const url = URL.createObjectURL(
-      new Blob([code], { type: 'text/javascript' })
-    );
-    worker = new Worker(url, { type: 'module' });
+    worker = new Worker(ENGINE_URL, { type: 'module' });
     worker.onmessage = onWorker;
-    worker.onerror = (e) =>
-      setStatus('Гласът не се зареди: ' + (e.message || 'грешка в браузъра'));
+    worker.onerror = (e) => {
+      const where = e.filename
+        ? ' (' + e.filename.split('/').pop() + ':' + (e.lineno || '?') + ')'
+        : '';
+      setStatus(
+        'Гласът не се зареди: ' + (e.message || 'грешка в браузъра') + where
+      );
+      worker = null; // следващото натискане да опита отново
+    };
     const threads = self.crossOriginIsolated
       ? Math.min(4, navigator.hardwareConcurrency || 4)
       : 1;
