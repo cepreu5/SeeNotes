@@ -5,8 +5,11 @@ Files in this folder are copied from the Hugging Face Space
 (Mony Dochev, Glas BG / BRAIN++), with small adaptations marked
 "CX Notes adaptation" in `js/worker.js`:
 
-- ORT (ONNX Runtime Web 1.20.1, MIT, Microsoft), the stress model and
-  `symbols.json` are shared with `../tts-engine/` instead of duplicated.
+- ORT (ONNX Runtime Web 1.20.1, MIT, Microsoft) and the stress model
+  are shared with `../tts-engine/` instead of duplicated. `symbols.json`
+  is the model's own table (`models/symbols.json`, ʦ at index 122): the
+  bgmtts2 table in `../tts-engine/` has ʘ there and no ʦ at all, which
+  silently dropped every ц from the speech while it was shared.
 - Only the q8 model (`models/bgmtts3fq/`, ~33 MB) is included; the fp16
   variant's `sound.fp16.onnx` is 32.5 MB, over the GitHub web-upload limit.
 - The worker does not delete the bgmtts2 engine's stress cache.
