@@ -23,11 +23,12 @@
   let worker = null;
   let ready = false;
   let seq = 0;
-  let job = null; // { id, chunks: [] }
-  let queue = []; // изречения за озвучаване
+  let job = null; // { id } на текущия synth (цялата бележка наведнъж)
   let playing = false;
+  let synthDone = false; // worker-ът е върнал done за текущия job
   let audioCtx = null;
-  let currentSource = null;
+  let sources = new Set(); // насрочени/свирещи chunk-ове
+  let nextTime = 0; // кога свършва последният насрочен chunk (audioCtx време)
   let panel = null;
   let pendingText = '';
 
@@ -148,29 +149,25 @@
       setStatus('Гласът е готов.', 1);
       if (pendingText) startReading(pendingText);
     } else if (m.type === 'error') {
+      stopPlaybackOnly();
       setStatus('Грешка: ' + m.msg);
-      job = null;
-      playing = false;
     } else if (m.type === 'chunk') {
-      if (job && m.id === job.id) job.chunks.push(m.wav);
+      // Поточно свирене: chunk-ът се насрочва веднага, без да се чака done.
+      if (job && m.id === job.id && playing) {
+        scheduleChunk(m.wav, m.sr);
+        if (m.n) setStatus('Чета…', (m.i + 1) / m.n);
+      }
     } else if (m.type === 'done') {
       if (!job || m.id !== job.id) return;
-      const chunks = job.chunks;
       job = null;
-      playChunks(chunks, () => {
-        if (playing) nextSentence();
-      });
+      synthDone = true;
+      maybeFinish();
     }
   }
 
-  function splitSentences(text) {
-    return text
-      .replace(/\s+/g, ' ')
-      .split(/(?<=[.!?…])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-
+  // Цялата бележка се подава с ЕДИН synth: worker-ът сам я реже на парчета
+  // (pieces) и връща chunk-ове поточно по време на синтеза. Така следващото
+  // парче се синтезира, докато текущото свири, и няма паузи между параграфите.
   function startReading(text) {
     pendingText = text;
     if (!ready) {
@@ -178,21 +175,11 @@
       return;
     }
     stopPlaybackOnly();
-    queue = splitSentences(text);
     playing = true;
+    synthDone = false;
+    nextTime = 0;
     setStatus('Чета…', null);
-    nextSentence();
-  }
-
-  function nextSentence() {
-    if (!playing) return;
-    const text = queue.shift();
-    if (!text) {
-      playing = false;
-      setStatus('Готово.', 1);
-      return;
-    }
-    job = { id: ++seq, chunks: [] };
+    job = { id: ++seq };
     worker.postMessage({
       type: 'synth',
       id: job.id,
@@ -204,41 +191,48 @@
     });
   }
 
-  function playChunks(chunks, onEnd) {
-    if (!chunks.length) return onEnd();
+  // Насрочва chunk веднага след предишния в Web Audio времето. Ако синтезът
+  // изостава (nextTime е в миналото), тръгва почти веднага — дупка само
+  // колкото е закъснението, без застъпване.
+  function scheduleChunk(wav, sr) {
+    if (!wav || !wav.length) return;
     if (!audioCtx)
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
-    let total = 0;
-    chunks.forEach((c) => (total += c.length));
-    const buf = audioCtx.createBuffer(1, total, 24000);
-    const data = buf.getChannelData(0);
-    let off = 0;
-    chunks.forEach((c) => {
-      data.set(c, off);
-      off += c.length;
-    });
-    currentSource = audioCtx.createBufferSource();
-    currentSource.buffer = buf;
-    currentSource.connect(audioCtx.destination);
-    currentSource.onended = () => {
-      currentSource = null;
-      onEnd();
+    const buf = audioCtx.createBuffer(1, wav.length, sr || 24000);
+    buf.getChannelData(0).set(wav);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    const startAt = Math.max(audioCtx.currentTime + 0.05, nextTime);
+    nextTime = startAt + buf.duration;
+    sources.add(src);
+    src.onended = () => {
+      sources.delete(src);
+      maybeFinish();
     };
-    currentSource.start();
+    src.start(startAt);
+  }
+
+  function maybeFinish() {
+    if (playing && synthDone && sources.size === 0) {
+      playing = false;
+      setStatus('Готово.', 1);
+    }
   }
 
   function stopPlaybackOnly() {
-    if (currentSource) {
-      currentSource.onended = null;
+    sources.forEach((src) => {
+      src.onended = null;
       try {
-        currentSource.stop();
+        src.stop();
       } catch (e) {}
-      currentSource = null;
-    }
+    });
+    sources.clear();
+    nextTime = 0;
     if (job && worker) worker.postMessage({ type: 'cancel', id: job.id });
     job = null;
-    queue = [];
+    synthDone = false;
     playing = false;
   }
 
