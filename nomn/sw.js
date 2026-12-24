@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.134';
+const CACHE_NAME = 'nomn-b5.135';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + споделени ударения/ORT от tts-engine/)
 // не е в предкеша: тегли се от bgmtts3-fast/ и tts-engine/ при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -20,6 +20,7 @@ const ASSETS_TO_CACHE = [
   './ai.js',
   './tts.js',
   './bgmtts3-fast/js/worker.js',
+  './bgmtts3-fast/models/symbols.json',
   './bgmtts3-fast/js/stress.js',
   './bgmtts3-fast/js/g2p/g2p_bg.js',
   './bgmtts3-fast/js/g2p/lexicon.js',
