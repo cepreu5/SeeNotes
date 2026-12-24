@@ -5,7 +5,7 @@ const OPENROUTER_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 // BgGPT API е съвместим с OpenAI Chat Completions. Адресът и моделът могат
 // да се сменят от Netlify, без промяна на кода, ако документацията към
 // ключа посочва други стойности.
-const BGGPT_BASE_URL = 'https://models.bggpt.ai/v1';
+const BGGPT_BASE_URL = 'https://api.bggpt.ai/v1';
 const BGGPT_MODEL = 'BgGPT-4-Q3.8-27B';
 
 function systemPrompt(mode) {
