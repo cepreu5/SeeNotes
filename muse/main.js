@@ -12463,7 +12463,7 @@ function updateModalUiStateSaveUI() {
     const saveBtn = document.createElement('div');
     saveBtn.id = 'note-ui-state-save-btn';
     saveBtn.className = 'modal-footer-btn';
-    saveBtn.innerHTML = diskIconSvg;
+    saveBtn.innerHTML = '💾'; // проба: емотикона вместо SVG в долния тулбар
     saveBtn.title = (typeof _ === 'function') ? (_('saveTooltip') || 'Save changes') : 'Save changes';
     saveBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -16298,14 +16298,14 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             const dateText = formatDate(currentNoteObj.timer);
             const showCalIcon = currentNoteObj.calendarDate && parseInt(currentNoteObj.calendarDate, 10) > 0;
             if (dateText) {
-                if (showCalIcon) dateSpan.innerHTML = `<span class="header-icon">${calendarIconSvg}</span> ${dateText}`;
+                if (showCalIcon) dateSpan.innerHTML = `<span class="header-icon">📅</span> ${dateText}`;
                 else dateSpan.textContent = dateText;
             }
             const timeText = formatTime(currentNoteObj.timer);
-            if (timeText) timeSpan.innerHTML = `<span class="header-icon">${clockIconSvg}</span> ${timeText}`;
+            if (timeText) timeSpan.innerHTML = `<span class="header-icon">🕐</span> ${timeText}`;
         } else if (currentNoteObj.calendarDate) {
             const dateText = formatDate(currentNoteObj.calendarDate);
-            if (dateText) dateSpan.innerHTML = `<span class="header-icon">${calendarIconSvg}</span> ${dateText}`;
+            if (dateText) dateSpan.innerHTML = `<span class="header-icon">📅</span> ${dateText}`;
             // Часът (uiState.cTime) не е в лентата: стои в реда под нея и се задава оттам (b2.17).
         } else if (currentNoteObj.datemod) {
             const dateText = formatDate(currentNoteObj.datemod);
@@ -16401,14 +16401,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         const moveBtn = document.createElement('div');
         moveBtn.id = 'note-move-btn';
         moveBtn.className = 'modal-footer-btn';
-        moveBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                viewBox="0 0 24 24" fill="none" stroke="black"
-                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <g transform="translate(2, 2) scale(0.85)">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                <path d="M12 11l3 3-3 3"></path>
-                <path d="M15 14H9"></path>
-            </g></svg>`;
+        moveBtn.innerHTML = '🗂️'; // проба: емотикона вместо SVG в долния тулбар
         moveBtn.title = _('moveNote') || 'Move to board';
         moveBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -16451,7 +16444,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         const calendarBtn = document.createElement('div');
         calendarBtn.id = 'note-calendar-btn';
         calendarBtn.className = 'modal-footer-btn';
-        calendarBtn.innerHTML = hasCalendarDate ? noCalendarIconSvg : calendarIconSvg;
+        calendarBtn.innerHTML = hasCalendarDate ? '📅🚫' : '📅'; // проба: емотикони вместо SVG в долния тулбар
         calendarBtn.title = hasCalendarDate ? (_('removeFromCalendar') || "Remove from calendar") : (_('calendarButtonTooltip') || "Assign date");
         // Ред „час / повторение / до“ - само при зададена дата, последен в кутията, под долната лента.
         // Датата се вижда в лентата и се маха само с бутона (b2.15).
@@ -16467,7 +16460,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 calendarBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; animation: spin 0.8s linear infinite;">`;
                 await updateNoteCalendarDate({ id: noteId, gdid: noteGdid }, { getTime: () => 0 });
                 calendarBtn.style.pointerEvents = 'auto';
-                calendarBtn.innerHTML = calendarIconSvg;
+                calendarBtn.innerHTML = '📅';
                 calendarBtn.title = _('calendarButtonTooltip') || "Assign date";
                 calRowBody.dataset.calendarDate = "0";
                 calRow._noteCalSync();
@@ -16484,7 +16477,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         const noteDuplicateBtn = document.createElement('div');
         noteDuplicateBtn.id = 'note-duplicate-btn';
         // Use a custom SVG to match the scale and style of other footer buttons
-        noteDuplicateBtn.innerHTML = copyIconSvg;
+        noteDuplicateBtn.innerHTML = '📋'; // проба: емотикона вместо SVG в долния тулбар
         noteDuplicateBtn.className = 'modal-footer-btn';
         noteDuplicateBtn.title = _('copyNoteTooltip') || 'Copy note';
         noteDuplicateBtn.addEventListener('click', async (e) => {
@@ -16547,11 +16540,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         const searchBtn = document.createElement('div');
         searchBtn.id = 'note-search-btn';
         searchBtn.className = 'modal-footer-btn';
-        searchBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16" y2="16" />
-            </svg>
-            `;
+        searchBtn.innerHTML = '🔍'; // проба: емотикона вместо SVG в долния тулбар
         searchBtn.title = _('searchInNoteTooltip') || "Search in note";
         searchBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -16566,14 +16555,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
 
         if (currentNoteObj && currentNoteObj.status === 1) {
             // Restore button for notes in trash
-            editBtn.innerHTML = emptyTrashIconSvg;
-            // Override styles for the smaller modal button context
-            const editSvg = editBtn.querySelector('svg');
-            if (editSvg) {
-                editSvg.style.width = '22px';
-                editSvg.style.height = '22px';
-                editSvg.setAttribute('stroke', 'black');
-            }
+            editBtn.innerHTML = '♻️'; // проба: емотикона вместо SVG в долния тулбар
             editBtn.title = _('restoreNoteTooltip') || "Restore note";
             editBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
@@ -16586,7 +16568,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             });
         } else {
             // Standard edit button
-            editBtn.innerHTML = pencilIconSvg;
+            editBtn.innerHTML = '✏️'; // проба: емотикона вместо SVG в долния тулбар
             editBtn.title = _('editNoteTooltip') || "Edit note";
             editBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -16672,10 +16654,7 @@ function toggleModalSearch(modalContentBox, modalBody) {
     });
 
     const nextBtn = document.createElement('button');
-    nextBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="5" y1="12" x2="19" y2="12"></line>
-        <polyline points="12 5 19 12 12 19"></polyline>
-    </svg>`;
+    nextBtn.innerHTML = '➡️'; // проба: емотикона вместо SVG
     nextBtn.title = _('nextHighlight') || "Next";
     Object.assign(nextBtn.style, {
         border: 'none',
@@ -16696,10 +16675,7 @@ function toggleModalSearch(modalContentBox, modalBody) {
     };
 
     const closeBtn = document.createElement('button');
-    closeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="18" y1="6" x2="6" y2="18"></line>
-        <line x1="6" y1="6" x2="18" y2="18"></line>
-    </svg>`;
+    closeBtn.innerHTML = '✖️'; // проба: емотикона вместо SVG
     Object.assign(closeBtn.style, {
         border: 'none',
         background: 'transparent',
@@ -34042,7 +34018,7 @@ function initNoteEditUI() {
         attachBtnEl = document.createElement('div');
         attachBtnEl.id = 'note-attach-btn';
         attachBtnEl.className = 'modal-footer-btn';
-        attachBtnEl.innerHTML = paperclipIconSvg;
+        attachBtnEl.innerHTML = '📎'; // проба: емотикона вместо SVG в долния тулбар
         attachBtnEl.title = (typeof _ === 'function') ? _('attachFileTooltip') || "Attach file" : "Attach file";
         attachBtnEl.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -34057,7 +34033,7 @@ function initNoteEditUI() {
         saveBtnEl = document.createElement('div');
         saveBtnEl.id = 'note-save-btn';
         saveBtnEl.className = 'modal-footer-btn';
-        saveBtnEl.innerHTML = diskIconSvg;
+        saveBtnEl.innerHTML = '💾'; // проба: емотикона вместо SVG в долния тулбар
         saveBtnEl.title = (typeof _ === 'function') ? _('saveTooltip') || "Save changes" : "Save changes";
         saveBtnEl.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -34071,7 +34047,7 @@ function initNoteEditUI() {
         previewBtnEl = document.createElement('div');
         previewBtnEl.id = 'note-preview-btn';
         previewBtnEl.className = 'modal-footer-btn';
-        previewBtnEl.innerHTML = eyeIconSvg;
+        previewBtnEl.innerHTML = '👁️'; // проба: емотикона вместо SVG в долния тулбар
         previewBtnEl.style.backgroundColor = '#4a90e2';
         previewBtnEl.title = (typeof _ === 'function') ? _('previewTooltip') || "Preview changes" : "Preview changes";
         previewBtnEl.addEventListener('click', (e) => {
@@ -34088,7 +34064,7 @@ function initNoteEditUI() {
         lockBtnEl = document.createElement('div');
         lockBtnEl.id = 'note-lock-btn';
         lockBtnEl.className = 'modal-footer-btn';
-        lockBtnEl.innerHTML = lockIconSvg;
+        lockBtnEl.innerHTML = '🔒'; // проба: емотикона вместо SVG в долния тулбар
         lockBtnEl.title = (typeof _ === 'function') ? _('lockNoteTooltip') || "Lock the note" : "Lock the note";
         lockBtnEl.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -35237,7 +35213,7 @@ function syncModalNoteLockBtn(btn) {
     const el = btn || document.getElementById('note-lock-btn');
     if (!el) return;
     const locked = nmEncModalLockShown();
-    el.innerHTML = locked ? lockIconSvg : unlockIconSvg;
+    el.innerHTML = locked ? '🔒' : '🔓'; // проба: емотикони вместо SVG в долния тулбар
     el.dataset.nmEncLockShown = locked ? 'locked' : 'unlocked';
     el.title = locked ? (_('unlockNoteTooltip') || 'Отключи бележката') : (_('lockNoteTooltip') || 'Заключи бележката');
 }
@@ -35374,7 +35350,7 @@ function ensureModalLockButton(modalBodyElem, hasNote) {
         btn = document.createElement('div');
         btn.id = 'note-lock-btn';
         btn.className = 'modal-footer-btn';
-        btn.innerHTML = lockIconSvg;
+        btn.innerHTML = '🔒'; // проба: емотикона вместо SVG в долния тулбар
         btn.title = (typeof _ === 'function') ? _('lockNoteTooltip') || 'Lock the note' : 'Lock the note';
         btn.addEventListener('click', (e) => {
             e.stopPropagation();

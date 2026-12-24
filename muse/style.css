@@ -4278,6 +4278,8 @@ body.selection-locked .note.active-selection-note .note-content {
     border: 1px solid #ccc;
     flex-shrink: 0;
     color: black;
+    font-size: 20px; /* проба: размер на емотиконите в долния тулбар */
+    line-height: 1;
 }
 
 .modal-footer-toolbar .modal-search-bar {
