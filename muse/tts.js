@@ -10,6 +10,11 @@
 // Моделите, g2p данните и wasm-ът се теглят при първо ползване от HF с
 // fetch — там CORS е наред. От brainplusplus.bg не може: файловете им са
 // с Cross-Origin-Resource-Policy: same-origin и без CORS.
+//
+// uiState.sp = 1 (изговаряне при отваряне): задържане на 🔊 или Ctrl+клик
+// превключва ключа през window.cxTtsApi (блокът „TTS sp“ в края на main.js);
+// при отваряне main.js праща DOM събитие cx-tts-note-opened с текста.
+// Тук няма зависимости от имена в main.js.
 (function () {
   'use strict';
   const ENGINE_URL = 'tts-engine/js/worker.js';
@@ -31,6 +36,14 @@
   let nextTime = 0; // кога свършва последният насрочен chunk (audioCtx време)
   let panel = null;
   let pendingText = '';
+
+  // TTS sp: бележка с uiState.sp = 1 - бутонът стои с тъмен фон и точка.
+  const spStyle = document.createElement('style');
+  spStyle.textContent =
+    '.nw-tts-btn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}' +
+    '.nw-tts-btn.nw-tts-sp-on{background:#33102a!important;color:#fff!important;' +
+    'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}';
+  document.head.appendChild(spStyle);
 
   const fmtMB = (n) =>
     n == null ? '?' : (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
@@ -282,6 +295,122 @@
     // startReading се вика от бутона; initEngine тръгва едва след потвърждението.
   }
 
+  // AudioContext се създава/събужда в жеста на потребителя (клик/отваряне),
+  // иначе autoplay политиката го държи suspended и chunk-овете не тръгват.
+  function primeAudio() {
+    if (!audioCtx)
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  // Общ вход за четене (ръчно и автоматично при отваряне): гласът не се
+  // сваля без потвърждение - при първо ползване се показва persist панелът.
+  function readText(text) {
+    text = String(text || '').trim();
+    if (!text) {
+      ensurePanel();
+      setStatus('Бележката е празна.', null);
+      return;
+    }
+    pendingText = text;
+    ensurePanel();
+    primeAudio();
+    if (!worker) {
+      firstUseConfirm();
+    } else if (ready) {
+      // Без потребителски жест (напр. отваряне от аларма) звукът може да е
+      // блокиран: не синтезираме на празно, чакаме натискане на ▶.
+      if (audioCtx.state === 'suspended' &&
+          !(navigator.userActivation && navigator.userActivation.isActive)) {
+        panel.querySelector('#tts-play').textContent = '▶ Прочети';
+        setStatus('Бележката се изговаря при отваряне. Натисни ▶, за да я чуеш.', null);
+        return;
+      }
+      startReading(text);
+    } else {
+      setStatus('Гласът още се зарежда…', null);
+    }
+  }
+
+  function noteBodyOf(btn) {
+    const win = btn.closest('.note-window') || document;
+    return win.querySelector('.nw-modal-body');
+  }
+
+  // TTS sp: задържане / Ctrl+клик превключва uiState.sp през cxTtsApi.
+  async function toggleSpeakOnOpen(btn) {
+    const api = window.cxTtsApi;
+    const body = noteBodyOf(btn);
+    ensurePanel();
+    if (!api || !body) {
+      setStatus('Изговарянето при отваряне не е налично тук.', null);
+      return;
+    }
+    const on = await api.toggleSpeakOnOpen(body);
+    if (on === null) {
+      setStatus('Бележката още не е записана — първо я запиши.', null);
+      return;
+    }
+    btn.classList.toggle('nw-tts-sp-on', on);
+    pendingText = (body.innerText || '').trim();
+    if (navigator.vibrate) navigator.vibrate(30);
+    panel.querySelector('#tts-play').textContent = '▶ Прочети';
+    setStatus(
+      on
+        ? 'Бележката ще се изговаря при отваряне.'
+        : 'Изговарянето при отваряне е изключено.',
+      null
+    );
+  }
+
+  // Задържане на мобилно (и с мишка): след 550 ms превключва sp, а кликът
+  // при отпускане се поглъща, за да не тръгне и обикновено четене.
+  let pressTimer = null;
+  let suppressClick = false;
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const btn = e.target.closest('.nw-tts-btn');
+      if (!btn || e.ctrlKey || e.metaKey) return;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 800);
+        toggleSpeakOnOpen(btn);
+      }, 550);
+    },
+    true
+  );
+  ['pointerup', 'pointercancel'].forEach((type) =>
+    document.addEventListener(
+      type,
+      () => {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      },
+      true
+    )
+  );
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (e.target.closest('.nw-tts-btn')) e.preventDefault();
+    },
+    true
+  );
+
+  // TTS sp: main.js съобщава отваряне на бележка с uiState.sp = 1.
+  document.addEventListener('cx-tts-note-opened', (e) => {
+    const text =
+      (e.detail && e.detail.text) ||
+      (e.detail && e.detail.windowEl
+        ? (e.detail.windowEl.querySelector('.nw-modal-body') || {}).innerText
+        : '');
+    readText(text);
+  });
+
   document.addEventListener(
     'click',
     (e) => {
@@ -289,6 +418,14 @@
       if (!btn) return;
       e.preventDefault();
       e.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        toggleSpeakOnOpen(btn);
+        return;
+      }
       const win = btn.closest('.note-window') || document;
       const editor =
         win.querySelector('#note-edit-textarea, textarea') ||
@@ -305,24 +442,10 @@
           .trim();
       }
       if (!selected) selected = String(window.getSelection() || '').trim();
-      const text = (
+      readText(
         selected ||
-        (editor && editor.value ? editor.value : body ? body.innerText : '')
-      ).trim();
-      if (!text) {
-        ensurePanel();
-        setStatus('Бележката е празна.', null);
-        return;
-      }
-      pendingText = text;
-      ensurePanel();
-      if (!worker) {
-        firstUseConfirm();
-      } else if (ready) {
-        startReading(text);
-      } else {
-        setStatus('Гласът още се зарежда…', null);
-      }
+          (editor && editor.value ? editor.value : body ? body.innerText : '')
+      );
     },
     true
   );

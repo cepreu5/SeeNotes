@@ -12055,6 +12055,8 @@ function normalizeNoteUiState(uiState) {
     const pan = u.pan === 'cl' || u.pan === 'cal' ? u.pan : null;
     delete u.pan;
     if (pan) u.pan = pan;
+    // TTS sp: uiState.sp = 1 = бележката се изговаря при отваряне (tts.js); друга стойност няма.
+    if (u.sp === 1) u.sp = 1; else delete u.sp;
     return u;
 }
 
@@ -14440,13 +14442,14 @@ function showModal(options, noteElement = null) {
         return;
     }
     const pick = pickNoteWindowForShow(options);
-    if (!pick) return;
+    if (!pick) { cxTtsNoteOpened(options, null); return; } // TTS sp: вече отворена, идва отпред
     if (pick.background) {
         withNoteWindow(pick.win, () => renderNoteWindow(options, noteElement, pick.win, false));
         return;
     }
     activateNoteWindow(pick.win, true);
     renderNoteWindow(options, noteElement, pick.win, pick.fresh);
+    cxTtsNoteOpened(options, pick); // TTS sp: отваряне на бележка (не refresh/sync - те не минават оттук)
 }
 
 /**
@@ -38153,4 +38156,62 @@ window.cxSmartApi = {
     permanentlyDeleteNote: permanentlyDeleteNote,
     buildNoteAttachmentStrip: buildNoteAttachmentStrip,
     t: _
+};
+
+// --- TTS sp: изговаряне при отваряне (uiState.sp = 1), модул tts.js ---
+// Цялата връзка с tts.js е тук, в края, за лесно пренасяне в nomn/: tts.js не вика
+// имена от main.js (минифицира се), а само window.cxTtsApi и DOM събитието по-долу.
+// Освен този блок в main.js има само две маркирани места: запазване на sp в
+// normalizeNoteUiState и извикване на cxTtsNoteOpened от showModal.
+function cxTtsNoteByBody(bodyEl) {
+    if (!bodyEl || !bodyEl.dataset) return null;
+    const gdid = bodyEl.dataset.gdid || '', id = bodyEl.dataset.id || '';
+    if (!gdid && !id) return null;
+    return allNotesData.find(n => (gdid && n.gdid && String(n.gdid) === String(gdid))
+        || (id && n.id !== undefined && String(n.id) === String(id))) || null;
+}
+function cxTtsMarkButton(winEl, on) {
+    const btn = winEl && winEl.querySelector ? winEl.querySelector('.nw-tts-btn') : null;
+    if (!btn) return;
+    btn.classList.toggle('nw-tts-sp-on', !!on);
+    btn.title = on ? 'Прочети на глас (изговаря се при отваряне)' : 'Прочети на глас';
+}
+function cxTtsNoteOpened(options, pick) {
+    // Само истинско отваряне през showModal: не re-render след запис/око (noteWindow),
+    // не заключена бележка с скрито тяло, не промо/readonly без запис.
+    if (!options || typeof options !== 'object' || options.noteWindow || options.nmEncNeedsPassword) return;
+    if (!options.id && !options.gdid) return;
+    const win = pick ? pick.win : findNoteWindow(options.id, options.gdid);
+    if (!win || !win.open) return;
+    const note = allNotesData.find(n => (options.gdid && n.gdid && String(n.gdid) === String(options.gdid))
+        || (options.id && n.id !== undefined && String(n.id) === String(options.id))) || null;
+    const on = !!(note && getNoteUiState(note.uiState).sp === 1);
+    cxTtsMarkButton(win.el, on);
+    if (!on) return;
+    // Отворена за редакция/преглед с чернова не се изговаря - само преглед при отваряне.
+    if (win.body.querySelector('textarea') || win.body.dataset.isPreview === 'true' || win.body.dataset.draftText) return;
+    document.dispatchEvent(new CustomEvent('cx-tts-note-opened', {
+        detail: { text: note.notetxt !== undefined ? note.notetxt : (note.text || ''), windowEl: win.el }
+    }));
+}
+window.cxTtsApi = {
+    // TTS sp: текущо състояние за бутона в този прозорец (null = няма записана бележка).
+    speakOnOpen: function (bodyEl) {
+        const note = cxTtsNoteByBody(bodyEl);
+        return note ? getNoteUiState(note.uiState).sp === 1 : null;
+    },
+    // TTS sp: превключва uiState.sp и записва бележката през обикновения път
+    // (Drive/локална папка/IndexedDB), без да пипа текста и datemod.
+    toggleSpeakOnOpen: async function (bodyEl) {
+        const note = cxTtsNoteByBody(bodyEl);
+        if (!note || isGuideDemoNote(note)) return null;
+        const next = { ...normalizeNoteUiState(note.uiState) };
+        if (next.sp === 1) delete next.sp; else next.sp = 1;
+        note.uiState = next;
+        note.version = (Number(note.version) || 0) + 1;
+        await writeNoteToSources(note, bodyEl);
+        const winEl = bodyEl.closest ? bodyEl.closest('.note-window') : null;
+        cxTtsMarkButton(winEl, next.sp === 1);
+        return next.sp === 1;
+    }
 };
