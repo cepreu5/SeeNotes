@@ -15,7 +15,12 @@
 // показва и на двата езика. В панела има и select за езика на четене
 // (като в Настройки, без етикет): сменя двигателя временно само за
 // текущата бележка, без да пипа интерфейса и без запис в бележката;
-// автоматичният говор (sp) остава по езика на интерфейса.
+// автоматичният говор (sp) остава по езика на интерфейса. Долният ред на
+// панела е Спри · Пауза/Продължи · език: паузата спира звуковия поток
+// (български: AudioContext.suspend(), синтезът и опашката от парчета
+// продължават и се насрочват във замразеното аудио време; английски:
+// speechSynthesis.pause()), без да отменя четенето. Автоматичният говор
+// без панел няма пауза.
 //
 // uiState.sp = 1 (изговаряне при отваряне): задържане на 🔊 или Ctrl+клик
 // превключва ключа през window.cxTtsApi (блокът „TTS sp“ в края на main.js);
@@ -61,6 +66,7 @@
   let panelLang = null; // езикът на четене в панела ('bg'/'en'); по подразбиране езикът на интерфейса, select-ът го сменя временно за текущата бележка
   let lastUiLang = null; // за спиране при смяна на езика на интерфейса
   let enSpeaking = false; // стандартен TTS (английски интерфейс) чете сега
+  let paused = false; // ръчното четене в панела е на пауза (и за двата двигателя)
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
   let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
   let loadConfirmShown = false; // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
@@ -90,6 +96,9 @@
       ttsStopReadingTooltip: 'Спри четенето',
       ttsEnRead: '▶ Прочети',
       ttsEnStop: '■ Спри',
+      ttsPause: '❚❚ Пауза',
+      ttsResume: '▶ Продължи',
+      ttsPaused: 'Пауза.',
       ttsEnReading: 'Чета…',
       ttsEnDone: 'Готово.',
       ttsEnStopped: 'Спряно.',
@@ -108,6 +117,9 @@
       ttsStopReadingTooltip: 'Stop reading',
       ttsEnRead: '▶ Read',
       ttsEnStop: '■ Stop',
+      ttsPause: '❚❚ Pause',
+      ttsResume: '▶ Resume',
+      ttsPaused: 'Paused.',
       ttsEnReading: 'Reading…',
       ttsEnDone: 'Done.',
       ttsEnStopped: 'Stopped.',
@@ -175,6 +187,65 @@
     const sel = panel.querySelector('#tts-lang');
     if (sel)
       sel.addEventListener('change', () => switchPanelLang(sel.value));
+  }
+  // Пауза/Продължи в долния ред на панела (и двата двигателя). Бутонът е
+  // активен само докато има четене (вкл. подготовка/синтез преди първия
+  // звук и чакане на английските гласове); при зареждане на модела и след
+  // край/спиране е изключен. Паузата не отменя нищо: българският синтез
+  // продължава в worker-а и парчетата се насрочват във замразеното аудио
+  // време, английските изречения чакат в опашката на speechSynthesis.
+  function readingActive() {
+    return playing || enSpeaking;
+  }
+  function updatePauseBtn() {
+    if (!panel) return;
+    const btn = panel.querySelector('#tts-pause');
+    if (!btn) return;
+    btn.textContent = paused ? t('ttsResume', panelLang) : t('ttsPause', panelLang);
+    btn.disabled = !readingActive();
+    btn.style.opacity = btn.disabled ? '0.45' : '';
+  }
+  // Сваля паузата и връща звуковия поток в нормално състояние при стоп,
+  // затваряне, смяна на език и край на четенето - иначе следващото четене
+  // щеше да тръгне в спрян AudioContext / паузиран speechSynthesis.
+  // При българския двигател източниците вече са спрени от извикващия,
+  // затова resume() тук не пуска стар звук.
+  function clearPaused() {
+    paused = false;
+    if (audioCtx && audioCtx.state === 'suspended')
+      audioCtx.resume().catch(() => {});
+    if ('speechSynthesis' in window && speechSynthesis.paused)
+      speechSynthesis.resume();
+    updatePauseBtn();
+  }
+  function togglePause() {
+    if (!readingActive()) return;
+    if (paused) {
+      paused = false;
+      if (panelLang === 'en') {
+        if ('speechSynthesis' in window) speechSynthesis.resume();
+        setStatus(t('ttsEnReading', 'en'), null);
+      } else {
+        if (audioCtx && audioCtx.state === 'suspended')
+          audioCtx.resume().catch(() => {});
+        setStatus(
+          !playbackStarted && pendingChunks.length ? 'Подготвям…' : 'Чета…',
+          null
+        );
+      }
+    } else {
+      paused = true;
+      if (panelLang === 'en') {
+        // Ако английските гласове още се чакат и няма изречения в опашката,
+        // pause() може да не хване нищо; тогава паузата се прилага отново
+        // след нареждането на изреченията в startReadingEn.
+        if ('speechSynthesis' in window) speechSynthesis.pause();
+      } else if (audioCtx) {
+        audioCtx.suspend().catch(() => {});
+      }
+      setStatus(t('ttsPaused', panelLang), null);
+    }
+    updatePauseBtn();
   }
   // Ръчно четене от бутона в панела: по избрания език на четене.
   function playPending() {
@@ -446,7 +517,7 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'width:max-content;max-width:min(92vw,400px);min-width:min(260px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
+      'width:max-content;max-width:min(92vw,400px);min-width:min(320px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
@@ -460,7 +531,8 @@
       '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit">▶ Прочети</button>' +
       '</div>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:6px">' +
-      '<button id="tts-stop" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit">■ Спри</button>' +
+      '<button id="tts-stop" style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">■ Спри</button>' +
+      '<button id="tts-pause" disabled style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap;opacity:0.45">' + t('ttsPause', 'bg') + '</button>' +
       langSelectHtml() +
       '</div>';
     document.body.appendChild(panel);
@@ -483,8 +555,10 @@
     );
     panel.querySelector('#tts-close').addEventListener('click', closePanel);
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
+    panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
     bindLangSelect();
+    updatePauseBtn();
     return panel;
   }
 
@@ -495,7 +569,7 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'width:max-content;max-width:min(92vw,400px);min-width:min(260px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
+      'width:max-content;max-width:min(92vw,400px);min-width:min(320px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
@@ -509,7 +583,8 @@
       '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit">' + t('ttsEnRead', 'en') + '</button>' +
       '</div>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:6px">' +
-      '<button id="tts-stop" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit">' + t('ttsEnStop', 'en') + '</button>' +
+      '<button id="tts-stop" style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">' + t('ttsEnStop', 'en') + '</button>' +
+      '<button id="tts-pause" disabled style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap;opacity:0.45">' + t('ttsPause', 'en') + '</button>' +
       langSelectHtml() +
       '</div>';
     document.body.appendChild(panel);
@@ -524,8 +599,10 @@
       speechSynthesis.onvoiceschanged = fillEnVoices;
     panel.querySelector('#tts-close').addEventListener('click', closePanel);
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
+    panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
     bindLangSelect();
+    updatePauseBtn();
     return panel;
   }
   function enVoices() {
@@ -638,6 +715,7 @@
     const unavailable = () => {
       const wasAuto = !!autoBtn;
       enSpeaking = false;
+      clearPaused();
       endAuto();
       setStatus(t('ttsEnUnavailable', 'en'), null);
       // Автоматичен говор без глас: честен toast за недостъпност, не
@@ -649,10 +727,15 @@
       return;
     }
     stopEnSpeech();
+    paused = false; // ново четене тръгва без пауза, дори след паузирано старо
     const chunks = enChunks(text);
-    if (!chunks.length) return;
+    if (!chunks.length) {
+      updatePauseBtn();
+      return;
+    }
     const id = ++enSeq;
     enSpeaking = true;
+    updatePauseBtn(); // паузата е възможна и докато се чакат гласовете
     const voices = await waitEnVoices(1500);
     if (id !== enSeq) return; // отменено, докато чакахме гласовете
     if (!voices.length) {
@@ -660,7 +743,7 @@
       return;
     }
     fillEnVoices();
-    setStatus(t('ttsEnReading', 'en'), null);
+    setStatus(paused ? t('ttsPaused', 'en') : t('ttsEnReading', 'en'), null);
     const voice = chosenEnVoice();
     const rate = parseFloat(
       (panel && panelLang === 'en'
@@ -676,6 +759,7 @@
         u.onend = () => {
           if (id !== enSeq) return;
           enSpeaking = false;
+          clearPaused();
           endAuto();
           setStatus(t('ttsEnDone', 'en'), null);
         };
@@ -684,6 +768,7 @@
         if (id !== enSeq) return;
         if (e.error === 'canceled' || e.error === 'interrupted') return;
         enSpeaking = false;
+        clearPaused();
         const wasAuto = !!autoBtn;
         endAuto();
         setStatus(t('ttsEnError', 'en'), null);
@@ -691,11 +776,20 @@
       };
       speechSynthesis.speak(u);
     });
+    // Пауза, натисната докато се чакаха гласовете: прилага се чак сега,
+    // когато изреченията вече са в опашката.
+    if (paused) speechSynthesis.pause();
+    updatePauseBtn();
   }
   function stopEnSpeech() {
     enSeq++;
     enSpeaking = false;
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    if ('speechSynthesis' in window) {
+      // cancel() по време на пауза в някои браузъри (Chrome) не изчиства
+      // опашката и следващото четене увисва паузирано - първо resume().
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      speechSynthesis.cancel();
+    }
   }
 
   function setStatus(text, frac) {
@@ -747,6 +841,8 @@
       if (wasAuto && !panel) autoToast(msg);
       worker = null; // следващото натискане да опита отново
       ready = false;
+      playing = false;
+      clearPaused(); // да не остане спрян AudioContext от пауза
       synthInFlight = null;
       queuedSynth = null;
       pendingChunks = [];
@@ -805,7 +901,7 @@
         const frac = m.n ? (m.i + 1) / m.n : null;
         if (job.useBuffer && !playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
           pendingChunks.push([m.wav, m.sr]);
-          setStatus('Подготвям…', frac);
+          setStatus(paused ? t('ttsPaused', 'bg') : 'Подготвям…', frac);
           // Таван на подготовката: буферът е преднина от 1 парче, но ако
           // синтезът на второто се бави, не чакаме безкрайно — след 1,5 s
           // първото тръгва, а второто се насрочва след него както обикновено.
@@ -814,12 +910,13 @@
           clearTimeout(bufferTimer);
           bufferTimer = setTimeout(() => {
             bufferTimer = null;
-            if (job && playing && flushPendingChunks()) setStatus('Чета…', null);
+            if (job && playing && flushPendingChunks())
+              setStatus(paused ? t('ttsPaused', 'bg') : 'Чета…', null);
           }, 1500);
         } else {
           flushPendingChunks();
           scheduleChunk(m.wav, m.sr);
-          setStatus('Чета…', frac);
+          setStatus(paused ? t('ttsPaused', 'bg') : 'Чета…', frac);
         }
       }
     } else if (m.type === 'done') {
@@ -832,7 +929,8 @@
       job = null;
       synthDone = true;
       // Ако са дошли по-малко парчета от очакваното, задържаното тръгва сега.
-      if (flushPendingChunks()) setStatus('Чета…', 1);
+      if (flushPendingChunks())
+        setStatus(paused ? t('ttsPaused', 'bg') : 'Чета…', 1);
       maybeFinish();
     }
   }
@@ -874,6 +972,7 @@
     // Проверката за буфера е при всяко изговаряне, от localStorage.
     const useBuffer = bufferEnabled();
     setStatus(useBuffer ? 'Подготвям…' : 'Чета…', null);
+    updatePauseBtn(); // пауза и по време на синтез/подготовка, преди звука
     job = { id: ++seq, useBuffer };
     // След „Спри“ отмененият synth още може да върви в worker-а. Нов synth
     // паралелно с него върху същите ONNX сесии увисваше без chunk-ове
@@ -926,7 +1025,9 @@
     if (!wav || !wav.length) return;
     if (!audioCtx)
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    // На пауза контекстът остава спрян: парчето се насрочва във
+    // замразеното време и тръгва при Продължи, не веднага.
+    if (audioCtx.state === 'suspended' && !paused) audioCtx.resume();
     const buf = audioCtx.createBuffer(1, wav.length, sr || 24000);
     buf.getChannelData(0).set(wav);
     const src = audioCtx.createBufferSource();
@@ -945,6 +1046,7 @@
   function maybeFinish() {
     if (playing && synthDone && sources.size === 0) {
       playing = false;
+      clearPaused();
       endAuto();
       setStatus('Готово.', 1);
     }
@@ -969,6 +1071,11 @@
     job = null;
     synthDone = false;
     playing = false;
+    // Стоп/затваряне/смяна на език по време на пауза: източниците вече са
+    // спрени и английската опашка е отменена (stopEnSpeech), затова
+    // resume() тук само връща потока в нормално състояние за следващото
+    // четене и бутонът се връща на Пауза/изключен.
+    clearPaused();
   }
 
   function stopAll() {
@@ -1007,7 +1114,9 @@
   function primeAudio() {
     if (!audioCtx)
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    // На пауза не събуждаме стария поток: спирането в startReading /
+    // closePanel сваля паузата и resume-ва след спрените източници.
+    if (audioCtx.state === 'suspended' && !paused) audioCtx.resume();
     return audioCtx;
   }
 
