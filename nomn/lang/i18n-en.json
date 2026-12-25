@@ -741,6 +741,8 @@
     "ttsSpeakOnOpenUnavailable": "Speaking on open is not available here.",
     "ttsSpeakOnOpenUnsaved": "The note is not saved yet — save it first.",
     "ttsLanguageLabel": "Reading language",
+    "ttsMinimize": "Minimize",
+    "ttsRestorePanel": "Show the reading panel",
     "deletingInProgress": "Deleting...",
     "noOtherFoldersToDelete": "There are no other folders to delete.",
     "noteTimerCustomMinutesAriaLabel": "Interval in minutes",

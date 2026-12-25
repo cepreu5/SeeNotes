@@ -741,6 +741,8 @@
     "ttsSpeakOnOpenUnavailable": "Изговарянето при отваряне не е налично тук.",
     "ttsSpeakOnOpenUnsaved": "Бележката още не е записана — първо я запиши.",
     "ttsLanguageLabel": "Език на четене",
+    "ttsMinimize": "Минимизирай",
+    "ttsRestorePanel": "Покажи панела за четене",
     "deletingInProgress": "Изтриване...",
     "noOtherFoldersToDelete": "Няма други папки за изтриване.",
     "noteTimerCustomMinutesAriaLabel": "Интервал в минути",
