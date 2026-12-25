@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b1.18';
+const CACHE_NAME = 'nomn-b1.19';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -417,7 +417,7 @@ self.addEventListener('fetch', (event) => {
               return new Response(
                 '<!doctype html><meta charset="utf-8"><title>CX Notes</title>' +
                 '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
-                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes</div>' +
+                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes · Saved in CX Notes</div>' +
                 '<script>setTimeout(function(){try{window.close()}catch(e){}},250)<\/script>',
                 { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
               );
@@ -487,4 +487,27 @@ self.addEventListener('fetch', (event) => {
       });
     })
   );
+});
+
+// Системно известие при аларма: докосването изкарва приложението на преден план и му
+// казва коя бележка да покаже/изговори. Ако прозорец няма, приложението се отваря с
+// параметър за бележката (?cx_alarm_note=...), който main.js обработва при зареждане.
+self.addEventListener('notificationclick', (event) => {
+  const data = (event.notification && event.notification.data) || {};
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scope = self.registration ? self.registration.scope : self.location.href;
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = clientList.find(c => c.url && c.url.startsWith(scope)) || clientList[0];
+    if (client) {
+      try { await client.focus(); } catch (e) { }
+      client.postMessage({
+        type: 'CX_ALARM_NOTIFICATION_CLICK',
+        noteId: data.noteId || '',
+        gdid: data.gdid || ''
+      });
+      return;
+    }
+    await self.clients.openWindow(data.url || './index.html');
+  })());
 });

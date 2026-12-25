@@ -412,8 +412,14 @@
                     </button>
                     <button data-mwid="ai-modal-btn" class="modal-nav-btn nw-ai-btn" title="AI"
                         style="font-weight:400;font-size:14px;">AI</button>
-                    <button data-mwid="tts-modal-btn" class="modal-nav-btn nw-tts-btn" title="Прочети на глас"
-                        style="font-size:15px;">🔊</button>
+                    <button data-mwid="tts-modal-btn" class="modal-nav-btn nw-tts-btn" title="Прочети на глас" data-key-title="ttsReadAloudTooltip">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                    </button>
                     <button data-mwid="copy-modal-btn" class="nw-copy-modal-btn" data-key-title="copyTooltip"
                         title="Copy content"></button>
                     <button data-mwid="paste-modal-btn" class="nw-paste-modal-btn"
@@ -680,6 +686,13 @@
                         style="margin-right: 10px; flex-basis: 265px; flex-shrink: 0; text-align: left;"
                         data-key="hideAssistantLabel">Hide Assistant:</label>
                     <input type="checkbox" id="hide-assistant-checkbox" class="settings-checkbox">
+                </div>
+
+                <div class="settings-mobile-row zoom-control-wrapper" id="hide-assistant-images" style="margin-top: 10px;">
+                    <label for="hide-assistant-images-checkbox"
+                        style="margin-right: 10px; flex-basis: 265px; flex-shrink: 0; text-align: left;"
+                        data-key="hideAssistantImagesLabel">Hide Assistant pictures:</label>
+                    <input type="checkbox" id="hide-assistant-images-checkbox" class="settings-checkbox">
                 </div>
 
                 <div class="settings-mobile-row zoom-control-wrapper" id="auto-protect" style="margin-top: 10px;">
