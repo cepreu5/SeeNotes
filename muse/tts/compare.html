@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bgmtts3-fast проба — сравнение на скоростта</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; max-width: 860px; }
+  textarea { width: 100%; height: 150px; font-size: 15px; }
+  button { font-size: 16px; padding: 8px 14px; margin: 4px 4px 4px 0; }
+  table { border-collapse: collapse; margin: 8px 0 20px; font-size: 13px; }
+  th, td { border: 1px solid #bbb; padding: 3px 7px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .bad { background: #ffd7d7; } .ok { background: #dcf5dc; }
+  .sum { font-weight: 600; margin: 6px 0; }
+  #status { color: #555; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<h2>bgmtts3-fast проба</h2>
+<p>Сравнение на сегашния двигател (<b>bgmtts2q</b>, <code>../tts-engine/</code>) с
+<b>bgmtts3-fast q8</b> (нашият worker в тази папка, моделът в <code>vendor-bgmtts3-fast/</code>) върху един и същ текст, със същите настройки
+като в бележката: цялата бележка с един synth, <code>joinMin: 4</code>, точка в края
+на всеки ред, поточно свирене. Мери се: време до първи звук, синтез на всяко парче
+спрямо продължителността му (RTF &gt; 1 значи синтезът изпреварва свиренето),
+и реалните паузи между парчетата (дупка = синтезът е изостанал).</p>
+
+<textarea id="text">Това е първият параграф на тестовата бележка. Той съдържа две изречения за проверка на паузите между частите.
+Вторият параграф идва след нов ред. И той има две изречения, за да се чуе преходът между параграфите.
+• първи ред от списъка
+• втори ред от списъка
+• трети ред от списъка
+Третият параграф е последен и малко по-дълъг. Ако паузите са само естествените след изречение, двигателят смогва. Ако има дълги дупки, синтезът изостава от свиренето.</textarea>
+
+<div>
+  <label>Глас
+    <select id="voice">
+      <option value="woman">Женски глас</option>
+      <option value="man">Мъжки глас</option>
+      <option value="woman2">Женски глас 2</option>
+      <option value="man2">Мъжки глас 2</option>
+      <option value="woman3">Женски глас 3</option>
+      <option value="man3">Мъжки глас 3</option>
+    </select>
+  </label>
+  <label>Буфер преди старт
+    <select id="buffer">
+      <option value="0">0 парчета (както сега)</option>
+      <option value="1">1 парче</option>
+      <option value="2">2 парчета</option>
+    </select>
+  </label>
+</div>
+<div>
+  <button id="run-old">▶ bgmtts2q (сегашен)</button>
+  <button id="run-fast">▶ bgmtts3-fast q8</button>
+  <button id="run-both">▶ Двата подред</button>
+  <button id="stop">■ Спри</button>
+</div>
+<p id="status"></p>
+<div id="results"></div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const ENGINES = {
+  old:  { name: 'bgmtts2q (сегашен)', url: '../tts-engine/js/worker.js', tts: 'bgmtts2q' },
+  fast: { name: 'bgmtts3-fast q8',    url: 'worker.js',                 tts: 'bgmtts3fq' },
+};
+const workers = {};   // key -> {w, ready:Promise}
+let audioCtx = null, sources = [], current = null, seq = 0;
+
+// Същата подготовка като tts.js: точка в края на всеки ред без пунктуация.
+function textForSpeech(text) {
+  return text.split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => {
+    l = l.replace(/(\d)\.(\d)/g, '$1,$2');
+    if (/[.!?…]["»“”]?$/.test(l)) return l;
+    return l.replace(/[,;:]+$/, '') + '.';
+  }).join('\n');
+}
+
+function ensureWorker(key) {
+  if (workers[key]) return workers[key].ready;
+  const e = ENGINES[key];
+  const w = new Worker(new URL(e.url, location.href), { type: 'module' });
+  const rec = { w, ready: null };
+  rec.ready = new Promise((resolve, reject) => {
+    const on = ev => {
+      const m = ev.data;
+      if (m.type === 'status') $('status').textContent = e.name + ': ' + m.text;
+      else if (m.type === 'ready') { w.removeEventListener('message', on); resolve(m); }
+      else if (m.type === 'error' && m.where === 'init') { w.removeEventListener('message', on); reject(new Error(m.msg)); }
+    };
+    w.addEventListener('message', on);
+    w.onerror = ev => reject(new Error(ev.message || 'worker error'));
+    const threads = self.crossOriginIsolated
+      ? Math.min(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 2 : 4, navigator.hardwareConcurrency || 4)
+      : 1;
+    w.postMessage({ type: 'init', model: 'small', tts: e.tts, threads });
+  });
+  workers[key] = rec;
+  return rec.ready;
+}
+
+function stopAll() {
+  for (const s of sources) { try { s.stop(); } catch {} }
+  sources = [];
+  if (current) { workers[current.key]?.w.postMessage({ type: 'cancel', id: current.id }); current = null; }
+}
+
+async function run(key) {
+  stopAll();
+  const e = ENGINES[key];
+  $('status').textContent = e.name + ': зареждане…';
+  const tInit = performance.now();
+  await ensureWorker(key);
+  const initSecs = (performance.now() - tInit) / 1000;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+
+  const text = textForSpeech($('text').value);
+  const bufferN = +$('buffer').value;
+  const id = ++seq;
+  const rows = [];
+  let t0 = performance.now(), prevChunkAt = null, nextTime = 0, started = false,
+      firstSoundAt = null, totalAudio = 0, totalGap = 0, gaps = 0, pending = [];
+
+  const schedule = (wav, sr, at) => {
+    const buf = audioCtx.createBuffer(1, wav.length, sr);
+    buf.copyToChannel(wav, 0);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf; src.connect(audioCtx.destination);
+    const startAt = Math.max(audioCtx.currentTime + 0.05, nextTime);
+    const gap = nextTime ? Math.max(0, startAt - nextTime) : 0;
+    if (gap > 0.02) { totalGap += gap; gaps++; }
+    if (firstSoundAt == null) firstSoundAt = (performance.now() - t0) / 1000 + (startAt - audioCtx.currentTime);
+    src.start(startAt);
+    nextTime = startAt + buf.duration;
+    sources.push(src);
+    return gap;
+  };
+
+  await new Promise(resolve => {
+    const w = workers[key].w;
+    current = { key, id };
+    const on = ev => {
+      const m = ev.data;
+      if (m.id !== id) return;
+      if (m.type === 'chunk') {
+        const now = performance.now();
+        const synthSecs = ((prevChunkAt ?? t0) ? (now - (prevChunkAt ?? t0)) : 0) / 1000;
+        prevChunkAt = now;
+        const dur = m.wav.length / m.sr;
+        totalAudio += dur;
+        const row = { i: m.i, n: m.n, text: m.text || '', synth: synthSecs, dur,
+                      rtf: synthSecs > 0 ? dur / synthSecs : 0, gap: null };
+        rows.push(row);
+        if (!started && rows.length <= bufferN) { pending.push([m.wav, m.sr, row]); }
+        else {
+          if (!started) { started = true; for (const [wv, sr, r] of pending) r.gap = schedule(wv, sr); pending = []; }
+          row.gap = schedule(m.wav, m.sr);
+        }
+        $('status').textContent = `${e.name}: парче ${m.i + 1}/${m.n}…`;
+      } else if (m.type === 'done' || m.type === 'error') {
+        w.removeEventListener('message', on);
+        if (!started) { for (const [wv, sr, r] of pending) r.gap = schedule(wv, sr); }
+        if (m.type === 'error') $('status').textContent = e.name + ': грешка ' + m.msg;
+        resolve(m);
+      }
+    };
+    w.addEventListener('message', on);
+    t0 = performance.now(); prevChunkAt = null;
+    w.postMessage({ type: 'synth', id, text, speed: 1, useStress: true, noLex: false,
+                    voice: $('voice').value, params: { joinMin: 4 } });
+    // ударенията се зареждат на заден план при първо ползване
+    w.postMessage({ type: 'stress' });
+  });
+
+  const synthTotal = (performance.now() - t0) / 1000;
+  const div = document.createElement('div');
+  const rtfAll = synthTotal > 0 ? totalAudio / synthTotal : 0;
+  div.innerHTML = `<h3>${e.name}</h3>
+    <p class="sum">Зареждане на двигателя: ${initSecs.toFixed(1)} s ·
+    първи звук след ${(firstSoundAt ?? 0).toFixed(2)} s ·
+    звук ${totalAudio.toFixed(1)} s за ${synthTotal.toFixed(1)} s синтез
+    (RTF ${rtfAll.toFixed(2)}×) ·
+    дупки между парчетата: ${gaps} на брой, общо ${totalGap.toFixed(2)} s ·
+    буфер ${bufferN}</p>
+    <table><tr><th>парче</th><th>синтез s</th><th>звук s</th><th>RTF</th><th>дупка s</th></tr>
+    ${rows.map(r => `<tr class="${r.gap > 0.02 ? 'bad' : 'ok'}">
+      <td>${r.i + 1}/${r.n} ${r.text.slice(0, 42)}</td>
+      <td>${r.synth.toFixed(2)}</td><td>${r.dur.toFixed(2)}</td>
+      <td>${r.rtf.toFixed(2)}×</td><td>${(r.gap ?? 0).toFixed(2)}</td></tr>`).join('')}
+    </table>`;
+  $('results').prepend(div);
+  $('status').textContent = e.name + ': готово.';
+}
+
+$('run-old').onclick = () => run('old').catch(e => $('status').textContent = 'Грешка: ' + e.message);
+$('run-fast').onclick = () => run('fast').catch(e => $('status').textContent = 'Грешка: ' + e.message);
+$('run-both').onclick = async () => {
+  try { await run('old'); await new Promise(r => setTimeout(r, 1500)); await run('fast'); }
+  catch (e) { $('status').textContent = 'Грешка: ' + e.message; }
+};
+$('stop').onclick = stopAll;
+</script>
+</body>
+</html>
