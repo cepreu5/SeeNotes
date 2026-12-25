@@ -69,7 +69,9 @@
   let paused = false; // ръчното четене в панела е на пауза (и за двата двигателя)
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
   let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
-  let loadConfirmShown = false; // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
+  let loadConfirmShown = false;
+  let panelMinimized = false; // панелът е свит в квадратче долу вдясно; четенето продължава
+  let miniBtn = null; // квадратчето с 🔊 при минимизиран панел // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
 
   // Езикът на интерфейса се пази от main.js в localStorage 'language'; без
   // запис - bg/en според езика на браузъра (същата формула като в
@@ -110,6 +112,8 @@
       ttsSpeakOnOpenUnavailable: 'Изговарянето при отваряне не е налично тук.',
       ttsSpeakOnOpenUnsaved: 'Бележката още не е записана — първо я запиши.',
       ttsLanguageLabel: 'Език на четене',
+      ttsMinimize: 'Минимизирай',
+      ttsRestorePanel: 'Покажи панела за четене',
     },
     en: {
       ttsReadAloudTooltip: 'Read aloud',
@@ -131,6 +135,8 @@
       ttsSpeakOnOpenUnavailable: 'Speaking on open is not available here.',
       ttsSpeakOnOpenUnsaved: 'The note is not saved yet — save it first.',
       ttsLanguageLabel: 'Reading language',
+      ttsMinimize: 'Minimize',
+      ttsRestorePanel: 'Show the reading panel',
     },
   };
   function t(key, lang) {
@@ -181,6 +187,7 @@
     loadConfirmShown = false;
     panelLang = lang;
     ensurePanel(lang);
+    if (panelMinimized && panel) panel.style.display = 'none';
     pendingText = text;
   }
   function bindLangSelect() {
@@ -381,6 +388,52 @@
     if (cb) cb.checked = bufferEnabled();
   }
 
+  // Минимизиране: панелът се скрива, долу вдясно остава малко квадратче
+  // с емоджи говорител (Сергей изрично иска емоджи тук). Четенето и
+  // паузата продължават; докосване на квадратчето връща панела както е
+  // бил. Квадратчето е над бутоните на асистента и (+), за да не ги
+  // закрива. Затварянето на бележката/панела маха и квадратчето.
+  function minimizePanel() {
+    if (!panel || panelMinimized) return;
+    panelMinimized = true;
+    panel.style.display = 'none';
+    if (!miniBtn) {
+      miniBtn = document.createElement('button');
+      miniBtn.id = 'tts-mini';
+      miniBtn.textContent = '🔊';
+      miniBtn.style.cssText =
+        'position:fixed;right:10px;bottom:72px;z-index:99999;' +
+        'width:44px;height:44px;padding:0;border-radius:10px;' +
+        'border:1px solid #4a5578;background:#1b2030;font-size:22px;' +
+        'cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+      miniBtn.addEventListener('click', restorePanel);
+      document.body.appendChild(miniBtn);
+    }
+    const label = t('ttsRestorePanel', panelLang);
+    miniBtn.title = label;
+    miniBtn.setAttribute('aria-label', label);
+    miniBtn.style.display = '';
+  }
+  function restorePanel() {
+    if (!panel) return;
+    panelMinimized = false;
+    panel.style.display = '';
+    if (miniBtn) miniBtn.style.display = 'none';
+  }
+  function removeMini() {
+    panelMinimized = false;
+    if (miniBtn) miniBtn.remove();
+    miniBtn = null;
+  }
+  function panelHeaderHtml() {
+    const label = t('ttsMinimize', panelLang);
+    return (
+      '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+      '<button id="tts-minimize" title="' + label + '" aria-label="' + label +
+      '" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">—</button>'
+    );
+  }
+
   // Панелът принадлежи на конкретен прозорец на бележка: затварянето на
   // бележката затваря и панела и спира четенето. Затваряне в приложението е
   // сваляне на класа 'visible' от прозореца (той може да остане в DOM като
@@ -398,6 +451,7 @@
     panelNoteWasVisible = false;
     if (panel) panel.remove();
     panel = null;
+    removeMini();
     panelLang = null; // временният език на четене не оцелява затварянето
     loadConfirmShown = false;
   }
@@ -508,6 +562,7 @@
     lang = lang || uiLang();
     if (panel && panelLang !== lang) closePanel();
     if (panel) {
+      if (panelMinimized) restorePanel(); // ръчно отваряне връща панела
       syncBufferCheckbox();
       return panel;
     }
@@ -521,7 +576,7 @@
       'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
-      '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+      panelHeaderHtml() +
       '<div id="tts-status"></div>' +
       '<div style="height:6px;background:#2a3350;border-radius:3px;margin:10px 0;overflow:hidden">' +
       '<div id="tts-bar" style="height:100%;width:0;background:#48b7a2;transition:width .2s"></div></div>' +
@@ -554,6 +609,7 @@
       localStorage.setItem('ttsBuffer', bufferCb.checked ? '1' : '0')
     );
     panel.querySelector('#tts-close').addEventListener('click', closePanel);
+    panel.querySelector('#tts-minimize').addEventListener('click', minimizePanel);
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
     panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
@@ -573,7 +629,7 @@
       'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
-      '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
+      panelHeaderHtml() +
       '<div id="tts-status"></div>' +
       '<select id="tts-voice" style="display:block;width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit;margin-top:10px"></select>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:8px">' +
@@ -598,6 +654,7 @@
     if ('speechSynthesis' in window)
       speechSynthesis.onvoiceschanged = fillEnVoices;
     panel.querySelector('#tts-close').addEventListener('click', closePanel);
+    panel.querySelector('#tts-minimize').addEventListener('click', minimizePanel);
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
     panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
