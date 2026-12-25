@@ -63,6 +63,7 @@
   let enSpeaking = false; // стандартен TTS (английски интерфейс) чете сега
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
   let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
+  let loadConfirmShown = false; // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
 
   // Езикът на интерфейса се пази от main.js в localStorage 'language'; без
   // запис - bg/en според езика на браузъра (същата формула като в
@@ -165,6 +166,7 @@
     endAuto();
     panel.remove();
     panel = null;
+    loadConfirmShown = false;
     panelLang = lang;
     ensurePanel(lang);
     pendingText = text;
@@ -184,6 +186,12 @@
     pendingText = text;
     if (panelLang === 'en') {
       startReadingEn(text);
+    } else if (!worker && loadConfirmShown) {
+      // Потвърждението вече е показано („Зареди гласа и прочети“):
+      // този клик е самото потвърждение - зареждаме и после четем.
+      loadConfirmShown = false;
+      primeAudio();
+      startReading(text);
     } else if (!worker) {
       firstUseConfirm();
     } else if (ready) {
@@ -320,6 +328,7 @@
     if (panel) panel.remove();
     panel = null;
     panelLang = null; // временният език на четене не оцелява затварянето
+    loadConfirmShown = false;
   }
   function bindPanelToNoteWindow(winEl) {
     if (!winEl || !winEl.classList || panelNoteWindow === winEl) return;
@@ -989,6 +998,7 @@
     playBtn.textContent = st.persisted
       ? '▶ Зареди гласа и прочети'
       : '▶ Въпреки това зареди и прочети';
+    loadConfirmShown = true;
     // startReading се вика от бутона; initEngine тръгва едва след потвърждението.
   }
 
