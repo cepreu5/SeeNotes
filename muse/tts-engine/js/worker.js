@@ -7,7 +7,7 @@
 // Readable source (2026-12-05). Every rule after the model is a parameter in P (defaults = what the demo plays);
 // a "synth" message may carry {params} to override them for that call, and {info: true} to get back where the text
 // was cut, the frames of every sound, the trim, the pause and the gated ranges (dev/tune.html).
-import * as ort from "../vendor/ort-1.20.1/ort.wasm.min.mjs";
+import * as ort from "../../tts/vendor-bgmtts3-fast/vendor/ort-1.20.1/ort.wasm.min.mjs"; // CX Notes: ORT споделен от tts/vendor-bgmtts3-fast/
 import { Lexicon } from "./g2p/lexicon.js";
 import { createG2P, parseEnLex } from "./g2p/text.js";
 import { aloneText } from "./g2p/normalize.js";
@@ -62,6 +62,7 @@ const status = (text, frac) => post({type: "status", text, frac});
 // CX Notes adaptation: data and models live in tts-engine/ next to this worker
 // (js/worker.js -> ../), same-origin; the service worker caches them on first use.
 const ROOT = new URL("../", import.meta.url), G2PV = "20261205b";
+const VENDOR = new URL("../../tts/vendor-bgmtts3-fast/", import.meta.url); // CX Notes: моделът за ударения е там, без дублиране
 // model files keep their names between releases and the hosts send max-age=86400: without a version in the URL a
 // browser kept the 0.3 files (4 voices) under 0.4 (bg-reader, 2026-12-05). Bump MV with every new model.
 const MV = "040", mv = u => u + (u.includes("?") ? "&" : "?") + "v=" + MV;
@@ -98,15 +99,15 @@ function ensureStress() {
   if (stressP) return stressP;
   stressP = (async () => {
     const t0 = performance.now(), name = stressModel;
-    const m = (await fetch(new URL("stress/models.json", ROOT), {cache: "no-cache"}).then(r => r.json()))[name];
+    const m = (await fetch(new URL("stress/models.json", VENDOR), {cache: "no-cache"}).then(r => r.json()))[name];
     const v = m.sha256.slice(0, 12), got = new Array(m.parts).fill(0), parts = new Array(m.parts);
     for (let i = 0; i < m.parts; i += 4)
       await Promise.all([...Array(Math.min(4, m.parts - i)).keys()].map(async k => {
-        parts[i + k] = await cachedBytes(`stress/${name}.onnx.part${String(i + k).padStart(2, "0")}?v=${v}`, g => {
+        parts[i + k] = await cachedBytes(new URL(`stress/${name}.onnx.part${String(i + k).padStart(2, "0")}?v=${v}`, VENDOR).href, g => {
           got[i + k] = g; status(`Тегля модела за ударения (${name}, ${Math.round(m.bytes / 1e6)} MB)…`, Math.min(0.99, got.reduce((a, x) => a + x, 0) / m.bytes));
         });
       }));
-    const vocab = new TextDecoder().decode(await fetchBytes("stress/vocab.txt"));
+    const vocab = new TextDecoder().decode(await fetchBytes(new URL("stress/vocab.txt", VENDOR).href));
     status("Подготвям модела за ударения…", 1);
     const all = concat(parts); parts.length = 0;
     stressSess = await ort.InferenceSession.create(all);
@@ -355,11 +356,11 @@ async function init({threads, model, tts}) {
   stressModel = model;
   // CX Notes adaptation: .mjs and .wasm both same-origin from tts-engine/vendor/
   ort.env.wasm.wasmPaths = {
-    mjs: new URL("../vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs", import.meta.url).href,
-    wasm: new URL("vendor/ort-1.20.1/ort-wasm-simd-threaded.wasm", ROOT).href,
+    mjs: new URL("../../tts/vendor-bgmtts3-fast/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs", import.meta.url).href,
+    wasm: new URL("vendor/ort-1.20.1/ort-wasm-simd-threaded.wasm", VENDOR).href,
   };
   ort.env.wasm.numThreads = threads;
-  const files = [["g2p/num_stress.json?v=" + G2PV, 2e4], ["g2p/acronyms.json?v=" + G2PV, 3e5], ["g2p/en_bg.tsv.gz?v=" + G2PV, 4e5], ["stress/vocab.txt?v=" + G2PV, 6e5]];
+  const files = [["g2p/num_stress.json?v=" + G2PV, 2e4], ["g2p/acronyms.json?v=" + G2PV, 3e5], ["g2p/en_bg.tsv.gz?v=" + G2PV, 4e5], [new URL("stress/vocab.txt?v=" + G2PV, VENDOR).href, 6e5]];
   const [lexB, acrB, enB, vocB, sym] = await Promise.all([...files.map(([u]) => fetchBytes(u)), fetch(new URL("models/symbols.json", ROOT)).then(r => r.json())]);
   SYM = new Map(sym.map((s, i) => [s, i]));
   lex = new Lexicon(JSON.parse(new TextDecoder().decode(lexB)), new TextDecoder().decode(vocB));
