@@ -744,6 +744,7 @@
     "ttsMinimize": "Минимизирай",
     "ttsRestorePanel": "Покажи панела за четене",
     "ttsResumeReading": "Продължи четенето",
+    "ttsReloadModel": "Презареди модела",
     "deletingInProgress": "Изтриване...",
     "noOtherFoldersToDelete": "Няма други папки за изтриване.",
     "noteTimerCustomMinutesAriaLabel": "Интервал в минути",
