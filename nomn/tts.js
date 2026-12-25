@@ -41,6 +41,10 @@
     ['man3', 'Мъжки глас 3'],
   ];
   let worker = null;
+  let workerGen = 0; // поколение на worker-а: късни съобщения от прекратен стар worker се игнорират
+  let engineStartedOnce = false; // моделът е зареждан поне веднъж (потвърждението е дадено)
+  let suppressReadyAuto = false; // след презареждане ready не пуска четене само, чака „Прочети“
+  let engineLoadingText = 'Зареждаме гласа – само първия път…';
   let ready = false;
   let seq = 0;
   let job = null; // { id, useBuffer } на текущия synth (цялата бележка наведнъж)
@@ -115,6 +119,7 @@
       ttsMinimize: 'Минимизирай',
       ttsRestorePanel: 'Покажи панела за четене',
       ttsResumeReading: 'Продължи четенето',
+      ttsReloadModel: 'Презареди модела',
     },
     en: {
       ttsReadAloudTooltip: 'Read aloud',
@@ -139,6 +144,7 @@
       ttsMinimize: 'Minimize',
       ttsRestorePanel: 'Show the reading panel',
       ttsResumeReading: 'Resume reading',
+      ttsReloadModel: 'Reload the model',
     },
   };
   function t(key, lang) {
@@ -214,6 +220,49 @@
     btn.disabled = !readingActive();
     btn.style.opacity = btn.disabled ? '0.45' : '';
   }
+  // Бутонът за презареждане на модела (🔄 до избора на глас, само
+  // български панел): изключен е, докато моделът никога не е зареждан -
+  // първото зареждане минава през потвърждението за ~65 MB и не се
+  // прескача оттук. След първото зареждане остава включен и при грешка/
+  // увисване, за да може моделът да се презареди наново.
+  function updateReloadBtn() {
+    if (!panel || panelLang !== 'bg') return;
+    const btn = panel.querySelector('#tts-reload');
+    if (!btn) return;
+    btn.disabled = !worker && !engineStartedOnce;
+    btn.style.opacity = btn.disabled ? '0.45' : '';
+    btn.style.cursor = btn.disabled ? 'default' : 'pointer';
+  }
+  // Презареждане на българския модел при увисване (Сергей, 2026-12-25:
+  // след няколко спиране/пускане моделът увисва): текущото четене/пауза
+  // спира, старият worker се прекратява и се стартира нов, който зарежда
+  // модела от кеша. Панелът се връща чисто; текстът на бележката се пази,
+  // но четенето не тръгва само при ready - следващото „Прочети“ го пуска
+  // (клик на „Прочети“ по време на презареждането също се уважава).
+  function reloadModel() {
+    if (!worker && !engineStartedOnce) return;
+    stopPlaybackOnly(); // спира звука/паузата и отменя текущия synth
+    endAuto();
+    const old = worker;
+    worker = null;
+    workerGen++; // късни съобщения от стария worker вече не важат
+    if (old && old.terminate) old.terminate();
+    ready = false;
+    synthInFlight = null;
+    queuedSynth = null;
+    pendingChunks = [];
+    playbackStarted = false;
+    loadConfirmShown = false;
+    suppressReadyAuto = true;
+    if (panel && panelLang === 'bg') {
+      const playBtn = panel.querySelector('#tts-play');
+      if (playBtn) playBtn.textContent = '▶ Прочети';
+    }
+    updatePauseBtn();
+    primeAudio();
+    initEngine(true); // нов worker; моделът се зарежда от кеша
+    updateReloadBtn();
+  }
   // Сваля паузата и връща звуковия поток в нормално състояние при стоп,
   // затваряне, смяна на език и край на четенето - иначе следващото четене
   // щеше да тръгне в спрян AudioContext / паузиран speechSynthesis.
@@ -280,6 +329,8 @@
       primeAudio();
       startReading(text);
     } else {
+      // Клик по време на (пре)зареждане: четенето да тръгне при ready.
+      suppressReadyAuto = false;
       setStatus('Гласът още се зарежда…', null);
     }
   }
@@ -639,7 +690,10 @@
       '<div id="tts-status"></div>' +
       '<div style="height:6px;background:#2a3350;border-radius:3px;margin:10px 0;overflow:hidden">' +
       '<div id="tts-bar" style="height:100%;width:0;background:#48b7a2;transition:width .2s"></div></div>' +
-      '<select id="tts-voice" style="display:block;width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit"></select>' +
+      '<div style="display:flex;gap:6px;align-items:stretch">' +
+      '<select id="tts-voice" style="flex:1 1 auto;min-width:0;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit"></select>' +
+      '<button id="tts-reload" title="' + t('ttsReloadModel', 'bg') + '" aria-label="' + t('ttsReloadModel', 'bg') + '" style="flex:0 0 40px;width:40px;padding:0;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font-size:18px;line-height:1">🔄</button>' +
+      '</div>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:8px">' +
       '<label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer;flex:0 0 auto"><input type="checkbox" id="tts-buffer"> Буфер</label>' +
       '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit">▶ Прочети</button>' +
@@ -672,8 +726,10 @@
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
     panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
+    panel.querySelector('#tts-reload').addEventListener('click', reloadModel);
     bindLangSelect();
     updatePauseBtn();
+    updateReloadBtn();
     return panel;
   }
 
@@ -942,11 +998,22 @@
     return out;
   }
 
-  function initEngine() {
+  function initEngine(reloading) {
     if (worker) return;
-    worker = new Worker(ENGINE_URL, { type: 'module' });
-    worker.onmessage = onWorker;
-    worker.onerror = (e) => {
+    engineLoadingText = reloading
+      ? 'Презареждаме модела…'
+      : 'Зареждаме гласа – само първия път…';
+    const gen = ++workerGen;
+    const w = new Worker(ENGINE_URL, { type: 'module' });
+    worker = w;
+    engineStartedOnce = true;
+    // Съобщения само от текущия worker: прекратен при презареждане стар
+    // worker не трябва да маркира новия като готов или да го събаря.
+    w.onmessage = (e) => {
+      if (worker === w && gen === workerGen) onWorker(e);
+    };
+    w.onerror = (e) => {
+      if (worker !== w || gen !== workerGen) return;
       const where = e.filename
         ? ' (' + e.filename.split('/').pop() + ':' + (e.lineno || '?') + ')'
         : '';
@@ -964,6 +1031,8 @@
       queuedSynth = null;
       pendingChunks = [];
       playbackStarted = false;
+      suppressReadyAuto = false;
+      updateReloadBtn(); // 🔄 остава включен: моделът вече е зареждан веднъж
     };
     const threads = self.crossOriginIsolated
       ? Math.min(4, navigator.hardwareConcurrency || 4)
@@ -974,14 +1043,15 @@
       tts: 'bgmtts3fq', // bgmtts3-fast q8 моделът в tts/vendor-bgmtts3-fast/models/
       threads,
     });
-    setStatus('Зареждаме гласа – само първия път…', 0);
+    setStatus(engineLoadingText, 0);
+    updateReloadBtn();
   }
 
   function onWorker({ data: m }) {
     if (m.type === 'status') {
       if (!ready)
         setStatus(
-          'Зареждаме гласа – само първия път… ' +
+          engineLoadingText + ' ' +
             Math.round((m.frac || 0) * 100) +
             '%',
           m.frac
@@ -993,7 +1063,11 @@
       // select-а: тогава не пишем български статус и не тръгваме с модела.
       if (!panel || panelLang === 'bg' || autoBtn) {
         setStatus('Гласът е готов.', 1);
-        if (pendingText) startReading(pendingText);
+        if (suppressReadyAuto) {
+          // Презареждане от 🔄: панелът е чист и чака „Прочети“, не
+          // тръгва да чете само (освен ако междувременно е натиснато).
+          suppressReadyAuto = false;
+        } else if (pendingText) startReading(pendingText);
       }
     } else if (m.type === 'error') {
       if (m.id != null && synthInFlight === m.id) synthInFlight = null;
@@ -1075,6 +1149,7 @@
   // парче се синтезира, докато текущото свири, и няма паузи между параграфите.
   function startReading(text) {
     pendingText = text;
+    suppressReadyAuto = false; // изрично четене: при ready да тръгне
     if (!worker || !ready) {
       ready = false;
       initEngine();
