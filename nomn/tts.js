@@ -114,6 +114,7 @@
       ttsLanguageLabel: 'Език на четене',
       ttsMinimize: 'Минимизирай',
       ttsRestorePanel: 'Покажи панела за четене',
+      ttsResumeReading: 'Продължи четенето',
     },
     en: {
       ttsReadAloudTooltip: 'Read aloud',
@@ -137,6 +138,7 @@
       ttsLanguageLabel: 'Reading language',
       ttsMinimize: 'Minimize',
       ttsRestorePanel: 'Show the reading panel',
+      ttsResumeReading: 'Resume reading',
     },
   };
   function t(key, lang) {
@@ -224,6 +226,7 @@
     if ('speechSynthesis' in window && speechSynthesis.paused)
       speechSynthesis.resume();
     updatePauseBtn();
+    updateMiniBtn();
   }
   function togglePause() {
     if (!readingActive()) return;
@@ -253,6 +256,7 @@
       setStatus(t('ttsPaused', panelLang), null);
     }
     updatePauseBtn();
+    updateMiniBtn();
   }
   // Ръчно четене от бутона в панела: по избрания език на четене.
   function playPending() {
@@ -393,6 +397,42 @@
   // паузата продължават; докосване на квадратчето връща панела както е
   // бил. Квадратчето е над бутоните на асистента и (+), за да не ги
   // закрива. Затварянето на бележката/панела маха и квадратчето.
+  // Пауза от квадратчето (Сергей, 2026-12-25): продължително натискане
+  // на телефон или Ctrl+click на компютър включва паузата и иконката
+  // става ⏸; след пауза първият обикновен клик възстановява
+  // възпроизвеждането (не отваря панела) и иконката се връща на 🔊.
+  // Обикновен клик докато чете (без пауза) връща панела, както досега.
+  let miniPressTimer = null;
+  let suppressMiniClick = false;
+  function updateMiniBtn() {
+    if (!miniBtn) return;
+    miniBtn.textContent = paused ? '⏸' : '🔊';
+    const label = t(paused ? 'ttsResumeReading' : 'ttsRestorePanel', panelLang);
+    miniBtn.title = label;
+    miniBtn.setAttribute('aria-label', label);
+  }
+  function pauseFromMini() {
+    if (!readingActive() || paused) return;
+    togglePause(); // същата пауза като бутона в панела; синхронизира и него
+    if (navigator.vibrate) navigator.vibrate(30);
+  }
+  function onMiniClick(e) {
+    if (suppressMiniClick) {
+      // Кликът при отпускане след продължително натискане се поглъща,
+      // за да не върне панела / не възстанови четенето веднага.
+      suppressMiniClick = false;
+      return;
+    }
+    if (paused) {
+      togglePause(); // първи клик след пауза: продължава четенето
+      return;
+    }
+    if (e && (e.ctrlKey || e.metaKey)) {
+      pauseFromMini();
+      return;
+    }
+    restorePanel();
+  }
   function minimizePanel() {
     if (!panel || panelMinimized) return;
     panelMinimized = true;
@@ -400,18 +440,34 @@
     if (!miniBtn) {
       miniBtn = document.createElement('button');
       miniBtn.id = 'tts-mini';
-      miniBtn.textContent = '🔊';
       miniBtn.style.cssText =
         'position:fixed;right:10px;bottom:72px;z-index:99999;' +
         'width:44px;height:44px;padding:0;border-radius:10px;' +
         'border:1px solid #4a5578;background:#1b2030;font-size:22px;' +
-        'cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.5)';
-      miniBtn.addEventListener('click', restorePanel);
+        'cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.5);' +
+        '-webkit-touch-callout:none;-webkit-user-select:none;' +
+        'user-select:none;touch-action:manipulation';
+      miniBtn.addEventListener('click', onMiniClick);
+      miniBtn.addEventListener('pointerdown', (e) => {
+        if (e.ctrlKey || e.metaKey || paused || !readingActive()) return;
+        clearTimeout(miniPressTimer);
+        miniPressTimer = setTimeout(() => {
+          miniPressTimer = null;
+          suppressMiniClick = true;
+          setTimeout(() => { suppressMiniClick = false; }, 800);
+          pauseFromMini();
+        }, 550);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) =>
+        miniBtn.addEventListener(type, () => {
+          clearTimeout(miniPressTimer);
+          miniPressTimer = null;
+        })
+      );
+      miniBtn.addEventListener('contextmenu', (e) => e.preventDefault());
       document.body.appendChild(miniBtn);
     }
-    const label = t('ttsRestorePanel', panelLang);
-    miniBtn.title = label;
-    miniBtn.setAttribute('aria-label', label);
+    updateMiniBtn();
     miniBtn.style.display = '';
   }
   function restorePanel() {
@@ -422,6 +478,9 @@
   }
   function removeMini() {
     panelMinimized = false;
+    clearTimeout(miniPressTimer);
+    miniPressTimer = null;
+    suppressMiniClick = false;
     if (miniBtn) miniBtn.remove();
     miniBtn = null;
   }
@@ -785,6 +844,7 @@
     }
     stopEnSpeech();
     paused = false; // ново четене тръгва без пауза, дори след паузирано старо
+    updateMiniBtn();
     const chunks = enChunks(text);
     if (!chunks.length) {
       updatePauseBtn();
