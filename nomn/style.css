@@ -60,10 +60,6 @@ body.open-notes-bar-visible .board-filter-popup {
     bottom: calc(20px + var(--open-notes-bar-h) + 8px);
 }
 
-body.open-notes-bar-visible #scrollTopBtn {
-    bottom: calc(20px + var(--open-notes-bar-h) + 8px);
-}
-
 body.open-notes-bar-visible #selection-bar {
     bottom: calc(0px + var(--open-notes-bar-h) + 8px);
 }
@@ -77,7 +73,10 @@ body.open-notes-bar-visible .toast-notification {
    а лентата се показва само при отворена бележка - значи двете никога не са на екрана заедно.
    Бутонът „+“ също не се вдига (b5.157, собственик, 25.12.2026): при отворена бележка той се
    скрива (правилото по-долу), значи преместването му нагоре е останало от времето, когато не се
-   скриваше. Позицията му не се променя - само се скрива и се показва. */
+   скриваше. Позицията му не се променя - само се скрива и се показва.
+   Бутонът за скрол до началото също не се вдига (b5.160, собственик, 26.12.2026): при отворена
+   бележка и той се скрива (правилото по-долу), значи и неговото преместване нагоре е излишно.
+   Позицията му не се променя - само се скрива и се показва. */
 
 /* Разпънатата бележка (b2.75; поправено в b3.40). Собственикът (24.10.2026): „extended mode на
    бележката трябва да се съобразява с наличието на лента, защото бутоните на бележката се скриват
@@ -98,8 +97,10 @@ body.open-notes-bar-visible.modal-note-expanded .note-window .modal-content-box:
     height: calc(100% - var(--open-notes-bar-h) - 8px) !important;
 }
 
-/* Скритите бележки не са на екрана: бутонът за нова бележка остава достъпен. */
-body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab {
+/* Скритите бележки не са на екрана: бутоните за нова бележка и за скрол до началото остават
+   достъпни. При видима отворена бележка и двата се скриват, без да променят позицията си. */
+body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab,
+body:has(.note-window.visible:not(.note-window-hidden)) #scrollTopBtn {
     display: none !important;
 }
 
