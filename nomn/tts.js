@@ -434,7 +434,7 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'max-width:min(92vw,460px);background:#1b2030;color:#eee;' +
+      'width:min(300px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:12px;padding:14px 16px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
@@ -481,7 +481,7 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'max-width:min(92vw,460px);background:#1b2030;color:#eee;' +
+      'width:min(300px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:12px;padding:14px 16px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
