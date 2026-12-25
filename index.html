@@ -1482,14 +1482,6 @@
                         const res = _(key);
                         if (typeof res === 'string' && res !== key) return res;
                     }
-                    if (typeof Ve === 'function') {
-                        const res = Ve(key);
-                        if (typeof res === 'string' && res !== key) return res;
-                    }
-                    if (typeof Ue === 'function') {
-                        const res = Ue(key);
-                        if (typeof res === 'string' && res !== key) return res;
-                    }
                     if (!window._langCache) window._langCache = {};
                     if (!window._langCache[lang]) {
                         const xhr = new XMLHttpRequest();
