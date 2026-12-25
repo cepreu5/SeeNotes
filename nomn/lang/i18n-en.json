@@ -743,6 +743,7 @@
     "ttsLanguageLabel": "Reading language",
     "ttsMinimize": "Minimize",
     "ttsRestorePanel": "Show the reading panel",
+    "ttsResumeReading": "Resume reading",
     "deletingInProgress": "Deleting...",
     "noOtherFoldersToDelete": "There are no other folders to delete.",
     "noteTimerCustomMinutesAriaLabel": "Interval in minutes",

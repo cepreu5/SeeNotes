@@ -743,6 +743,7 @@
     "ttsLanguageLabel": "Език на четене",
     "ttsMinimize": "Минимизирай",
     "ttsRestorePanel": "Покажи панела за четене",
+    "ttsResumeReading": "Продължи четенето",
     "deletingInProgress": "Изтриване...",
     "noOtherFoldersToDelete": "Няма други папки за изтриване.",
     "noteTimerCustomMinutesAriaLabel": "Интервал в минути",
