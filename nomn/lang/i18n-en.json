@@ -302,7 +302,7 @@
     "remainingDays": "Remaining Days",
     "newVersionAvailable": "New version available!",
     "refreshNow": "Refresh",
-    "installPromptPlaceholder": "Install the application ➟",
+    "installPromptPlaceholder": "Installation (optional) ➟",
     "closeAfterSaveLabel": "Close after save:",
     "updateLocalFolderLabel": "Update:",
     "checkEmptyBoardsLabel": "Check for empty boards:",
