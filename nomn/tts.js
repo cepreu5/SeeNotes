@@ -14,6 +14,9 @@
 // uiState.sp = 1 (изговаряне при отваряне): задържане на 🔊 или Ctrl+клик
 // превключва ключа през window.cxTtsApi (блокът „TTS sp“ в края на main.js);
 // при отваряне main.js праща DOM събитие cx-tts-note-opened с текста.
+// Автоматичното изговаряне е без панел: бутонът в хедъра става ■ „Спри
+// четенето“ до края на говора. Панелът се показва само при ръчно четене и
+// при първо зареждане на гласа (потвърждението за ~65 MB не се прескача).
 // Тук няма зависимости от имена в main.js.
 (function () {
   'use strict';
@@ -45,6 +48,10 @@
   let pendingText = '';
   let synthInFlight = null; // id на synth, чийто done/error още не е дошъл
   let queuedSynth = null; // текст, чакащ отменения synth да приключи
+  let autoBtn = null; // бутонът в хедъра по време на автоматичен говор (■ стоп)
+  let autoNoteWindow = null; // прозорецът на автоматично изговаряната бележка
+  let autoNoteWasVisible = false;
+  let autoNoteObserver = null;
 
   // Двигателят е само за български. Езикът на интерфейса се пази от main.js
   // в localStorage 'language'; без запис - bg/en според езика на браузъра
@@ -61,6 +68,7 @@
       btn.style.display = show ? '' : 'none';
     });
     if (!show && panel) closePanel();
+    if (!show && autoBtn) stopAuto();
   }
   // Бележките се клонират от шаблон, а езикът може да се смени без
   // презареждане (setLanguage пише в localStorage и пренаписва DOM-а):
@@ -83,7 +91,9 @@
   spStyle.textContent =
     '.nw-tts-btn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}' +
     '.nw-tts-btn.nw-tts-sp-on{background:#33102a!important;color:#fff!important;' +
-    'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}';
+    'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}' +
+    '.nw-tts-btn.nw-tts-auto-stop{color:#ff7b72!important;' +
+    'box-shadow:inset 0 0 0 2px #ff7b72}';
   document.head.appendChild(spStyle);
 
   const fmtMB = (n) =>
@@ -110,6 +120,7 @@
   // остава. Друг прозорец не се наблюдава, затова затварянето му не влияе.
   function closePanel() {
     stopPlaybackOnly();
+    endAuto();
     pendingText = '';
     if (panelNoteObserver) panelNoteObserver.disconnect();
     panelNoteObserver = null;
@@ -136,6 +147,85 @@
       attributes: true,
       attributeFilter: ['class'],
     });
+  }
+
+  // Автоматичен говор (sp) без панел: бутонът в хедъра на бележката става
+  // ■ „Спри четенето“, докато говорът върви (вкл. докато гласът се зарежда
+  // след вече дадено потвърждение или synth-ът чака отменен предишен).
+  // endAuto само възстановява бутона; спирането на звука е stopAuto /
+  // stopPlaybackOnly при съответното действие.
+  function startAutoUi(noteWindowEl) {
+    endAuto();
+    const btn = noteWindowEl
+      ? noteWindowEl.querySelector('.nw-tts-btn')
+      : null;
+    if (!btn) return;
+    autoBtn = btn;
+    btn.textContent = '■';
+    btn.title = 'Спри четенето';
+    btn.setAttribute('aria-label', 'Спри четенето');
+    btn.classList.add('nw-tts-auto-stop');
+    bindAutoToNoteWindow(noteWindowEl);
+  }
+  function endAuto() {
+    if (autoNoteObserver) autoNoteObserver.disconnect();
+    autoNoteObserver = null;
+    autoNoteWindow = null;
+    autoNoteWasVisible = false;
+    if (!autoBtn) return;
+    autoBtn.textContent = '🔊';
+    autoBtn.title = autoBtn.classList.contains('nw-tts-sp-on')
+      ? 'Прочети на глас (изговаря се при отваряне)'
+      : 'Прочети на глас';
+    autoBtn.removeAttribute('aria-label');
+    autoBtn.classList.remove('nw-tts-auto-stop');
+    autoBtn = null;
+  }
+  function stopAuto() {
+    pendingText = '';
+    stopPlaybackOnly();
+    endAuto();
+  }
+  // Затваряне на бележката по време на автоматичен говор спира говора и
+  // възстановява бутона — както панелът се затваряше с бележката (същият
+  // преход visible -> невидимо; скриването не спира).
+  function bindAutoToNoteWindow(winEl) {
+    if (!winEl || !winEl.classList) return;
+    autoNoteWindow = winEl;
+    autoNoteWasVisible = winEl.classList.contains('visible');
+    autoNoteObserver = new MutationObserver(() => {
+      if (autoNoteWindow !== winEl) return;
+      const visible = winEl.classList.contains('visible');
+      const closed = autoNoteWasVisible && !visible;
+      autoNoteWasVisible = visible;
+      if (closed || !winEl.isConnected) stopAuto();
+    });
+    autoNoteObserver.observe(winEl, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
+  // Грешка при автоматичен говор няма панел, в който да се покаже, а
+  // toast-ът на приложението е име в main.js (минифицира се) — затова
+  // кратък собствен toast само за този случай.
+  let autoToastEl = null;
+  let autoToastTimer = null;
+  function autoToast(text) {
+    if (!autoToastEl) {
+      autoToastEl = document.createElement('div');
+      autoToastEl.style.cssText =
+        'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
+        'max-width:min(92vw,460px);background:#1b2030;color:#eee;' +
+        'border:1px solid #4a5578;border-radius:12px;padding:10px 14px;' +
+        'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+      document.body.appendChild(autoToastEl);
+    }
+    autoToastEl.textContent = text;
+    autoToastEl.style.display = '';
+    clearTimeout(autoToastTimer);
+    autoToastTimer = setTimeout(() => {
+      if (autoToastEl) autoToastEl.style.display = 'none';
+    }, 4000);
   }
 
   function ensurePanel() {
@@ -228,9 +318,12 @@
       const where = e.filename
         ? ' (' + e.filename.split('/').pop() + ':' + (e.lineno || '?') + ')'
         : '';
-      setStatus(
-        'Гласът не се зареди: ' + (e.message || 'грешка в браузъра') + where
-      );
+      const msg =
+        'Гласът не се зареди: ' + (e.message || 'грешка в браузъра') + where;
+      const wasAuto = !!autoBtn;
+      endAuto();
+      setStatus(msg);
+      if (wasAuto && !panel) autoToast(msg);
       worker = null; // следващото натискане да опита отново
       ready = false;
       synthInFlight = null;
@@ -273,7 +366,10 @@
       }
       queuedSynth = null;
       stopPlaybackOnly();
+      const wasAuto = !!autoBtn;
+      endAuto();
       setStatus('Грешка: ' + m.msg);
+      if (wasAuto && !panel) autoToast('Грешка: ' + m.msg);
     } else if (m.type === 'chunk') {
       // Буфер от 1 парче (само ако чекбоксът „Буфер“ е включен за това
       // изговаряне): първото се задържа, докато дойде второто, за да има
@@ -424,6 +520,7 @@
   function maybeFinish() {
     if (playing && synthDone && sources.size === 0) {
       playing = false;
+      endAuto();
       setStatus('Готово.', 1);
     }
   }
@@ -450,6 +547,7 @@
 
   function stopAll() {
     stopPlaybackOnly();
+    endAuto();
     if (panel) setStatus('Спряно.', null);
   }
 
@@ -485,36 +583,60 @@
     return audioCtx;
   }
 
-  // Общ вход за четене (ръчно и автоматично при отваряне): гласът не се
-  // зарежда без потвърждение - при първо ползване се показва persist панелът.
-  function readText(text, noteWindowEl) {
+  // Общ вход за четене. Ръчното е с панел, както досега. Автоматичното при
+  // отваряне (sp, auto=true) е без панел и без съобщения: само бутонът в
+  // хедъра става ■ за спиране. Единственото изключение е първото зареждане
+  // на гласа: потвърждението за ~65 MB и persist проверката не се прескачат
+  // мълчаливо, затова тогава се показва панелът и четенето тръгва от него.
+  function readText(text, noteWindowEl, auto) {
     if (!isBulgarianUi()) return; // двигателят е само за български
     text = String(text || '').trim();
     if (!text) {
+      if (auto) return; // празна бележка при отваряне: нищо, без панел
       ensurePanel();
       bindPanelToNoteWindow(noteWindowEl);
       setStatus('Бележката е празна.', null);
       return;
     }
     pendingText = text;
-    ensurePanel();
-    bindPanelToNoteWindow(noteWindowEl);
+    if (!auto) {
+      endAuto(); // ръчното четене заменя евентуален автоматичен говор
+      ensurePanel();
+      bindPanelToNoteWindow(noteWindowEl);
+      primeAudio();
+      if (!worker) {
+        firstUseConfirm();
+      } else if (ready) {
+        startReading(text);
+      } else {
+        setStatus('Гласът още се зарежда…', null);
+      }
+      return;
+    }
+    // Автоматично: панел от предишно ръчно четене не остава на екрана.
+    if (panel) closePanel();
+    pendingText = text; // closePanel го изчиства
     primeAudio();
     if (!worker) {
+      ensurePanel();
+      bindPanelToNoteWindow(noteWindowEl);
       firstUseConfirm();
-    } else if (ready) {
-      // Без потребителски жест (напр. отваряне от аларма) звукът може да е
-      // блокиран: не синтезираме на празно, чакаме натискане на ▶.
-      if (audioCtx.state === 'suspended' &&
-          !(navigator.userActivation && navigator.userActivation.isActive)) {
-        panel.querySelector('#tts-play').textContent = '▶ Прочети';
-        setStatus('Бележката се изговаря при отваряне. Натисни ▶, за да я чуеш.', null);
-        return;
-      }
-      startReading(text);
-    } else {
-      setStatus('Гласът още се зарежда…', null);
+      return;
     }
+    if (ready && audioCtx.state === 'suspended' &&
+        !(navigator.userActivation && navigator.userActivation.isActive)) {
+      // Без потребителски жест (напр. отваряне от аларма) звукът е блокиран:
+      // не синтезираме на празно и не показваме панел — бутонът остава 🔊 и
+      // ръчен клик чете с панел, както досега.
+      pendingText = '';
+      return;
+    }
+    startAutoUi(noteWindowEl);
+    if (ready) {
+      startReading(text);
+    }
+    // Иначе гласът още се зарежда (потвърждението вече е дадено): при
+    // 'ready' worker-ът пуска pendingText, а ■ бутонът може да го отмени.
   }
 
   function noteBodyOf(btn) {
@@ -594,7 +716,7 @@
       (e.detail && e.detail.windowEl
         ? (e.detail.windowEl.querySelector('.nw-modal-body') || {}).innerText
         : '');
-    readText(text, e.detail && e.detail.windowEl);
+    readText(text, e.detail && e.detail.windowEl, true);
   });
 
   document.addEventListener(
@@ -610,6 +732,12 @@
       }
       if (e.ctrlKey || e.metaKey) {
         toggleSpeakOnOpen(btn);
+        return;
+      }
+      if (autoBtn === btn) {
+        // По време на автоматичен говор бутонът е ■: клик спира веднага,
+        // без панел, и бутонът се връща към 🔊 със sp маркировката.
+        stopAuto();
         return;
       }
       const win = btn.closest('.note-window') || document;
