@@ -18360,8 +18360,43 @@ function cxAlarmNotificationTitle(note) {
         return clean ? clean.slice(0, 80) : 'CX Notes';
     } catch (e) { return 'CX Notes'; }
 }
-const CX_ALARM_NOTIFICATIONS_NOT_ALLOWED = 'Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.';
-const CX_TIMER_NOTIFICATIONS_NOT_ALLOWED = 'Известията не са разрешени — при изтичане на таймера на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.';
+// Текстовете са в lang/i18n-bg.json и lang/i18n-en.json (ключове alarm*/timer*).
+// Резервата тук е само ако езиковият файл още не е зареден или ключ липсва:
+// _() тогава връща празен низ и известието/toast-ът не бива да останат празни.
+const CX_ALARM_TEXT_FALLBACK = {
+    bg: {
+        alarmNotificationBody: "Аларма за бележка. Докосни, за да я отвориш.",
+        timerNotificationBody: "Таймерът за бележката изтече. Докосни, за да я отвориш.",
+        alarmNotificationsNotAllowed: "Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.",
+        timerNotificationsNotAllowed: "Известията не са разрешени — при изтичане на таймера на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.",
+        alarmVoiceWhen: "при алармата",
+        timerVoiceWhen: "при изтичане на таймера",
+        alarmVoiceReady: "Гласът е зареден — бележката ще се изговори {when}.",
+        alarmVoiceLoading: "Гласът още се зарежда — изчакай да стане готов, за да се изговори бележката {when}.",
+        alarmVoiceCached: "Гласът не е зареден в тази сесия, макар моделът да е на устройството — {when} първо ще се покаже панелът за зареждане и говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.",
+        alarmVoiceNotLoaded: "Гласът не е зареден — {when} първо ще трябва зареждане с потвърждение и говорът може да не тръгне сам на заден фон. Прочети първо една бележка ръчно с 🔊, за да се зареди.",
+        alarmVoiceUnknown: "Състоянието на гласа не може да се провери — ако не е зареден, {when} говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊."
+    },
+    en: {
+        alarmNotificationBody: "Note alarm. Tap to open it.",
+        timerNotificationBody: "The note timer has expired. Tap to open it.",
+        alarmNotificationsNotAllowed: "Notifications are not allowed — no system notification will appear for a background alarm. Allow them in the CX Notes settings.",
+        timerNotificationsNotAllowed: "Notifications are not allowed — no system notification will appear when the timer expires in the background. Allow them in the CX Notes settings.",
+        alarmVoiceWhen: "when the alarm goes off",
+        timerVoiceWhen: "when the timer expires",
+        alarmVoiceReady: "The voice is loaded — the note will be spoken {when}.",
+        alarmVoiceLoading: "The voice is still loading — wait until it is ready so the note can be spoken {when}.",
+        alarmVoiceCached: "The voice is not loaded in this session, although the model is on the device — {when} the loading panel will appear first and speech may not start by itself. Read a note manually with 🔊 first.",
+        alarmVoiceNotLoaded: "The voice is not loaded — {when} loading with confirmation will be needed first and speech may not start by itself in the background. Read a note manually with 🔊 first so it loads.",
+        alarmVoiceUnknown: "The voice state cannot be checked — if it is not loaded, speech may not start by itself {when}. Read a note manually with 🔊 first."
+    }
+};
+function cxAlarmText(key) {
+    const translated = (typeof _ === 'function') ? _(key) : '';
+    if (translated) return translated;
+    const lang = (typeof currentLang !== 'undefined' && String(currentLang).startsWith('bg')) ? 'bg' : 'en';
+    return CX_ALARM_TEXT_FALLBACK[lang][key] || CX_ALARM_TEXT_FALLBACK.bg[key] || key;
+}
 function cxAlarmRequestNotificationPermission() {
     // Иска се само в потребителски жест (задаване на аларма/таймер), не при зареждане.
     // Връща Promise<boolean>: дадено ли е разрешението след запитването.
@@ -18381,8 +18416,8 @@ function cxAlarmRequestNotificationPermission() {
 // kind: 'alarm' (по подразбиране, вкл. календарен час) или 'timer'.
 function cxAlarmOnAlarmSet(note, kind) {
     const isTimer = kind === 'timer';
-    const notAllowedText = isTimer ? CX_TIMER_NOTIFICATIONS_NOT_ALLOWED : CX_ALARM_NOTIFICATIONS_NOT_ALLOWED;
-    const whenText = isTimer ? 'при изтичане на таймера' : 'при алармата';
+    const notAllowedText = cxAlarmText(isTimer ? 'timerNotificationsNotAllowed' : 'alarmNotificationsNotAllowed');
+    const whenText = cxAlarmText(isTimer ? 'timerVoiceWhen' : 'alarmVoiceWhen');
     const permissionPromise = cxAlarmRequestNotificationPermission();
     const speakOnOpen = !!(note && getNoteUiState(note.uiState).sp === 1);
     if (!speakOnOpen) {
@@ -18400,15 +18435,15 @@ function cxAlarmOnAlarmSet(note, kind) {
         const messages = [];
         if (!granted) messages.push(notAllowedText);
         if (voice === 'ready') {
-            messages.push('Гласът е зареден — бележката ще се изговори ' + whenText + '.');
+            messages.push(cxAlarmText('alarmVoiceReady').replace('{when}', whenText));
         } else if (voice === 'loading') {
-            messages.push('Гласът още се зарежда — изчакай да стане готов, за да се изговори бележката ' + whenText + '.');
+            messages.push(cxAlarmText('alarmVoiceLoading').replace('{when}', whenText));
         } else if (voice === 'cached') {
-            messages.push('Гласът не е зареден в тази сесия, макар моделът да е на устройството — ' + whenText + ' първо ще се покаже панелът за зареждане и говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
+            messages.push(cxAlarmText('alarmVoiceCached').replace('{when}', whenText));
         } else if (voice === 'not-loaded') {
-            messages.push('Гласът не е зареден — ' + whenText + ' първо ще трябва зареждане с потвърждение и говорът може да не тръгне сам на заден фон. Прочети първо една бележка ръчно с 🔊, за да се зареди.');
+            messages.push(cxAlarmText('alarmVoiceNotLoaded').replace('{when}', whenText));
         } else {
-            messages.push('Състоянието на гласа не може да се провери — ако не е зареден, ' + whenText + ' говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
+            messages.push(cxAlarmText('alarmVoiceUnknown').replace('{when}', whenText));
         }
         if (typeof showToast === 'function') {
             showToast(messages.join(' '), messages.length > 1 ? 12000 : 8000);
@@ -18430,9 +18465,7 @@ function cxAlarmShowNotification(note, kind) {
         const url = './index.html?cx_alarm_note=' + encodeURIComponent(noteId) +
             (gdid ? '&cx_alarm_gdid=' + encodeURIComponent(gdid) : '');
         const options = {
-            body: isTimer
-                ? 'Таймерът за бележката изтече. Докосни, за да я отвориш.'
-                : 'Аларма за бележка. Докосни, за да я отвориш.',
+            body: cxAlarmText(isTimer ? 'timerNotificationBody' : 'alarmNotificationBody'),
             icon: 'CXNotes192.png',
             badge: 'CXNotes72.png',
             tag: 'cx-alarm-' + (gdid || noteId),
