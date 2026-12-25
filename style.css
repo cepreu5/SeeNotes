@@ -4375,7 +4375,7 @@ body.selection-locked .note.active-selection-note .note-content {
     align-items: center;
     box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23);
     cursor: pointer;
-    border: 1px solid #ccc;
+    border: 1px solid #911e1e;
     flex-shrink: 0;
     color: black;
 }
