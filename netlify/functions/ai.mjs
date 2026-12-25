@@ -8,6 +8,22 @@ const OPENROUTER_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
 const BGGPT_BASE_URL = 'https://api.bggpt.ai/v1';
 const BGGPT_MODEL = 'BgGPT-4-Q3.8-27B';
 
+// Грешките носят errorCode, за да ги преведе клиентът на своя език
+// (ключове aiErr* в lang файловете). error остава старият български
+// текст — за стар клиент, който не познава errorCode.
+function errorResponse(status, errorCode, error, errorDetail) {
+  const body = { error, errorCode };
+  if (errorDetail !== undefined) body.errorDetail = errorDetail;
+  return Response.json(body, { status });
+}
+
+function codedError(errorCode, error, errorDetail) {
+  const e = new Error(error);
+  e.errorCode = errorCode;
+  if (errorDetail !== undefined) e.errorDetail = errorDetail;
+  return e;
+}
+
 function systemPrompt(mode) {
   return mode === 'expenses'
     ? 'Извлечи разходите от текста като Markdown таблица с колони Продукт и Цена, цената дясно подравнена (---:). ' +
@@ -78,7 +94,10 @@ async function askOpenRouter(text, mode) {
   const apiKey =
     process.env.OPENROUTER_API_KEY || process.env.NETLIFY_AI_GATEWAY_KEY;
   if (!apiKey) {
-    throw new Error('Липсва OPENROUTER_API_KEY в настройките на Netlify.');
+    throw codedError(
+      'aiErrMissingOpenRouterKey',
+      'Грешка от модела: Липсва OPENROUTER_API_KEY в настройките на Netlify.'
+    );
   }
 
   const client = new OpenRouter({
@@ -98,12 +117,15 @@ async function askOpenRouter(text, mode) {
   });
 
   const msg = response?.choices?.[0]?.message || {};
-  const result =
-    messageText(msg) ||
-    msg.reasoning_content ||
-    msg.reasoning ||
-    'Няма отговор от модела. Причина: ' +
-      (response?.choices?.[0]?.finish_reason || 'неизвестна');
+  const result = messageText(msg) || msg.reasoning_content || msg.reasoning;
+  if (!result) {
+    const reason = response?.choices?.[0]?.finish_reason || undefined;
+    throw codedError(
+      'aiErrNoAnswer',
+      'Няма отговор от модела. Причина: ' + (reason || 'неизвестна'),
+      reason
+    );
+  }
   return { result, provider: 'openrouter', model: OPENROUTER_MODEL };
 }
 
@@ -112,27 +134,28 @@ export default async (req) => {
   const referer = req.headers.get('referer') || '';
   const isAllowed = ALLOWED_ORIGINS.some(o => origin === o || referer.startsWith(o + '/'));
   if (!isAllowed) {
-    return Response.json(
-      { error: 'Тази функция приема заявки само от cx-notes.netlify.app и cx-notes.cx-apps.site.' },
-      { status: 403 }
+    return errorResponse(
+      403,
+      'aiErrForbiddenOrigin',
+      'Тази функция приема заявки само от cx-notes.netlify.app и cx-notes.cx-apps.site.'
     );
   }
 
   if (req.method !== 'POST') {
-    return Response.json({ error: 'Използвай POST.' }, { status: 405 });
+    return errorResponse(405, 'aiErrMethodNotAllowed', 'Използвай POST.');
   }
 
   let body;
   try {
     body = await req.json();
   } catch {
-    return Response.json({ error: 'Невалиден JSON.' }, { status: 400 });
+    return errorResponse(400, 'aiErrInvalidJson', 'Невалиден JSON.');
   }
 
   const text = String(body?.text || '').trim().slice(0, 8000);
   const mode = ['expenses', 'translate'].includes(body?.mode) ? body.mode : 'summary';
   if (!text) {
-    return Response.json({ error: 'Липсва текст.' }, { status: 400 });
+    return errorResponse(400, 'aiErrMissingText', 'Липсва текст.');
   }
 
   // Български текст (повече кирилица от латиница) отива към BgGPT, освен
@@ -149,9 +172,14 @@ export default async (req) => {
   try {
     return Response.json(await askOpenRouter(text, mode));
   } catch (e) {
-    return Response.json(
-      { error: 'Грешка от модела: ' + (e?.message || 'неизвестна грешка') },
-      { status: 502 }
+    if (e?.errorCode) {
+      return errorResponse(502, e.errorCode, e.message, e.errorDetail);
+    }
+    return errorResponse(
+      502,
+      'aiErrModel',
+      'Грешка от модела: ' + (e?.message || 'неизвестна грешка'),
+      e?.message || undefined
     );
   }
 };
