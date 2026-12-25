@@ -20232,7 +20232,7 @@ function applyFilters() {
 
     // --- PROMO NOTE LOGIC: INSERT AT RANDOM PLACE ---
     // Skip this entire logic during initial load to prevent flickering before UI is stable
-    if (!isInitialLoad && !window.isGuideActive && localStorage.getItem('hideAssistant') !== 'true') {
+    if (!isInitialLoad && !window.isGuideActive && localStorage.getItem('hideAssistant') !== 'true' && localStorage.getItem('hideAssistantImages') !== 'true') {
         const promoBoardKey = getPromoBoardKey();
         const isDismissedInBoard = promoBoardKey && localStorage.getItem(`dismissedPromo_${promoBoardKey}`) === 'true';
 
@@ -21965,7 +21965,7 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
 // Езикът е сменен, но профилът в Drive още не е обновен: при старта изборът печели пред профилната снимка
 const PENDING_LANG_SYNC_KEY = 'pending_language_sync';
 const appSettingsKeys = [
-    'zoomLevel', 'noteFontSize', 'modalFontSize', 'hideAssistant', 'privacyAutoProtect', 'privacyIdleLock', 'hideToast', 'trashSearch',
+    'zoomLevel', 'noteFontSize', 'modalFontSize', 'hideAssistant', 'hideAssistantImages', 'privacyAutoProtect', 'privacyIdleLock', 'hideToast', 'trashSearch',
     'showBoardNoteCount', 'showWeeklyCalendar', 'showDatemod', 'singleNoteMode', 'showNewBoard', 'oneTapLink',
     'clickToEdit', 'closeAfterSave', 'automatedTimer', 'notesBgrd', 'imgBgrd', 'defaultNoteBg', 'expandOnEdit',
     'useGoogleDb', 'updateGDrive', 'useIndexedDb', 'useLocalDb', 'updateLocalFolder', 'useArhDb',
@@ -22654,6 +22654,7 @@ async function createSettingsUI(boardsData, boardParseError) {
         }
     };
     const hideAssistantCheckbox = document.getElementById('hide-assistant-checkbox'); // New checkbox
+    const hideAssistantImagesCheckbox = document.getElementById('hide-assistant-images-checkbox');
     const hideToastCheckbox = document.getElementById('hide-toast-checkbox');
     const activeFolderSelect = document.getElementById('active-folder-select');
     const deviceNameSelect = document.getElementById('device-name-select');
@@ -23038,6 +23039,19 @@ async function createSettingsUI(boardsData, boardParseError) {
             }
             showToast(_('settingSaved'), 2000);
             syncSettingToGDrive('Hide assistant');
+        });
+    }
+    // Скриване снимките на асистента: промо бележката със снимка не се добавя в бордовете.
+    if (hideAssistantImagesCheckbox) {
+        hideAssistantImagesCheckbox.checked = localStorage.getItem('hideAssistantImages') === 'true';
+        hideAssistantImagesCheckbox.addEventListener('change', () => {
+            const isChecked = hideAssistantImagesCheckbox.checked;
+            localStorage.setItem('hideAssistantImages', isChecked);
+            if (isChecked && promoNoteElement) {
+                promoNoteElement.style.display = 'none';
+            }
+            showToast(_('settingSaved'), 2000);
+            syncSettingToGDrive('Hide assistant images');
         });
     }
     // Автоматична защита: защитният екран излиза сам, когато приложението излезе от екрана.
