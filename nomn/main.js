@@ -18969,6 +18969,56 @@ function revealBoardInHeaderMenu(boardId) {
     menu.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
 }
 
+let boardFilterRenderSeq = 0;
+const decodedBoardBgUrls = new Set();
+function waitForNotesImagesReady(container, timeoutMs = 450) {
+    if (!container) return Promise.resolve();
+    const notes = container.getElementsByClassName('note');
+    const bgUrls = new Set();
+    const imgElements = [];
+    for (let i = 0; i < notes.length; i++) {
+        const note = notes[i];
+        if (note.style.display === 'none' || note.classList.contains('boards-note')) continue;
+        const bg = note.style.backgroundImage;
+        if (bg && bg.includes('url(')) {
+            const match = bg.match(/url\((["']?)(.*?)\1\)/);
+            if (match && match[2] && !decodedBoardBgUrls.has(match[2])) bgUrls.add(match[2]);
+        }
+        const imgs = note.querySelectorAll('img');
+        for (let j = 0; j < imgs.length; j++) {
+            const img = imgs[j];
+            if (img.getAttribute('src') && !img.complete) imgElements.push(img);
+        }
+    }
+    const tasks = [];
+    bgUrls.forEach(url => {
+        tasks.push(new Promise(resolve => {
+            const loader = new Image();
+            const done = () => { decodedBoardBgUrls.add(url); resolve(); };
+            loader.onload = () => {
+                if (typeof loader.decode === 'function') loader.decode().then(done, done);
+                else done();
+            };
+            loader.onerror = () => resolve();
+            loader.src = url;
+        }));
+    });
+    imgElements.forEach(img => {
+        tasks.push(new Promise(resolve => {
+            if (typeof img.decode === 'function') {
+                img.decode().then(resolve, resolve);
+            } else {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', resolve, { once: true });
+            }
+        }));
+    });
+    if (tasks.length === 0) return Promise.resolve();
+    return Promise.race([
+        Promise.all(tasks),
+        new Promise(resolve => setTimeout(resolve, timeoutMs))
+    ]);
+}
 async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement = null) {
     // --- ПРОВЕРКА ЗА КОНФЛИКТ: Стартов борд, който е скрит ---
     // Ако стартовият борд е "Всички", но е скрит, избираме първия наличен борд.
@@ -19144,30 +19194,35 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
     const loadingIcon = modeButton ? modeButton.querySelector('#mode-button-loading-icon') : null;
     let animationStartTime = 0;
     const runFilter = () => {
+        const renderSeq = ++boardFilterRenderSeq;
         applyFilters();
-        // Показваме контейнера след като филтрирането е приключило
-        // Използваме requestAnimationFrame, за да сме сигурни, че браузърът е готов за рисуване
-        requestAnimationFrame(() => {
-            notesContainer.style.visibility = '';
-        });
-        // Спираме анимацията СЛЕД като браузърът е прерисувал екрана
-        if (modeButton && loadingIcon) {
-            modeButton.classList.remove('mode-button-loading');
-            loadingIcon.classList.remove('button-loading');
-            if (typeof debug !== 'undefined' && debug) {
-                setTimeout(() => {
-                    const duration = performance.now() - animationStartTime;
-                    let logName = boardId;
-                    if (boardId !== 'all' && typeof boardsData !== 'undefined') {
-                        const b = boardsData.find(b => b.gdid === boardId || b.id === boardId);
-                        if (b) logName = b.title;
+        const finishReveal = () => {
+            if (renderSeq !== boardFilterRenderSeq) return;
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    if (renderSeq !== boardFilterRenderSeq) return;
+                    notesContainer.style.visibility = '';
+                    if (modeButton && loadingIcon) {
+                        modeButton.classList.remove('mode-button-loading');
+                        loadingIcon.classList.remove('button-loading');
+                        if (typeof debug !== 'undefined' && debug) {
+                            setTimeout(() => {
+                                const duration = performance.now() - animationStartTime;
+                                let logName = boardId;
+                                if (boardId !== 'all' && typeof boardsData !== 'undefined') {
+                                    const b = boardsData.find(b => b.gdid === boardId || b.id === boardId);
+                                    if (b) logName = b.title;
+                                }
+                                const noteCounter = document.getElementById('note-counter');
+                                const count = noteCounter ? noteCounter.textContent : '0';
+                                console.log(`Board "${logName}" (${count} notes) render duration: ${duration.toFixed(0)}ms`);
+                            }, 0);
+                        }
                     }
-                    const noteCounter = document.getElementById('note-counter');
-                    const count = noteCounter ? noteCounter.textContent : '0';
-                    console.log(`Board "${logName}" (${count} notes) render duration: ${duration.toFixed(0)}ms`);
-                }, 0);
-            }
-        }
+                });
+            });
+        };
+        waitForNotesImagesReady(notesContainer, 450).then(finishReveal, finishReveal);
     };
     if (modeButton && loadingIcon) {
         animationStartTime = performance.now();
@@ -28992,11 +29047,13 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
         // --- IMMEDIATE FILTER APPLICATION ---
         // Apply filters synchronously immediately after adding to DOM to prevent "flash" of all notes
         applyFilters();
-        // --- Reveal container after backgrounds are decoded by the browser ---
+        // --- Reveal container after backgrounds and note images are decoded by the browser ---
         if (!hadNotes) {
-            requestAnimationFrame(() => {
+            waitForNotesImagesReady(notesContainer, 450).then(() => {
                 requestAnimationFrame(() => {
-                    notesContainer.style.visibility = '';
+                    requestAnimationFrame(() => {
+                        notesContainer.style.visibility = '';
+                    });
                 });
             });
         } else {
