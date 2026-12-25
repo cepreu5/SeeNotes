@@ -1,9 +1,4 @@
 // https://multinotes.app/gdviewer
-// terser main.js --compress --mangle --toplevel --output mainn.js
-// terser mainAll.js  --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true  --output mainn.js
-// terser db.js  --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true  --output dbb.js
-// terser calendar.js  --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true  --output calendarr.js
-// node -e "const fs=require('fs'); const T=require('terser'); (async()=>{ const code=fs.readFileSync('main.js','utf8'); const result=await T.minify(code,{ compress:{ arrows:true, booleans:true, collapse_vars=true, comparisons:true, dead_code=true, drop_console=true, hoist_funs=true, if_return=true, passes:3, pure_funcs:['console.log'] }, mangle:{ reserved:['gisLoaded'], keep_fnames: /^gisLoaded$/ }, toplevel:true, ecma:2020, module:true, format:{ wrap_iife:true } }); fs.writeFileSync('mainn.js',result.code); })();"
 
 // terser main.js  --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true -c pure_funcs=["console.log"] --output mainn.js
 
@@ -12441,7 +12436,7 @@ function buildNoteCalRow(modalBodyElem) {
             typeof cxAlarmOnAlarmSet === 'function') {
             const calNote = (Array.isArray(allNotesData) ? allNotesData : []).find(n => n &&
                 ((modalBodyElem.dataset.gdid && n.gdid && String(n.gdid) === String(modalBodyElem.dataset.gdid)) ||
-                 (modalBodyElem.dataset.id && n.id !== undefined && n.id !== null && String(n.id) === String(modalBodyElem.dataset.id)))) || null;
+                    (modalBodyElem.dataset.id && n.id !== undefined && n.id !== null && String(n.id) === String(modalBodyElem.dataset.id)))) || null;
             cxAlarmOnAlarmSet(calNote);
         }
         setModalCalDraft(modalBodyElem, getNoteCalTime({ cTime: timeInput.value }), getNoteCalRepeat({ cRepeat: repeat }));
