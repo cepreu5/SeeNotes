@@ -125,10 +125,62 @@
     const dict = TTS_TEXT_FALLBACK[uiLang()];
     return dict[key] || TTS_TEXT_FALLBACK.en[key] || key;
   }
+
+  // Говорителчето е графичен SVG в стила на останалите бутони в хедъра
+  // (20x20, stroke currentColor, stroke-width 2 - както списъците и
+  // калкулаторът в index.html), не емоджи. Шаблонът в index.html носи
+  // същия SVG; тук го слагаме и при нужда, защото бутонът се клонира от
+  // шаблона, а състоянията (■ при автоматичен говор) се сменят оттук.
+  const SPEAKER_SVG =
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true">' +
+    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+    '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>' +
+    '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+  const STOP_SVG =
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" ' +
+    'aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>';
+  function setButtonIcon(btn, stop) {
+    const html = stop ? STOP_SVG : SPEAKER_SVG;
+    if (btn.innerHTML !== html) btn.innerHTML = html;
+  }
+
+  // Линк адресите в бележките не се четат (Сергей, 2026-12-25) - и при
+  // българския модел, и при английския стандартен TTS. Махат се markdown
+  // линкове (остава видимият текст), голи http(s):// и www. адреси,
+  // домейни с път и e-mail адреси. Обикновени думи с точка („напр.“,
+  // „5.145“, край на изречение) не се пипат: гол домейн се маха само с
+  // известен TLD и поне още една точка/път след него или с път.
+  function stripLinks(text) {
+    return String(text || '')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // markdown снимка: остава alt текстът
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // markdown линк: остава текстът
+      .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1') // markdown линк с препратка
+      .replace(/<((?:https?:\/\/|www\.)[^>\s]+)>/gi, ' ') // <адрес>
+      .replace(/\b(?:https?:\/\/|ftp:\/\/)[^\s<>"')\]]+/gi, ' ')
+      .replace(/\bwww\.[^\s<>"')\]]+/gi, ' ')
+      .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, ' ') // e-mail
+      .replace(
+        /\b(?:[a-z0-9-]+\.)+(?:com|net|org|bg|eu|io|app|site|info|gov|edu|co|me|dev|online|store|tech)(?:\/[^\s<>"')\],;]*)?/gi,
+        ' '
+      )
+      .split(/\r?\n/)
+      .map((line) =>
+        line
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/\s+([,.;:!?…])/g, '$1')
+          .replace(/^[,;:]+\s*/, '')
+          .trim()
+      )
+      .filter(Boolean)
+      .join('\n');
+  }
   function applyButtonVisibility() {
     const lang = uiLang();
     document.querySelectorAll('.nw-tts-btn').forEach((btn) => {
       btn.style.display = '';
+      if (btn !== autoBtn) setButtonIcon(btn, false);
     });
     if (lastUiLang !== null && lang !== lastUiLang) {
       // Смяна на езика на интерфейса: спиране и коректно състояние, както
@@ -160,6 +212,7 @@
   const spStyle = document.createElement('style');
   spStyle.textContent =
     '.nw-tts-btn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}' +
+    '.nw-tts-btn svg{display:block;margin:auto;pointer-events:none}' +
     '.nw-tts-btn.nw-tts-sp-on{background:#33102a!important;color:#fff!important;' +
     'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}' +
     '.nw-tts-btn.nw-tts-auto-stop{color:#ff7b72!important;' +
@@ -231,7 +284,7 @@
       : null;
     if (!btn) return;
     autoBtn = btn;
-    btn.textContent = '■';
+    setButtonIcon(btn, true);
     btn.title = t('ttsStopReadingTooltip');
     btn.setAttribute('aria-label', t('ttsStopReadingTooltip'));
     btn.classList.add('nw-tts-auto-stop');
@@ -243,7 +296,7 @@
     autoNoteWindow = null;
     autoNoteWasVisible = false;
     if (!autoBtn) return;
-    autoBtn.textContent = '🔊';
+    setButtonIcon(autoBtn, false);
     autoBtn.title = isBulgarianUi()
       ? autoBtn.classList.contains('nw-tts-sp-on')
         ? 'Прочети на глас (изговаря се при отваряне)'
@@ -876,7 +929,9 @@
   // на гласа: потвърждението за ~65 MB и persist проверката не се прескачат
   // мълчаливо, затова тогава се показва панелът и четенето тръгва от него.
   function readText(text, noteWindowEl, auto) {
-    text = String(text || '').trim();
+    // Линковете не се четат; бележка само от линк става празна и получава
+    // съобщението за празна бележка по-долу.
+    text = stripLinks(String(text || '')).trim();
     if (!text) {
       if (auto) return; // празна бележка при отваряне: нищо, без панел
       ensurePanel();
