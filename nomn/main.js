@@ -29584,17 +29584,19 @@ async function setLanguage(lang) {
 
     document.querySelectorAll('[data-key]').forEach(element => {
         const key = element.getAttribute('data-key');
-        element.innerHTML = translations[key] || key;
+        // Липсващ ключ (напр. стар езиков файл от кеша при обновяване): запазваме
+        // досегашния текст на елемента, вместо да показваме името на ключа.
+        if (translations[key]) element.innerHTML = translations[key];
     });
     renderVersionLabels();
     document.querySelectorAll('[data-key-placeholder]').forEach(element => {
 
         const key = element.getAttribute('data-key-placeholder');
-        element.placeholder = translations[key] || key;
+        if (translations[key]) element.placeholder = translations[key];
     });
     document.querySelectorAll('[data-key-title]').forEach(element => {
         const key = element.getAttribute('data-key-title');
-        element.title = translations[key] || key;
+        if (translations[key]) element.title = translations[key];
     });
     const mainLangSelect = document.getElementById('main-lang-select');
     if (mainLangSelect) mainLangSelect.value = lang;
