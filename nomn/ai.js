@@ -3,26 +3,101 @@
 (function () {
   let lastResult = '';
   let lastEditor = null;
-  const BG_STRINGS = {
-    aiInsertToNote: 'Добави в бележката',
-    aiCopy: 'Копирай',
-    aiModeSummary: 'Обобщение',
-    aiModeExpenses: 'Разходи в таблица',
-    aiModeTranslate: 'Превод',
-    aiRefuse: 'Отказ',
-    aiApprove: 'Одобрявам',
-    aiEmptyNote: 'Бележката е празна.',
-    aiConfirmSelected: 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет',
-    aiConfirmNote: 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет',
-    aiWaiting: 'Чакам отговор от модела ',
-    aiAnsweredBy: 'Отговор от модела ',
-    aiErrorStatus: 'Грешка: ',
-    aiConnectionError: 'Грешка при връзката: '
+  // Текстове от lang/i18n-bg.json и lang/i18n-en.json. Резервата е за
+  // случай, че езиковият файл още не е зареден или ключът липсва в него.
+  const AI_TEXT_FALLBACK = {
+    bg: {
+      aiInsertToNote: 'Добави в бележката',
+      aiCopy: 'Копирай',
+      aiModeSummary: 'Обобщение',
+      aiModeExpenses: 'Разходи в таблица',
+      aiModeTranslate: 'Превод',
+      aiRefuse: 'Отказ',
+      aiApprove: 'Одобрявам',
+      aiEmptyNote: 'Бележката е празна.',
+      aiConfirmSelected: 'Маркираният текст ще бъде изпратен към изкуствен интелект в интернет',
+      aiConfirmNote: 'Текстът на бележката ще бъде изпратен към изкуствен интелект в интернет',
+      aiWaiting: 'Чакам отговор от модела {model}...',
+      aiAnsweredBy: 'Отговор от модела {model}:\n\n',
+      aiErrorStatus: 'Грешка: ',
+      aiConnectionError: 'Грешка при връзката: ',
+      aiErrForbiddenOrigin: 'Тази функция приема заявки само от cx-notes.netlify.app и cx-notes.cx-apps.site.',
+      aiErrMethodNotAllowed: 'Използвай POST.',
+      aiErrInvalidJson: 'Невалиден JSON.',
+      aiErrMissingText: 'Липсва текст.',
+      aiErrMissingOpenRouterKey: 'Липсва OPENROUTER_API_KEY в настройките на Netlify.',
+      aiErrModel: 'Грешка от модела: {detail}',
+      aiErrNoAnswer: 'Няма отговор от модела. Причина: {detail}',
+      aiErrUnknownError: 'неизвестна грешка',
+      aiErrUnknownReason: 'неизвестна'
+    },
+    en: {
+      aiInsertToNote: 'Insert into note',
+      aiCopy: 'Copy',
+      aiModeSummary: 'Summary',
+      aiModeExpenses: 'Expenses table',
+      aiModeTranslate: 'Translate',
+      aiRefuse: 'Cancel',
+      aiApprove: 'Approve',
+      aiEmptyNote: 'The note is empty.',
+      aiConfirmSelected: 'The selected text will be sent to an AI service on the internet',
+      aiConfirmNote: 'The note text will be sent to an AI service on the internet',
+      aiWaiting: 'Waiting for response from model {model}...',
+      aiAnsweredBy: 'Response from model {model}:\n\n',
+      aiErrorStatus: 'Error: ',
+      aiConnectionError: 'Connection error: ',
+      aiErrForbiddenOrigin: 'This function only accepts requests from cx-notes.netlify.app and cx-notes.cx-apps.site.',
+      aiErrMethodNotAllowed: 'Use POST.',
+      aiErrInvalidJson: 'Invalid JSON.',
+      aiErrMissingText: 'Missing text.',
+      aiErrMissingOpenRouterKey: 'OPENROUTER_API_KEY is missing in the Netlify settings.',
+      aiErrModel: 'Model error: {detail}',
+      aiErrNoAnswer: 'No response from the model. Reason: {detail}',
+      aiErrUnknownError: 'unknown error',
+      aiErrUnknownReason: 'unknown'
+    }
   };
-  const t = (key, fallback) => {
-    const lang = (localStorage.getItem('language') || 'en').toLowerCase();
-    return (lang.startsWith('bg') && BG_STRINGS[key]) ? BG_STRINGS[key] : fallback;
-  };
+  function t(key) {
+    try {
+      const translated = _(key);
+      if (translated) return translated;
+    } catch (e) {
+      // _() от main.js още не е наличен — ползваме резервата по-долу.
+    }
+    let lang = 'en';
+    try {
+      lang =
+        typeof currentLang !== 'undefined' && currentLang
+          ? String(currentLang)
+          : localStorage.getItem('language') || 'en';
+    } catch (e) {
+      lang = 'en';
+    }
+    const dict = lang.toLowerCase().startsWith('bg')
+      ? AI_TEXT_FALLBACK.bg
+      : AI_TEXT_FALLBACK.en;
+    return dict[key] || AI_TEXT_FALLBACK.en[key] || key;
+  }
+  // Кодове на грешки от сървърната функция, които превеждаме локално.
+  const AI_ERROR_CODES = [
+    'aiErrForbiddenOrigin',
+    'aiErrMethodNotAllowed',
+    'aiErrInvalidJson',
+    'aiErrMissingText',
+    'aiErrMissingOpenRouterKey',
+    'aiErrModel',
+    'aiErrNoAnswer'
+  ];
+  function serverErrorText(data, status) {
+    if (data && AI_ERROR_CODES.includes(data.errorCode)) {
+      const detail =
+        data.errorDetail ||
+        t(data.errorCode === 'aiErrNoAnswer' ? 'aiErrUnknownReason' : 'aiErrUnknownError');
+      return t(data.errorCode).replace('{detail}', detail);
+    }
+    // Стар сървър без errorCode: показваме неговия текст, както досега.
+    return (data && data.error) || t('aiErrorStatus') + status;
+  }
   // Същата проверка като в сървърната функция, за да се покаже името на
   // модела още докато се чака отговорът.
   const BGGPT_MODEL = 'BgGPT-4-Q3.8-27B';
@@ -95,9 +170,9 @@
     b.querySelector('#ai-result-text').textContent = text;
     b.querySelector('#ai-actions').style.display = withActions ? 'flex' : 'none';
     const insertBtn = b.querySelector('#ai-insert');
-    insertBtn.textContent = t('aiInsertToNote', 'Insert into note');
+    insertBtn.textContent = t('aiInsertToNote');
     insertBtn.style.display = lastEditor ? '' : 'none';
-    b.querySelector('#ai-copy').textContent = t('aiCopy', 'Copy');
+    b.querySelector('#ai-copy').textContent = t('aiCopy');
   }
 
   function menu(btn, run) {
@@ -108,7 +183,7 @@
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;background:#1b2030;color:#eee;' +
       'border:1px solid #4a5578;border-radius:10px;padding:6px;' +
       'font:15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
-    [['summary', t('aiModeSummary', 'Summary')], ['expenses', t('aiModeExpenses', 'Expenses table')], ['translate', t('aiModeTranslate', 'Translate')]].forEach(
+    [['summary', t('aiModeSummary')], ['expenses', t('aiModeExpenses')], ['translate', t('aiModeTranslate')]].forEach(
       ([mode, label]) => {
         const item = document.createElement('button');
         item.textContent = label;
@@ -151,8 +226,8 @@
       '<button id="ai-approve" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer"></button>' +
       '</div>';
     c.firstChild.textContent = message;
-    c.querySelector('#ai-refuse').textContent = t('aiRefuse', 'Cancel');
-    c.querySelector('#ai-approve').textContent = t('aiApprove', 'Approve');
+    c.querySelector('#ai-refuse').textContent = t('aiRefuse');
+    c.querySelector('#ai-approve').textContent = t('aiApprove');
     document.body.appendChild(c);
     c.querySelector('#ai-refuse').addEventListener('click', () => c.remove());
     c.querySelector('#ai-approve').addEventListener('click', () => {
@@ -193,17 +268,17 @@
       lastEditor = editor && editor.value ? editor : null;
 
       if (!text) {
-        show(t('aiEmptyNote', 'The note is empty.'), false);
+        show(t('aiEmptyNote'), false);
         return;
       }
       const message = selected
-        ? t('aiConfirmSelected', 'The selected text will be sent to an AI service on the internet')
-        : t('aiConfirmNote', 'The note text will be sent to an AI service on the internet');
+        ? t('aiConfirmSelected')
+        : t('aiConfirmNote');
       confirmSend(message, () =>
       menu(btn, async (mode) => {
         btn.disabled = true;
         const waitingModel = expectedModel(text, mode);
-        show(t('aiWaiting', 'Waiting for response from model ') + waitingModel + '...', false);
+        show(t('aiWaiting').replace('{model}', waitingModel), false);
         try {
           const r = await fetch('/.netlify/functions/ai', {
             method: 'POST',
@@ -216,14 +291,14 @@
           // реално е отговорил. lastResult остава само резултатът.
           const answeredBy =
             data.result && data.model && data.model !== waitingModel
-              ? t('aiAnsweredBy', 'Response from model ') + data.model + ':\n\n'
+              ? t('aiAnsweredBy').replace('{model}', data.model)
               : '';
           show(
-            answeredBy + (data.result || data.error || t('aiErrorStatus', 'Error: ') + r.status),
+            answeredBy + (data.result || serverErrorText(data, r.status)),
             Boolean(data.result)
           );
         } catch (err) {
-          show(t('aiConnectionError', 'Connection error: ') + err.message, false);
+          show(t('aiConnectionError') + err.message, false);
         } finally {
           btn.disabled = false;
         }

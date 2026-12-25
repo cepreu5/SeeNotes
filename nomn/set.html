@@ -544,41 +544,36 @@
         <h1>Profiles & Folders</h1>
         <div class="delete-files-container"
             style="margin-top: 60px; padding: 30px; border-top: 3px double #e74c3c; display: flex; flex-direction: column; gap: 15px; align-items: center; background: #fff5f5; border-radius: 0 0 12px 12px;">
-            <p style="color: #c0392b; font-weight: bold; margin-bottom: 10px;">Опасна зона - триене на системни файлове
-                от облака:</p>
+            <p style="color: #c0392b; font-weight: bold; margin-bottom: 10px;" data-i18n="dangerZoneTitle">Опасна зона - триене на системни файлове от облака:</p>
             <div style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;">
-                <button id="del-settings-file-btn" class="save-btn"
-                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий
-                    settings.json</button>
-                <button id="del-folders-file-btn" class="save-btn"
-                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий
-                    folders.json</button>
-                <button id="del-board-notes-btn" class="save-btn"
-                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий
-                    бележки на борд</button>
+                <button id="del-settings-file-btn" class="save-btn" data-i18n="deleteSettingsFile"
+                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий settings.json</button>
+                <button id="del-folders-file-btn" class="save-btn" data-i18n="deleteFoldersFile"
+                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий folders.json</button>
+                <button id="del-board-notes-btn" class="save-btn" data-i18n="deleteBoardNotesBtn"
+                    style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий бележки на борд</button>
                 <button id="orphan-media-btn" class="save-btn" data-i18n="orphanBtn"
                     style="background-color: #c0392b; box-shadow: 0 4px 12px rgba(192, 57, 43, 0.3);">Изтрий записи и
                     файлове без бележка</button>
-                <button id="del-all-appdata-btn" class="save-btn"
-                    style="background-color: #000; color: #ff0000; border: 2px solid #ff0000; box-shadow: 0 0 15px rgba(255, 0, 0, 0.5);">!!!
-                    ИЗТРИЙ ВСИЧКО ЗА ЧИСТО СТАРТИРАНЕ !!!</button>
+                <button id="del-all-appdata-btn" class="save-btn" data-i18n="deleteAllBtn"
+                    style="background-color: #000; color: #ff0000; border: 2px solid #ff0000; box-shadow: 0 0 15px rgba(255, 0, 0, 0.5);">!!! ИЗТРИЙ ВСИЧКО ЗА ЧИСТО СТАРТИРАНЕ !!!</button>
             </div>
             <div id="del-board-notes-panel" class="board-notes-panel" style="display:none;">
-                <label for="del-board-notes-gdid">gdid на борда</label>
+                <label for="del-board-notes-gdid" data-i18n="boardGdidLabel">gdid на борда</label>
                 <input id="del-board-notes-gdid" type="text" autocomplete="off" spellcheck="false">
                 <div class="board-notes-actions">
-                    <button id="del-board-notes-cancel" type="button" class="board-notes-btn">Отказ</button>
-                    <button id="del-board-notes-next" type="button" class="board-notes-btn board-notes-danger">Продължи</button>
+                    <button id="del-board-notes-cancel" type="button" class="board-notes-btn" data-i18n="orphanCancel">Отказ</button>
+                    <button id="del-board-notes-next" type="button" class="board-notes-btn board-notes-danger" data-i18n="continueBtn">Продължи</button>
                 </div>
                 <div id="del-board-notes-confirm" style="display:none;">
-                    <p class="board-notes-head">Потвърждение</p>
-                    <p>Борд <strong id="del-board-notes-title"></strong> <small>(gdid <span id="del-board-notes-id"></span>)</small></p>
-                    <p>Намерени <strong id="del-board-notes-count">0</strong> бележки с този boardid в папката <strong id="del-board-notes-folder"></strong>.</p>
-                    <p>Прикачените файлове (Images, Sound, Video, Other) <strong>остават</strong> за ръчно триене.</p>
+                    <p class="board-notes-head" data-i18n="confirmTitle">Потвърждение</p>
+                    <p><span data-i18n="boardLabel">Борд</span> <strong id="del-board-notes-title"></strong> <small>(gdid <span id="del-board-notes-id"></span>)</small></p>
+                    <p><span data-i18n="foundPrefix">Намерени</span> <strong id="del-board-notes-count">0</strong> <span data-i18n="foundSuffix">бележки с този boardid в папката</span> <strong id="del-board-notes-folder"></strong>.</p>
+                    <p><span data-i18n="attachedPrefix">Прикачените файлове (Images, Sound, Video, Other)</span> <strong data-i18n="attachedStay">остават</strong> <span data-i18n="attachedSuffix">за ръчно триене.</span></p>
                     <p id="del-board-notes-trash" style="display:none; color:#8a5a00; font-weight:600; margin:4px 0 0;"></p>
                     <div class="board-notes-actions">
-                        <button id="del-board-notes-cancel2" type="button" class="board-notes-btn">Отказ</button>
-                        <button id="del-board-notes-go" type="button" class="board-notes-btn board-notes-danger">Изтрий</button>
+                        <button id="del-board-notes-cancel2" type="button" class="board-notes-btn" data-i18n="orphanCancel">Отказ</button>
+                        <button id="del-board-notes-go" type="button" class="board-notes-btn board-notes-danger" data-i18n="orphanDelete">Изтрий</button>
                     </div>
                 </div>
                 <p id="del-board-notes-status" class="board-notes-status"></p>
@@ -624,22 +619,24 @@
         </div>
 
         <div class="save-container">
-            <button id="save-all-btn" class="save-btn" style="display:none;">Запази промените</button>
+            <button id="save-all-btn" class="save-btn" style="display:none;" data-i18n="saveChangesBtn">Запази промените</button>
         </div>
-        <div id="content">Зареждане на данни от облака...</div>
+        <div id="content" data-i18n="loadingCloudData">Зареждане на данни от облака...</div>
 
         <div id="saved-order-title" class="folder-section" style="display:none; margin-top: 20px;">
             <div class="folder-header">
-                <span>Запазен ред в облака/локално (boardMenuOrder)</span>
+                <span data-i18n="savedOrderTitle">Запазен ред в облака/локално (boardMenuOrder)</span>
                 <button class="toggle-btn" onclick="toggleRaw('order')">JSON</button>
             </div>
             <div id="saved-order-list" class="folder-body"></div>
         </div>
-        <h2 id="folders-json-title" style="display:none;">Данни по папки (folders.json)</h2>
+        <h2 id="folders-json-title" style="display:none;" data-i18n="foldersDataTitle">Данни по папки (folders.json)</h2>
         <div id="folders-json-list" style="display:none;"></div>
     </div>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
+            await loadSetI18n();
+            applySetI18n();
             const contentDiv = document.getElementById('content');
             let token = null;
             try {
@@ -712,9 +709,9 @@
                         section.id = `section-${safeId}`;
                         const header = document.createElement('div');
                         header.className = 'device-header';
-                        header.innerHTML = `<span>Профил: ${deviceName}</span>
+                        header.innerHTML = `<span>${st('profileLabel', { name: deviceName })}</span>
                             <div style="display:flex; align-items:center;">
-                                <button class="delete-btn" onclick="toggleDelete('${safeId}')" title="Изтрий профила">Del</button>
+                                <button class="delete-btn" onclick="toggleDelete('${safeId}')" title="${st('deleteProfileTitle')}">Del</button>
                                 <button class="toggle-btn" onclick="toggleRaw('${safeId}')">JSON</button>
                             </div>`;
                         const content = document.createElement('div');
@@ -787,7 +784,7 @@
                         const foldersTitle = document.getElementById('folders-json-title');
                         const foldersList = document.getElementById('folders-json-list');
                         if (parsed.activeFolder) {
-                            foldersTitle.innerHTML = `Данни по папки (folders.json) — <span style="color:#2e7d32; font-weight:normal;">Текуща активна папка: <strong>${parsed.activeFolder}</strong></span>`;
+                            foldersTitle.innerHTML = `${st('foldersDataTitle')} — <span style="color:#2e7d32; font-weight:normal;">${st('currentActiveFolder')} <strong>${parsed.activeFolder}</strong></span>`;
                         }
                         foldersTitle.style.display = 'block';
                         foldersList.style.display = 'block';
@@ -811,7 +808,7 @@
                         }));
                         parsed.folders.forEach((folder, idx) => {
                             const isCurrentActive = parsed.activeFolder === folder.name;
-                            const activeBadge = isCurrentActive ? ' <span style="background:#27ae60; color:#fff; padding:2px 8px; border-radius:12px; font-size:0.75em; margin-left:8px;">Активна папка</span>' : '';
+                            const activeBadge = isCurrentActive ? ` <span style="background:#27ae60; color:#fff; padding:2px 8px; border-radius:12px; font-size:0.75em; margin-left:8px;">${st('activeFolderBadge')}</span>` : '';
                             const safeId = `folder-${idx}`;
                             const folderDiv = document.createElement('div');
                             folderDiv.className = 'folder-section';
@@ -821,9 +818,9 @@
                             if (isCurrentActive) {
                                 fHeader.style.backgroundColor = '#2e7d32';
                             }
-                            fHeader.innerHTML = `<span>Папка: ${folder.name}${activeBadge}</span>
+                            fHeader.innerHTML = `<span>${st('folderLabel', { name: folder.name })}${activeBadge}</span>
                                 <div style="display:flex; align-items:center;">
-                                    <button class="delete-btn" onclick="toggleDeleteFolder(${idx})" title="Изтрий папката">Del</button>
+                                    <button class="delete-btn" onclick="toggleDeleteFolder(${idx})" title="${st('deleteFolderTitle')}">Del</button>
                                     <button class="toggle-btn" onclick="toggleRaw('folder-${idx}')">JSON</button>
                                 </div>`;
                             const fBody = document.createElement('div');
@@ -972,7 +969,7 @@
 
         async function driveFetch(url, options = {}) {
             const stored = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
-            if (!stored) throw new Error("Липсва оторизация.");
+            if (!stored) throw new Error(st('noAuthShort'));
             let t = JSON.parse(stored).access_token;
             const send = () => fetch(url, { ...options, headers: { ...(options.headers || {}), 'Authorization': `Bearer ${t}` } });
             let res = await send();
@@ -989,14 +986,14 @@
         async function findBoardNotes(gdid, onProgress) {
             const DRIVE = 'https://www.googleapis.com/drive/v3/files';
             const metaRes = await driveFetch(`${DRIVE}/${gdid}?fields=id,name,parents,trashed`);
-            if (!metaRes.ok) throw new Error(`Бордът с gdid ${gdid} не е намерен (${metaRes.status}).`);
+            if (!metaRes.ok) throw new Error(st('boardNotFound', { gdid, status: metaRes.status }));
             const meta = await metaRes.json();
-            if (meta.name !== 'board.txt') throw new Error(`Файлът с gdid ${gdid} не е board.txt (${meta.name}).`);
+            if (meta.name !== 'board.txt') throw new Error(st('notBoardTxt', { gdid, name: meta.name }));
             // Бележките се трият и когато самият board.txt е в кошчето на Drive -
             // това е само информативно и не спира изтриването.
             const boardTrashed = !!meta.trashed;
             const parentId = (meta.parents || [])[0];
-            if (!parentId) throw new Error("Не е намерена папката на борда.");
+            if (!parentId) throw new Error(st('boardFolderNotFound'));
             let title = '';
             const boardRes = await driveFetch(`${DRIVE}/${gdid}?alt=media`);
             if (boardRes.ok) {
@@ -1025,7 +1022,7 @@
                 do {
                     const q = encodeURIComponent(`'${parentId}' in parents and name='note.txt' and trashed=${trashedFlag}`);
                     const res = await driveFetch(`${DRIVE}?q=${q}&fields=nextPageToken,files(id,name,trashed)&pageSize=1000${pageToken ? `&pageToken=${pageToken}` : ''}`);
-                    if (!res.ok) throw new Error(`Грешка при четене на бележките: ${res.status}`);
+                    if (!res.ok) throw new Error(st('notesReadError', { status: res.status }));
                     const data = await res.json();
                     (data.files || []).forEach(f => {
                         if (!f.id || f.id === gdid || (f.name && f.name !== 'note.txt')) return;
@@ -1098,35 +1095,36 @@
             input.addEventListener('input', () => { if (found) { reset(); setStatus(''); } });
             input.addEventListener('keydown', (e) => { if (e.key === 'Enter') nextBtn.click(); });
             nextBtn.addEventListener('click', async () => {
+                await loadSetI18n();
                 const gdid = input.value.trim();
                 reset();
                 if (!/^[A-Za-z0-9_-]{10,}$/.test(gdid)) {
-                    setStatus("Въведете валиден gdid на борд (ID на файла board.txt в Drive).", true);
+                    setStatus(st('enterValidBoardGdid'), true);
                     return;
                 }
                 nextBtn.disabled = true;
                 input.disabled = true;
-                setStatus("Търсене на бележките в локалната база...");
+                setStatus(st('searchingLocalDb'));
                 try {
-                    const result = await findBoardNotes(gdid, (done, total) => setStatus(`Проверени в Drive ${done} от ${total} бележки, които не са в базата...`));
+                    const result = await findBoardNotes(gdid, (done, total) => setStatus(st('checkedDriveNotes', { done, total })));
                     found = { gdid, ...result };
-                    $('del-board-notes-title').textContent = result.title || '(без заглавие)';
+                    $('del-board-notes-title').textContent = result.title || st('boardNoTitle');
                     $('del-board-notes-id').textContent = gdid;
                     $('del-board-notes-count').textContent = result.noteIds.length;
                     $('del-board-notes-folder').textContent = result.folderName;
-                    goBtn.textContent = `Изтрий ${result.noteIds.length} бележки`;
+                    goBtn.textContent = st('deleteNotesCount', { count: result.noteIds.length });
                     goBtn.disabled = result.noteIds.length === 0;
                     confirmBox.style.display = 'flex';
                     const trashEl = $('del-board-notes-trash');
                     const trashLines = [];
-                    if (result.boardTrashed) trashLines.push('board.txt е в кошчето на Drive. Това не пречи - бележките ще бъдат изтрити.');
-                    if (result.trashedIds && result.trashedIds.length) trashLines.push(`В кошчето са и ${result.trashedIds.length} от бележките - те ще бъдат изтрити окончателно.`);
+                    if (result.boardTrashed) trashLines.push(st('boardTxtTrashed'));
+                    if (result.trashedIds && result.trashedIds.length) trashLines.push(st('notesTrashedCount', { count: result.trashedIds.length }));
                     trashEl.textContent = trashLines.join(' ');
                     trashEl.style.display = trashLines.length ? 'block' : 'none';
-                    const skipped = result.unreadable === 1 ? ' 1 файл не можа да се прочете и не се трие.' : (result.unreadable ? ` ${result.unreadable} файла не можаха да се прочетат и не се трият.` : '');
+                    const skipped = result.unreadable === 1 ? ' ' + st('unreadableOneBoard') : (result.unreadable ? ' ' + st('unreadableManyBoard', { count: result.unreadable }) : '');
                     setStatus(result.noteIds.length === 0
-                        ? `Няма бележки с този boardid (проверени ${result.scanned}, включително кошчето). Нищо няма да бъде изтрито.${skipped}`
-                        : `Намерени ${result.fromDb} бележки в базата.${result.driveOnly > 0 ? ` В Drive има още ${result.driveOnly} бележки, които не са в базата - те също ще бъдат изтрити.` : ''}${skipped}`, result.noteIds.length === 0);
+                        ? st('noBoardNotesFound', { count: result.scanned }) + skipped
+                        : st('foundInDb', { count: result.fromDb }) + (result.driveOnly > 0 ? ' ' + st('driveOnlyNotes', { count: result.driveOnly }) : '') + skipped, result.noteIds.length === 0);
                 } catch (e) {
                     setStatus(e.message, true);
                 }
@@ -1134,6 +1132,7 @@
                 input.disabled = false;
             });
             goBtn.addEventListener('click', async () => {
+                await loadSetI18n();
                 if (!found || found.noteIds.length === 0) return;
                 const ids = found.noteIds.slice();
                 goBtn.disabled = true;
@@ -1152,13 +1151,13 @@
                             failed++;
                         }
                     }));
-                    setStatus(`Изтриване... ${deleted + failed} от ${ids.length}`);
+                    setStatus(st('orphanDeleting', { done: deleted + failed, total: ids.length }));
                 }
                 // От базата се трият всички, и тези с грешка в Drive.
                 try {
                     dbDeleted = await deleteNotesFromDb(ids);
                 } catch (e) {
-                    dbError = ` Грешка при изтриване от базата: ${e && e.message ? e.message : e}.`;
+                    dbError = ' ' + st('dbDeleteError', { error: e && e.message ? e.message : e });
                 }
                 try {
                     if (window.opener && typeof window.opener.forgetDeletedNotes === 'function') window.opener.forgetDeletedNotes(ids);
@@ -1168,7 +1167,7 @@
                 $('del-board-notes-cancel2').disabled = false;
                 nextBtn.disabled = false;
                 input.disabled = false;
-                setStatus(`Готово: ${deleted} изтрити в Drive, ${dbDeleted} изтрити от базата, ${failed} грешки.${dbError}`, failed > 0 || !!dbError);
+                setStatus(st('deleteBoardDone', { deleted, dbDeleted, failed }) + dbError, failed > 0 || !!dbError);
             });
         }
         async function findInAppDataInternal(name, parentId = 'appDataFolder') {
@@ -1244,7 +1243,66 @@
                 orphanCopyLog: "Копирай лога",
                 orphanCopied: "Логът е копиран в клипборда.",
                 orphanCopyFailed: "Логът не можа да се копира.",
-                orphanClose: "Затвори"
+                orphanClose: "Затвори",
+                dangerZoneTitle: "Опасна зона - триене на системни файлове от облака:",
+                deleteSettingsFile: "Изтрий settings.json",
+                deleteFoldersFile: "Изтрий folders.json",
+                deleteBoardNotesBtn: "Изтрий бележки на борд",
+                deleteAllBtn: "!!! ИЗТРИЙ ВСИЧКО ЗА ЧИСТО СТАРТИРАНЕ !!!",
+                boardGdidLabel: "gdid на борда",
+                continueBtn: "Продължи",
+                confirmTitle: "Потвърждение",
+                boardLabel: "Борд",
+                foundPrefix: "Намерени",
+                foundSuffix: "бележки с този boardid в папката",
+                attachedPrefix: "Прикачените файлове (Images, Sound, Video, Other)",
+                attachedStay: "остават",
+                attachedSuffix: "за ръчно триене.",
+                saveChangesBtn: "Запази промените",
+                loadingCloudData: "Зареждане на данни от облака...",
+                savedOrderTitle: "Запазен ред в облака/локално (boardMenuOrder)",
+                foldersDataTitle: "Данни по папки (folders.json)",
+                profileLabel: "Профил: {name}",
+                deleteProfileTitle: "Изтрий профила",
+                currentActiveFolder: "Текуща активна папка:",
+                activeFolderBadge: "Активна папка",
+                folderLabel: "Папка: {name}",
+                deleteFolderTitle: "Изтрий папката",
+                noAuthShort: "Липсва оторизация.",
+                boardNotFound: "Бордът с gdid {gdid} не е намерен ({status}).",
+                notBoardTxt: "Файлът с gdid {gdid} не е board.txt ({name}).",
+                boardFolderNotFound: "Не е намерена папката на борда.",
+                notesReadError: "Грешка при четене на бележките: {status}",
+                enterValidBoardGdid: "Въведете валиден gdid на борд (ID на файла board.txt в Drive).",
+                searchingLocalDb: "Търсене на бележките в локалната база...",
+                checkedDriveNotes: "Проверени в Drive {done} от {total} бележки, които не са в базата...",
+                boardNoTitle: "(без заглавие)",
+                deleteNotesCount: "Изтрий {count} бележки",
+                boardTxtTrashed: "board.txt е в кошчето на Drive. Това не пречи - бележките ще бъдат изтрити.",
+                notesTrashedCount: "В кошчето са и {count} от бележките - те ще бъдат изтрити окончателно.",
+                unreadableOneBoard: "1 файл не можа да се прочете и не се трие.",
+                unreadableManyBoard: "{count} файла не можаха да се прочетат и не се трият.",
+                noBoardNotesFound: "Няма бележки с този boardid (проверени {count}, включително кошчето). Нищо няма да бъде изтрито.",
+                foundInDb: "Намерени {count} бележки в базата.",
+                driveOnlyNotes: "В Drive има още {count} бележки, които не са в базата - те също ще бъдат изтрити.",
+                dbDeleteError: "Грешка при изтриване от базата: {error}.",
+                deleteBoardDone: "Готово: {deleted} изтрити в Drive, {dbDeleted} изтрити от базата, {failed} грешки.",
+                deleteAllConfirm1: "ВНИМАНИЕ! Това ще изтрие ВСИЧКИ системни файлове и настройки от облака, както и локалната база данни (IndexedDB), LocalStorage и сесията за напълно чисто стартиране. Действието е НЕОБРАТИМО. Желаете ли да продължите?",
+                deleteAllConfirm2: "ПОСЛЕДНО ПОТВЪРЖДЕНИЕ: Наистина ли искате да заличите всичко за чисто стартиране?",
+                deletingBtn: "Изтриване...",
+                deleteAllDone: "Операцията завърши. Изтрити системни обекти от облака: {count}. Локалното хранилище (LocalStorage), сесията (SessionStorage) и базата данни (IndexedDB) са напълно изтрити.",
+                deleteCriticalError: "Критична грешка при изтриване: {error}",
+                deleteFileConfirm: "Сигурни ли сте, че искате да изтриете {name} окончателно от облака?",
+                fileDeletedOk: "{name} е изтрит успешно!",
+                deleteFileError: "Грешка при триене: {status}",
+                fileNotFound: "Файлът {name} не е намерен.",
+                genericError: "Грешка: {error}",
+                profileJsonError: "Грешка в JSON за профил {name}",
+                folderJsonError: "Грешка в JSON за папка {idx}",
+                boardOrderMustArray: "boardMenuOrder трябва да бъде масив!",
+                boardOrderJsonError: "Грешка в JSON за boardMenuOrder",
+                changesSavedAppData: "Промените са запазени в AppDataFolder!",
+                cloudSaveError: "Грешка при запис в облака: {error}"
             },
             en: {
                 dupBoardsTitle: "Duplicate boards",
@@ -1300,7 +1358,66 @@
                 orphanCopyLog: "Copy the log",
                 orphanCopied: "The log was copied to the clipboard.",
                 orphanCopyFailed: "The log could not be copied.",
-                orphanClose: "Close"
+                orphanClose: "Close",
+                dangerZoneTitle: "Danger zone - deleting system files from the cloud:",
+                deleteSettingsFile: "Delete settings.json",
+                deleteFoldersFile: "Delete folders.json",
+                deleteBoardNotesBtn: "Delete a board's notes",
+                deleteAllBtn: "!!! DELETE EVERYTHING FOR A CLEAN START !!!",
+                boardGdidLabel: "Board gdid",
+                continueBtn: "Continue",
+                confirmTitle: "Confirmation",
+                boardLabel: "Board",
+                foundPrefix: "Found",
+                foundSuffix: "notes with this boardid in the folder",
+                attachedPrefix: "The attached files (Images, Sound, Video, Other)",
+                attachedStay: "stay",
+                attachedSuffix: "for manual deletion.",
+                saveChangesBtn: "Save changes",
+                loadingCloudData: "Loading data from the cloud...",
+                savedOrderTitle: "Saved order in the cloud/locally (boardMenuOrder)",
+                foldersDataTitle: "Data by folder (folders.json)",
+                profileLabel: "Profile: {name}",
+                deleteProfileTitle: "Delete the profile",
+                currentActiveFolder: "Current active folder:",
+                activeFolderBadge: "Active folder",
+                folderLabel: "Folder: {name}",
+                deleteFolderTitle: "Delete the folder",
+                noAuthShort: "Not authorised.",
+                boardNotFound: "The board with gdid {gdid} was not found ({status}).",
+                notBoardTxt: "The file with gdid {gdid} is not board.txt ({name}).",
+                boardFolderNotFound: "The board's folder was not found.",
+                notesReadError: "Error reading the notes: {status}",
+                enterValidBoardGdid: "Enter a valid board gdid (the ID of the board.txt file in Drive).",
+                searchingLocalDb: "Searching for the notes in the local database...",
+                checkedDriveNotes: "Checked {done} of {total} notes in Drive that are not in the database...",
+                boardNoTitle: "(no title)",
+                deleteNotesCount: "Delete {count} notes",
+                boardTxtTrashed: "board.txt is in the Drive trash. That is no obstacle - the notes will be deleted.",
+                notesTrashedCount: "{count} of the notes are also in the trash - they will be deleted permanently.",
+                unreadableOneBoard: "1 file could not be read and is not deleted.",
+                unreadableManyBoard: "{count} files could not be read and are not deleted.",
+                noBoardNotesFound: "No notes with this boardid (checked {count}, including the trash). Nothing will be deleted.",
+                foundInDb: "Found {count} notes in the database.",
+                driveOnlyNotes: "Drive has {count} more notes that are not in the database - they will also be deleted.",
+                dbDeleteError: "Error deleting from the database: {error}.",
+                deleteBoardDone: "Done: {deleted} deleted in Drive, {dbDeleted} deleted from the database, {failed} errors.",
+                deleteAllConfirm1: "WARNING! This will delete ALL system files and settings from the cloud, as well as the local database (IndexedDB), LocalStorage and the session for a completely clean start. The action is IRREVERSIBLE. Do you want to continue?",
+                deleteAllConfirm2: "FINAL CONFIRMATION: Do you really want to wipe everything for a clean start?",
+                deletingBtn: "Deleting...",
+                deleteAllDone: "The operation is complete. System objects deleted from the cloud: {count}. Local storage (LocalStorage), the session (SessionStorage) and the database (IndexedDB) have been completely deleted.",
+                deleteCriticalError: "Critical error while deleting: {error}",
+                deleteFileConfirm: "Are you sure you want to permanently delete {name} from the cloud?",
+                fileDeletedOk: "{name} was deleted successfully!",
+                deleteFileError: "Error while deleting: {status}",
+                fileNotFound: "The file {name} was not found.",
+                genericError: "Error: {error}",
+                profileJsonError: "JSON error for profile {name}",
+                folderJsonError: "JSON error for folder {idx}",
+                boardOrderMustArray: "boardMenuOrder must be an array!",
+                boardOrderJsonError: "JSON error for boardMenuOrder",
+                changesSavedAppData: "The changes have been saved in AppDataFolder!",
+                cloudSaveError: "Error saving to the cloud: {error}"
             }
         };
         let setI18n = null;
@@ -1312,8 +1429,21 @@
             return setI18n;
         }
         function st(key, vars = {}) {
-            const text = (setI18n && typeof setI18n[key] === 'string') ? setI18n[key] : key;
+            // Преди loadSetI18n() (setI18n е null) се пада към българския речник:
+            // опасен бутон никога не показва име на ключ вместо текст.
+            const dict = setI18n || SET_I18N.bg;
+            const text = (typeof dict[key] === 'string') ? dict[key]
+                : (typeof SET_I18N.bg[key] === 'string' ? SET_I18N.bg[key] : key);
             return text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+        }
+        // Всички статични текстове на страницата, не само в отделните контейнери.
+        function applySetI18n() {
+            document.querySelectorAll('[data-i18n]').forEach(e => {
+                const key = e.dataset.i18n;
+                if ((setI18n && typeof setI18n[key] === 'string') || typeof SET_I18N.bg[key] === 'string') {
+                    e.textContent = st(key);
+                }
+            });
         }
 
         function formatDriveTime(iso) {
@@ -1521,12 +1651,6 @@
                 status.classList.toggle('error', kind === 'error');
                 status.classList.toggle('clean', kind === 'clean');
             };
-            loadSetI18n().then(() => {
-                document.querySelectorAll('#dup-boards-container [data-i18n]').forEach(e => {
-                    const v = setI18n[e.dataset.i18n];
-                    if (typeof v === 'string') e.textContent = v;
-                });
-            });
             btn.addEventListener('click', async () => {
                 if (btn.disabled) return;
                 btn.disabled = true;
@@ -1802,13 +1926,6 @@
                 statusEl.textContent = text || '';
                 statusEl.classList.toggle('error', !!isError);
             };
-            const applyI18n = () => {
-                document.querySelectorAll('#orphan-media-panel [data-i18n], #orphan-media-btn[data-i18n]').forEach(e => {
-                    const key = e.dataset.i18n;
-                    const v = setI18n && setI18n[key];
-                    if (typeof v === 'string') e.textContent = v;
-                });
-            };
             const resetPreview = () => {
                 plan = null;
                 preview.style.display = 'none';
@@ -1825,19 +1942,15 @@
                 setStatus('');
             };
 
-            loadSetI18n().then(applyI18n).catch(() => { });
-
             btn.addEventListener('click', async () => {
                 if (busy) return;
                 if (panel.style.display !== 'none') return close();
                 panel.style.display = 'flex';
                 resetPreview();
-                applyI18n();
                 busy = true;
                 btn.disabled = true;
                 try {
                     await loadSetI18n();
-                    applyI18n();
                     const stored = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
                     if (!stored) { setStatus(st('dupBoardsNoAuth'), true); return; }
                     const folder = workingFolderName();
@@ -1885,6 +1998,7 @@
             $('orphan-media-close').addEventListener('click', close);
 
             goBtn.addEventListener('click', async () => {
+                await loadSetI18n();
                 if (busy || !plan) return;
                 const current = plan;
                 busy = true;
@@ -1943,15 +2057,16 @@
         }
 
         async function deleteAllAppData() {
-            if (!confirm("ВНИМАНИЕ! Това ще изтрие ВСИЧКИ системни файлове и настройки от облака, както и локалната база данни (IndexedDB), LocalStorage и сесията за напълно чисто стартиране. Действието е НЕОБРАТИМО. Желаете ли да продължите?")) return;
-            if (!confirm("ПОСЛЕДНО ПОТВЪРЖДЕНИЕ: Наистина ли искате да заличите всичко за чисто стартиране?")) return;
+            await loadSetI18n();
+            if (!confirm(st('deleteAllConfirm1'))) return;
+            if (!confirm(st('deleteAllConfirm2'))) return;
             const btn = document.getElementById('del-all-appdata-btn');
             const originalText = btn.innerText;
             try {
                 btn.classList.add('saving');
-                btn.innerText = "Изтриване...";
+                btn.innerText = st('deletingBtn');
                 let stored = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
-                if (!stored) throw new Error("Липсва оторизация.");
+                if (!stored) throw new Error(st('noAuthShort'));
                 let t = JSON.parse(stored).access_token;
                 let allItems = [];
                 let nextPageToken = null;
@@ -2016,12 +2131,12 @@
                 }
                 localStorage.clear();
                 sessionStorage.clear();
-                alert(`Операцията завърши. Изтрити системни обекти от облака: ${deletedCount}. Локалното хранилище (LocalStorage), сесията (SessionStorage) и базата данни (IndexedDB) са напълно изтрити.`);
+                alert(st('deleteAllDone', { count: deletedCount }));
                 window.close();
             } catch (e) {
                 btn.classList.remove('saving');
                 btn.innerText = originalText;
-                alert("Критична грешка при изтриване: " + e.message);
+                alert(st('deleteCriticalError', { error: e.message }));
             }
         }
 
@@ -2042,7 +2157,8 @@
             });
         }
         async function deleteGDFile(name) {
-            if (!confirm(`Сигурни ли сте, че искате да изтриете ${name} окончателно от облака?`)) return;
+            await loadSetI18n();
+            if (!confirm(st('deleteFileConfirm', { name }))) return;
             try {
                 const settingsDir = await findInAppDataInternal('AppSettings');
                 if (settingsDir) {
@@ -2057,18 +2173,19 @@
                         if (res.ok) {
                             if (name === 'settings.json') sessionStorage.removeItem('full_settings_json');
                             if (name === 'folders.json') sessionStorage.removeItem('full_folders_json');
-                            alert(`${name} е изтрит успешно!`);
+                            alert(st('fileDeletedOk', { name }));
                             location.reload();
                         } else {
-                            alert(`Грешка при триене: ${res.status}`);
+                            alert(st('deleteFileError', { status: res.status }));
                         }
                     } else {
-                        alert(`Файлът ${name} не е намерен.`);
+                        alert(st('fileNotFound', { name }));
                     }
                 }
-            } catch (e) { alert("Грешка: " + e.message); }
+            } catch (e) { alert(st('genericError', { error: e.message })); }
         }
         async function saveAll() {
+            await loadSetI18n();
             const profileSections = document.querySelectorAll('.device-sectionProfile');
             const finalSettings = {};
             profileSections.forEach(section => {
@@ -2076,7 +2193,7 @@
                 const name = section.dataset.deviceName;
                 try {
                     finalSettings[name] = JSON.parse(document.getElementById(`edit-${section.id.replace('section-', '')}`).value);
-                } catch (e) { alert(`Грешка в JSON за профил ${name}`); return; }
+                } catch (e) { alert(st('profileJsonError', { name })); return; }
             });
             const folderSections = document.querySelectorAll('.folder-section');
             const foldersListEl = document.getElementById('folders-json-list');
@@ -2087,7 +2204,7 @@
                 const idx = f.dataset.folderIdx;
                 try {
                     newFolders.push(JSON.parse(document.getElementById(`edit-folder-${idx}`).value));
-                } catch (e) { alert(`Грешка в JSON за папка ${idx}`); return; }
+                } catch (e) { alert(st('folderJsonError', { idx })); return; }
             });
             foldersData.folders = newFolders;
 
@@ -2109,9 +2226,9 @@
                             }
                         }
                     } else {
-                        alert("boardMenuOrder трябва да бъде масив!"); return;
+                        alert(st('boardOrderMustArray')); return;
                     }
-                } catch (e) { alert("Грешка в JSON за boardMenuOrder"); return; }
+                } catch (e) { alert(st('boardOrderJsonError')); return; }
             }
 
             const settingsContent = JSON.stringify(finalSettings, null, 2);
@@ -2126,9 +2243,9 @@
                         if (sid) await window.opener.updateGDriveFile(sid, settingsContent);
                         const fid = await findInAppDataInternal('folders.json', settingsDir);
                         if (fid) await window.opener.updateGDriveFile(fid, foldersContent);
-                        alert("Промените са запазени в AppDataFolder!");
+                        alert(st('changesSavedAppData'));
                     }
-                } catch (e) { alert("Грешка при запис в облака: " + e.message); }
+                } catch (e) { alert(st('cloudSaveError', { error: e.message })); }
             }
         }
         async function findInAppDataInternal(name, parentId = 'appDataFolder') {

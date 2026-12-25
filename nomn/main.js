@@ -676,19 +676,19 @@ document.addEventListener('click', async (e) => {
     const target = e.target && e.target.closest ? e.target.closest('#lock-pass-reset-btn') : null;
     if (!target) return;
     e.preventDefault();
-    const newPass = await showPrompt(_('lockPassNew') || 'Нова парола за заключените бележки (помни се до затваряне на приложението):', '', true);
+    const newPass = await showPrompt(_('lockPassNew'), '', true);
     if (!newPass) {
         // Отказ или празно поле (решение на собственика, 25.11.2026): запазената парола се маха заедно
         // с изведените ключове. Преди това Отказ не променяше нищо и старата парола оставаше в сила,
         // значи нулирането не можеше да се отмени наистина.
         nmEncSetStoredPassword('');
         nmEncKeyCache.clear();
-        showToast(_('lockPassCleared') || 'Паролата не се помни. При отваряне на заключена бележка ще се пита отново.', 4000);
+        showToast(_('lockPassCleared'), 4000);
         return;
     }
     nmEncSetStoredPassword(newPass);
     nmEncKeyCache.clear();
-    showToast(_('lockPassChanged') || 'Паролата е сменена и се помни до затваряне на приложението.', 4000);
+    showToast(_('lockPassChanged'), 4000);
 });
 // Иска ли бележката парола при отваряне (има плика в тялото си).
 function nmEncIsEncrypted(text) {
@@ -751,7 +751,7 @@ async function nmEncKeyForSalt(saltB64, askMessage, forcePrompt) {
         nmEncKeyCache.set(saltB64, key);
         return key;
     }
-    const password = await showPrompt(askMessage || (_('passAsk') || 'Парола за заключените бележки:'), '', true);
+    const password = await showPrompt(askMessage || (_('passAsk')), '', true);
     if (!password) return null;
     // b5.56: попитаната парола се помни в променливата за сесията. Решение на собственика
     // (25.11.2026): не се пита при всяко заключване, а само първия път.
@@ -782,7 +782,7 @@ async function nmEncEncryptNoteText(plainText, previousStoredText) {
         saltBytes = crypto.getRandomValues(new Uint8Array(16));
         saltB64 = nmEncBytesToB64(saltBytes);
     }
-    const key = await nmEncKeyForSalt(saltB64, _('passSet') || 'Парола за заключените бележки (запомни я — без нея бележката не се възстановява):');
+    const key = await nmEncKeyForSalt(saltB64, _('passSet'));
     if (!key) return null;
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(body));
@@ -807,7 +807,7 @@ async function nmEncDecryptNoteText(storedText) {
     // най-много два пъти — иначе човек остава в цикъл от въпроси.
     while (tries < 2) {
         if (!key) {
-            key = await nmEncKeyForSalt(envelope.s, _('passAsk') || 'Парола за заключените бележки:', forcePrompt);
+            key = await nmEncKeyForSalt(envelope.s, _('passAsk'), forcePrompt);
             if (!key) return null;
         }
         try {
@@ -820,7 +820,7 @@ async function nmEncDecryptNoteText(storedText) {
             forcePrompt = true;
             tries++;
             if (tries >= 2) {
-                showToast(_('passWrong') || 'Грешна парола.', 3000);
+                showToast(_('passWrong'), 3000);
                 return null;
             }
         }
@@ -3238,7 +3238,7 @@ async function migrateDataToNewFolder(targetFolderId, archiveHandle = null) {
             // снимката/прикаченото не се показва в бележката.
             console.warn(`[Migration] ${mediaWithoutFile} медийни файла не са намерени и не са качени.`);
             if (typeof showToast === 'function') {
-                showToast((_('arhLoadMediaMissing') || 'Файловете на {count} медийни записа не са намерени и не са качени.')
+                showToast((_('arhLoadMediaMissing'))
                     .replace('{count}', mediaWithoutFile), 12000);
             }
         }
@@ -3399,7 +3399,7 @@ async function createNewNote() {
 
 
     if (boardsData.length === 0) {
-        showToast(_('errorNoBoards') || "Моля, създайте първо поне един борд, преди да добавяте бележки.", 3000);
+        showToast(_('errorNoBoards'), 3000);
         if (typeof showNewBoardModal === 'function') {
             setTimeout(showNewBoardModal, 100);
         }
@@ -4753,7 +4753,7 @@ function renderCalendarView() {
     // Day names header
     const daysHeader = document.createElement('div');
     daysHeader.className = 'calendar-days-header';
-    const days = currentLang === 'bg' ? ['Понеделник', 'Вторник', 'Сряда', 'Четвъртък', 'Петък', 'Събота', 'Неделя'] : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const days = [_('weekdayMonday'), _('weekdayTuesday'), _('weekdayWednesday'), _('weekdayThursday'), _('weekdayFriday'), _('weekdaySaturday'), _('weekdaySunday')];
     days.forEach((day, index) => {
         const dayEl = document.createElement('div');
         dayEl.className = 'calendar-day-name';
@@ -5663,7 +5663,7 @@ async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}
         } catch (e) {
             // Локалните копия НЕ се пипат: иначе бележката изчезва от екрана, а после се връща.
             console.warn("GDrive deletion failed, note kept for retry:", e);
-            if (!skipUI) showToast((_('trashDeleteFailed') || "Бележката не е изтрита - няма връзка с Google Drive."), 5000);
+            if (!skipUI) showToast((_('trashDeleteFailedDrive')), 5000);
             return { ok: false, gdriveDeleted: false, localDeleted: false, error: e };
         }
     }
@@ -5684,7 +5684,7 @@ async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}
             }
         }
         if (!dbOk) {
-            if (!skipUI) showToast((_('trashDeleteFailed') || "Бележката не е изтрита - грешка в локалната база."), 5000);
+            if (!skipUI) showToast((_('trashDeleteFailedLocal')), 5000);
             return { ok: false, gdriveDeleted, localDeleted: false, error: new Error('IndexedDB delete failed') };
         }
         localDeleted = true;
@@ -5761,7 +5761,7 @@ async function handleNoteDelete(noteGdid, noteId, fromModal = false) {
     try {
         if (!isInTrash) {
             await moveNoteToTrash(noteGdid, noteId);
-            showToast(_('noteMovedToTrash') || 'Бележката е преместена в Кошче', 3000);
+            showToast(_('noteMovedToTrash'), 3000);
         } else {
             const result = await permanentlyDeleteNote(noteGdid, noteId);
             let msgKey = 'noteDeletedSuccess';
@@ -5772,7 +5772,7 @@ async function handleNoteDelete(noteGdid, noteId, fromModal = false) {
         }
     } catch (error) {
         console.error("Failed to delete note:", error);
-        showToast((_('noteDeletedError') || "Грешка при изтриване") + " - " + error.message, 5000);
+        showToast((_('noteDeletedError')) + " - " + error.message, 5000);
     }
 }
 
@@ -5909,7 +5909,7 @@ async function emptyTrash() {
     const boardsToDelete = getBoardsToDeleteFromTrash();
 
     if (trashNotes().length === 0 && boardsToDelete.boards.length === 0) {
-        showToast(_('trashAlreadyEmpty') || "Кошчето е вече празно.", 3000);
+        showToast(_('trashAlreadyEmpty'), 3000);
         return;
     }
 
@@ -5918,11 +5918,11 @@ async function emptyTrash() {
         // Заглавията се изреждат, за да се види кой борд пада - те са по-скъпи за възстановяване
         // от бележка, защото заедно с тях падат и всички бележки в тях.
         const boardTitles = boardsToDelete.boards.map(b => '„' + (b.title || '') + '“').join(', ');
-        confirmMsg = (_('confirmEmptyTrashWithBoards') || "Сигурни ли сте, че искате да изпразните кошчето окончателно? Ще бъдат изтрити {count} бележки и бордовете: {boards}. Тази операция е необратима.")
+        confirmMsg = (_('confirmEmptyTrashWithBoards'))
             .replace('{count}', String(trashNotes().length))
             .replace('{boards}', boardTitles);
     } else {
-        confirmMsg = _('confirmEmptyTrash') || "Сигурни ли сте, че искате да изпразните кошчето окончателно? Това действие е необратимо.";
+        confirmMsg = _('confirmEmptyTrash');
     }
     const confirmed = await showConfirmation(confirmMsg);
     if (!confirmed) return;
@@ -6024,21 +6024,21 @@ async function emptyTrash() {
         // иначе екранът казва "кошчето е празно", докато бордът си стои в менюто.
         if (deletedBoards === 0 && boardsLeft === 0) {
             if (remaining === 0) {
-                showToast((_('trashEmptiedSuccessCount') || "Кошчето е празно. Изтрити: {count}.")
+                showToast((_('trashEmptiedSuccessCount'))
                     .replace('{count}', String(deletedCount)), 3000);
             } else {
                 console.warn("[Trash] Notes left in trash after emptying:", lastErrors);
-                showToast((_('trashEmptiedPartial') || "Изтрити: {deleted}. Останали: {failed} - натиснете отново.")
+                showToast((_('trashEmptiedPartial'))
                     .replace('{deleted}', String(deletedCount))
                     .replace('{failed}', String(remaining)), 6000);
             }
         } else if (remaining === 0 && boardsLeft === 0) {
-            showToast((_('trashEmptiedSuccessBoards') || "Кошчето е празно. Изтрити: {count} бележки, {boards} борда.")
+            showToast((_('trashEmptiedSuccessBoards'))
                 .replace('{count}', String(deletedCount))
                 .replace('{boards}', String(deletedBoards)), 4000);
         } else {
             console.warn("[Trash] Left after emptying:", lastErrors, boardErrors);
-            showToast((_('trashEmptiedPartialBoards') || "Изтрити: {count} бележки, {boards} борда. Останали: {failed} бележки, {boardsLeft} борда - натиснете отново.")
+            showToast((_('trashEmptiedPartialBoards'))
                 .replace('{count}', String(deletedCount))
                 .replace('{boards}', String(deletedBoards))
                 .replace('{failed}', String(remaining))
@@ -6048,7 +6048,7 @@ async function emptyTrash() {
         // Последният борд не се трие (приложението не може без борд) - казваме го отделно и
         // след основното съобщение, защото showToast заменя предишното.
         if (boardsToDelete.kept) {
-            const keptMsg = (_('trashBoardLastKept') || "Последният борд „{boardName}“ остава - приложението не може без борд.")
+            const keptMsg = (_('trashBoardLastKept'))
                 .replace('{boardName}', boardsToDelete.kept.title || '');
             setTimeout(() => showToast(keptMsg, 5000), 4200);
         }
@@ -6083,7 +6083,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
             // Бордовете със status 1 са част от кошчето, затова влизат в брояча - иначе връзката
             // „Кошче" се крие, когато кошчето съдържа само борд.
             const trashCount = allNotesData.filter(n => n.status === 1).length + getTrashedBoards().length;
-            trashLink.textContent = (showCount && trashCount > 0) ? `${_('trashBoardTitle') || "Кошче"} (${trashCount})` : (_('trashBoardTitle') || "Кошче");
+            trashLink.textContent = (showCount && trashCount > 0) ? `${_('trashBoardTitle')} (${trashCount})` : (_('trashBoardTitle'));
             if (trashCount > 0) {
                 trashLink.style.display = '';
             }
@@ -6103,7 +6103,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
     if (boardIdOrGdid === 'expired') {
         const expiredLink = document.querySelector('.board-filter-link[data-boardid="expired"]');
         if (expiredLink) {
-            const title = _('expiredBoardTitle') || 'Невалидни';
+            const title = _('expiredBoardTitle');
             const expiredNoteCount = allNotesData.filter(n => n.status !== 1 && noteValidityExpired(n)).length;
             expiredLink.textContent = (showCount && expiredNoteCount > 0) ? `${title} (${expiredNoteCount})` : title;
         }
@@ -6389,7 +6389,7 @@ async function openNotesDB() {
             console.warn("NotesDB recovery popup could not be shown:", popupError);
         }
         if (answer !== true) {
-            showToast(_('dbRecoveryDeclined') || 'Локалната база данни не се отваря.', 10000);
+            showToast(_('dbRecoveryDeclined'), 10000);
             throw error;
         }
         await deleteNotesDB();
@@ -6435,11 +6435,11 @@ async function openNotesDBUnqueued() {
  * @returns {string}
  */
 function notesDbRecoveryMessage() {
-    const ask = _('dbRecoveryAsk') || 'Локалната база данни не се отваря. Може да е заключена от друг таб или повредена. Да я изтрия ли и да я изградя наново?';
+    const ask = _('dbRecoveryAsk');
     const dbIsOnlySource = IS_DEMO_MODE || (useIndexedDb && !useGoogleDb && !useLocalFolder);
     const note = dbIsOnlySource
-        ? (_('dbRecoveryNoBackup') || 'В момента няма друг източник, така че бележките, които съществуват само в базата, ще се загубят.')
-        : (_('dbRecoveryRebuild') || 'Базата ще се изгради наново от източника и нищо няма да се загуби.');
+        ? (_('dbRecoveryNoBackup'))
+        : (_('dbRecoveryRebuild'));
     return ask + '\n\n' + note;
 }
 
@@ -6788,7 +6788,7 @@ function nmYoutubeVideoId(url) {
 function nmYoutubePreviewHtml(url) {
     const id = nmYoutubeVideoId(url);
     if (!id) return null;
-    return `<a class="nm-yt-card" href="${url}" target="_blank" rel="noopener noreferrer" title="Гледай в YouTube">` +
+    return `<a class="nm-yt-card" href="${url}" target="_blank" rel="noopener noreferrer" title="${_('youtubeWatchTooltip')}">` +
         `<img class="nm-yt-thumb" src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">` +
         `<span class="nm-yt-play" aria-hidden="true"></span></a>`;
 }
@@ -6815,7 +6815,7 @@ function nmImageUrlFromLine(url) {
 function nmImagePreviewHtml(url) {
     const src = nmImageUrlFromLine(url);
     if (!src) return null;
-    return `<a class="nm-img-card" href="${src}" target="_blank" rel="noopener noreferrer" title="Отвори снимката">` +
+    return `<a class="nm-img-card" href="${src}" target="_blank" rel="noopener noreferrer" title="${_('imageOpenTooltip')}">` +
         `<img class="nm-img-shot" src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
 }
 
@@ -6843,7 +6843,7 @@ async function handleShareTarget(externalData = null) {
         if (data && data.sid) {
             setTimeout(() => {
                 try {
-                    showToast(_('shareEmptyReceived') || 'От споделеното не пристигна нищо. Сподели линка на страницата или файла от галерията.', 8000);
+                    showToast(_('shareEmptyReceived'), 8000);
                 } catch (e) { }
             }, 800);
         }
@@ -7112,7 +7112,7 @@ async function startApp(isExplicitLogin = false) {
             isExplicitLogin = true;
         } else {
             console.warn("[Offline] URL parameter ?offline specified, but no local cache/data found. Falling back to online mode.");
-            showToast(_('offlineNoCacheWarning') || "За офлайн работа е необходимо поне едно онлайн стартиране.", 6000);
+            showToast(_('offlineNoCacheWarning'), 6000);
         }
     }
 
@@ -7162,7 +7162,7 @@ async function startApp(isExplicitLogin = false) {
             const isInitialSetup = !isOffline && (typeof needsInitialFolderSetup === 'function' && needsInitialFolderSetup());
             const isExplicit = isExplicitLogin || sessionStorage.getItem('isExplicitLogin') === 'true';
             sessionStorage.removeItem('isExplicitLogin');
-            const welcomePrefix = isExplicit || isInitialSetup ? ((typeof currentLang !== 'undefined' && currentLang.startsWith('bg')) ? 'Добре дошли в ' : 'Welcome to ') : '';
+            const welcomePrefix = isExplicit || isInitialSetup ? _('welcomeToPrefix') : '';
             if (isExplicit || isInitialSetup) {
                 lt.innerHTML = welcomePrefix + (_('dataFolderSelectionTitle') || '<b><big>CX Notes</big></b>') + '!';
             } else {
@@ -7696,8 +7696,8 @@ function showPrompt(message, defaultValue = '', isPassword = false) {
                 else eyeOn.setAttribute('hidden', '');
             }
             const label = shown
-                ? ((typeof _ === 'function' && _('lockEyeHide')) || 'Скрий паролата')
-                : ((typeof _ === 'function' && _('lockEyeShow')) || 'Покажи паролата');
+                ? _('lockEyeHide')
+                : _('lockEyeShow');
             eyeBtn.title = label;
             eyeBtn.setAttribute('aria-label', label);
             eyeBtn.setAttribute('aria-pressed', shown ? 'true' : 'false');
@@ -8819,7 +8819,7 @@ function initApp() {
             return;
         }
         if (isOffline) {
-            const checkingMsg = _('checkingnetwork') || _('checkingNetwork') || "Проверка на мрежовата връзка...";
+            const checkingMsg = _('checkingNetwork');
             if (typeof showToast === 'function') showToast(checkingMsg, 2000);
             let reallyOnline = false;
             if (navigator.onLine) {
@@ -8847,13 +8847,13 @@ function initApp() {
                     window.history.replaceState({}, document.title, url.pathname + url.search);
                 }
                 updateModeButton();
-                const restoredMsg = _('onlineRestored') || _('onlinerestored') || "Възстановен е онлайн режим";
+                const restoredMsg = _('onlineRestored');
                 if (typeof showToast === 'function') showToast(restoredMsg, 3000);
                 // Стартираме онлайн автентикация и синхронизация
                 isAppStarted = false;
                 await startApp(true);
             } else {
-                showToast(_('offlineModeMessage') || "Няма връзка с мрежата. Синхронизацията е невъзможна.", 3000);
+                showToast(_('offlineModeMessage'), 3000);
             }
             return;
         }
@@ -12399,7 +12399,7 @@ function buildNoteCalRow(modalBodyElem) {
     validityInput.className = 'note-cal-validity-input';
     const validityText = document.createElement('span');
     validityText.className = 'note-cal-validity-text';
-    validityText.textContent = _('noteCalRepeatValidity') || 'Валидност';
+    validityText.textContent = _('noteCalRepeatValidity');
     validityChip.append(validityInput, validityText);
 
     row.append(timeChip, validityChip);
@@ -15215,7 +15215,7 @@ function wireNoteWindow(win) {
                 scrollCaretIntoView(textarea);
             } catch (error) {
                 console.warn('Failed to paste from clipboard:', error);
-                showToast((typeof _ === 'function' && _('errorClipboardRead')) || 'Неуспешно четене от клипборда.');
+                showToast(_('errorClipboardRead'));
             }
         });
     }
@@ -15344,7 +15344,7 @@ function wireNoteWindowResize(win, resizeHandle) {
                 isIndividualResize = true;
                 resizeHandle.classList.add('individual-resize-active');
                 if (navigator.vibrate) navigator.vibrate(40);
-                if (typeof showToast === 'function') showToast('Индивидуален размер', 1200);
+                if (typeof showToast === 'function') showToast(_('individualSizeToast'), 1200);
             }, 450);
         }
         startWidth = parseInt(document.defaultView.getComputedStyle(modalContentBox).width, 10);
@@ -15885,7 +15885,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     }
     // Специална бележка /clock: в модала за преглед показва аналоговия часовник вместо текста.
     function nmBuildClockPreviewHtml() {
-        return `<div class="nm-clock-preview"><div class="clock nm-clock-preview-face" aria-label="Аналогов часовник">
+        return `<div class="nm-clock-preview"><div class="clock nm-clock-preview-face" aria-label="${_('analogClockAriaLabel')}">
         <div class="center"></div>
         <div class="number n12">12</div><div class="number n3">3</div>
         <div class="number n6">6</div><div class="number n9">9</div>
@@ -15982,7 +15982,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     // да се направи — тялото излиза при натискане на катинарчето във footer-а.
     if (modalBody.dataset.nmEncNeedsPassword === 'true') {
         modalBody.insertAdjacentHTML('beforeend',
-            `<div class="nm-enc-locked-hint">${lockIconSvg}<span>${_('noteLockedOpenFirst') || 'Натисни катинарчето, за да видиш текста на заключената бележка.'}</span></div>`);
+            `<div class="nm-enc-locked-hint">${lockIconSvg}<span>${_('noteLockedOpenFirst')}</span></div>`);
     }
     modalBody.dataset.renderedHtml = displayContent; // Запазваме оригинала за възстановяване при търсене
     hydrateInlineImages(modalBody); // вградените картинки (type=8) влизат в рамките си
@@ -17039,7 +17039,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const moved = await moveNoteToBoard(noteGdid, noteId, currentNoteObj.boardid);
                 if (moved !== false) {
                     contentModal.classList.remove('visible');
-                    // showToast(_('noteRestoredSuccess') || "Бележката е възстановена.", 3000);
+                    // showToast(_('noteRestoredSuccess'), 3000);
                 }
             });
         } else {
@@ -17442,7 +17442,7 @@ const productTourIconSvg = `<svg width="24" height="24" viewBox="0 0 24 24" aria
 </svg>`;
 // Езикът идва от същия ключ, който ползва и останалата част от UI-а.
 function productTourLabel() {
-    return (localStorage.getItem('language') === 'bg') ? 'Пусни демо-тура' : 'Play the demo tour';
+    return _('demoTourPlay');
 }
 // „Скрий всички бележки" (b2.70, иконата е стрелки от b2.74): прозорците изчезват от екрана, но
 // остават отворени. Собственикът поиска стрелки вместо око - двойна стрелка надолу за „скрий" и
@@ -18627,32 +18627,32 @@ function noteTimerPickerPrepare(picker, noteId) {
 // тогава (на английски при българско приложение), и смяната на езика не го пипаше.
 function noteTimerPickerLabels(picker) {
     if (!picker) return;
-    const label = (key, fallback) => (typeof _ === 'function' && _(key)) || fallback;
-    const setText = (el, key, fallback) => {
+    const label = (key) => _(key);
+    const setText = (el, key) => {
         if (!el) return;
-        el.textContent = label(key, fallback);
+        el.textContent = label(key);
     };
-    setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="timer"]'), 'noteTimerModeTimer', 'Таймер');
-    setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="alarm"]'), 'noteTimerModeAlarm', 'Аларма');
-    setText(picker.querySelector('.note-timer-alarm-set'), 'noteTimerSet', 'Задай');
+    setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="timer"]'), 'noteTimerModeTimer');
+    setText(picker.querySelector('.note-timer-mode[data-note-timer-mode="alarm"]'), 'noteTimerModeAlarm');
+    setText(picker.querySelector('.note-timer-alarm-set'), 'noteTimerSet');
     const custom = picker.querySelector('.note-timer-custom-minutes');
     const stop = picker.querySelector('.note-timer-stop');
     if (stop) {
         const hasValue = !!(custom && custom.value.trim() !== '');
-        stop.textContent = label(hasValue ? 'noteTimerStart' : 'noteTimerStop', hasValue ? 'Старт' : 'Стоп');
+        stop.textContent = label(hasValue ? 'noteTimerStart' : 'noteTimerStop');
         stop.dataset.noteTimerAction = hasValue ? 'start' : 'stop';
     }
     const input = picker.querySelector('.note-timer-alarm-time');
-    if (input) input.setAttribute('aria-label', label('noteTimerModeAlarm', 'Аларма'));
+    if (input) input.setAttribute('aria-label', label('noteTimerModeAlarm'));
     if (custom) {
-        custom.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
-        custom.placeholder = label('noteTimerCustomMinutes', 'мин');
-        custom.title = label('noteTimerCustomMinutesTitle', 'Въведи интервал в минути');
+        custom.setAttribute('aria-label', label('noteTimerCustomMinutesAriaLabel'));
+        custom.placeholder = label('noteTimerCustomMinutes');
+        custom.title = label('noteTimerCustomMinutesTitle');
     }
     const market = picker.querySelector('.note-timer-market-open');
     if (market) {
-        market.setAttribute('aria-label', label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара'));
-        market.title = label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара');
+        market.setAttribute('aria-label', label('noteTimerMarketOpen'));
+        market.title = label('noteTimerMarketOpen');
     }
 }
 
@@ -18690,7 +18690,7 @@ function noteTimerPickerRelabelAll() {
 function noteTimerPicker(clockEl, noteId) {
     let picker = clockEl.querySelector('.note-timer-picker');
     if (picker) return picker;
-    const label = (key, fallback) => (typeof _ === 'function' && _(key)) || fallback;
+    const label = (key) => _(key);
     picker = document.createElement('div');
     picker.className = 'note-timer-picker';
     picker.dataset.noteTimerPicker = '1';
@@ -18700,17 +18700,17 @@ function noteTimerPicker(clockEl, noteId) {
     stop.type = 'button';
     stop.className = 'note-timer-stop';
     stop.dataset.noteTimerStop = '1';
-    stop.textContent = label('noteTimerStop', 'Стоп');
+    stop.textContent = label('noteTimerStop');
 
     // Първо се избира режимът — обратно броене или аларма за точен час.
     const modes = document.createElement('div');
     modes.className = 'note-timer-modes';
-    [['timer', 'noteTimerModeTimer', 'Таймер'], ['alarm', 'noteTimerModeAlarm', 'Аларма']].forEach(pair => {
+    [['timer', 'noteTimerModeTimer'], ['alarm', 'noteTimerModeAlarm']].forEach(pair => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'note-timer-mode';
         b.dataset.noteTimerMode = pair[0];
-        b.textContent = label(pair[1], pair[2]);
+        b.textContent = label(pair[1]);
         modes.appendChild(b);
     });
     picker.appendChild(modes);
@@ -18735,8 +18735,8 @@ function noteTimerPicker(clockEl, noteId) {
     marketButton.type = 'button';
     marketButton.className = 'note-timer-pick note-timer-market-open';
     marketButton.dataset.marketOpen = '1';
-    marketButton.title = label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара');
-    marketButton.setAttribute('aria-label', label('noteTimerMarketOpen', 'До затваряне/отваряне на пазара'));
+    marketButton.title = label('noteTimerMarketOpen');
+    marketButton.setAttribute('aria-label', label('noteTimerMarketOpen'));
     marketButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 9v4l2.7 1.7M15.5 3.5h5v5M20.5 3.5l-5.2 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     grid.appendChild(marketButton);
 
@@ -18748,23 +18748,23 @@ function noteTimerPicker(clockEl, noteId) {
     customMinutes.max = '10080';
     customMinutes.step = '1';
     customMinutes.inputMode = 'numeric';
-    customMinutes.placeholder = label('noteTimerCustomMinutes', 'мин');
-    customMinutes.title = label('noteTimerCustomMinutesTitle', 'Въведи интервал в минути');
-    customMinutes.setAttribute('aria-label', label('noteTimerCustomMinutesTitle', 'Интервал в минути'));
+    customMinutes.placeholder = label('noteTimerCustomMinutes');
+    customMinutes.title = label('noteTimerCustomMinutesTitle');
+    customMinutes.setAttribute('aria-label', label('noteTimerCustomMinutesAriaLabel'));
     grid.appendChild(customMinutes);
 
     const customActionButton = stop;
     const syncCustomActionButton = () => {
         const hasValue = customMinutes.value.trim() !== '';
         customActionButton.textContent = hasValue
-            ? label('noteTimerStart', 'Старт')
-            : label('noteTimerStop', 'Стоп');
+            ? label('noteTimerStart')
+            : label('noteTimerStop');
         customActionButton.dataset.noteTimerAction = hasValue ? 'start' : 'stop';
     };
     const startCustomTimer = () => {
         const mins = Number(customMinutes.value);
         if (!Number.isInteger(mins) || mins < 1 || mins > 10080) {
-            customMinutes.setCustomValidity('Въведи цяло число от 1 до 10080 минути.');
+            customMinutes.setCustomValidity(_('noteTimerCustomMinutesInvalid'));
             if (customMinutes.value) customMinutes.reportValidity();
             return;
         }
@@ -18796,7 +18796,7 @@ function noteTimerPicker(clockEl, noteId) {
     alarmTime.type = 'time';
     alarmTime.step = '60';
     alarmTime.className = 'note-timer-alarm-time';
-    alarmTime.setAttribute('aria-label', label('noteTimerModeAlarm', 'Аларма'));
+    alarmTime.setAttribute('aria-label', label('noteTimerModeAlarm'));
     // b3.63: полето и нашият 24-часов текст върху него (вж. noteTimerAlarmFaceText).
     const alarmField = document.createElement('div');
     alarmField.className = 'note-timer-alarm-field';
@@ -18813,7 +18813,7 @@ function noteTimerPicker(clockEl, noteId) {
     alarmSet.type = 'button';
     alarmSet.className = 'note-timer-alarm-set';
     alarmSet.dataset.noteTimerAlarmSet = '1';
-    alarmSet.textContent = label('noteTimerSet', 'Задай');
+    alarmSet.textContent = label('noteTimerSet');
     alarmBody.appendChild(alarmSet);
     picker.appendChild(alarmBody);
     picker.appendChild(stop);
@@ -19726,12 +19726,12 @@ function getSystemBoardOrderEntries(extraCounts = {}) {
     // b3.54: „Невалидни“ - редът между бордовете и Кошчето, както се вижда в менюто.
     if (localStorage.getItem('showExpiredBoard') !== 'false') {
         const count = extraCounts.expiredCount || 0;
-        const title = _('expiredBoardTitle') || 'Невалидни';
+        const title = _('expiredBoardTitle');
         entries.push({ key: 'system:expired', title: showCount && count > 0 ? `${title} (${count})` : title, boardId: 'expired', className: 'expired-filter-btn' });
     }
     if (localStorage.getItem('showTrashBoard') !== 'false') {
         const count = extraCounts.trashCount || 0;
-        entries.push({ key: 'system:trash', title: showCount && count > 0 ? `${_('trashBoardTitle') || "Кошче"} (${count})` : (_('trashBoardTitle') || "Кошче"), boardId: 'trash', className: 'trash-filter-btn', backgroundColor: '#c00', color: '#fff' });
+        entries.push({ key: 'system:trash', title: showCount && count > 0 ? `${_('trashBoardTitle')} (${count})` : (_('trashBoardTitle')), boardId: 'trash', className: 'trash-filter-btn', backgroundColor: '#c00', color: '#fff' });
     }
     entries.forEach(entry => {
         const sysStyle = getSystemBoardStyle(entry.boardId);
@@ -19891,7 +19891,7 @@ function noteExpiredBadgeText(expiredNote) {
     const board = Array.isArray(boardsData)
         ? boardsData.find(b => b.gdid == expiredNote.boardid || b.id == expiredNote.boardid)
         : null;
-    const when = [(_('expiredOn') || 'изтекла'), dateText, timeText].filter(Boolean).join(' ');
+    const when = [(_('expiredOn')), dateText, timeText].filter(Boolean).join(' ');
     // Името на борда е първо, най-вляво: то казва накъде се връща бележката, а „изтекла <дата> [час]“
     // го следва (искане на собственика, 2 Nov 2026).
     return board && board.title ? `${board.title} · ${when}` : when;
@@ -19936,13 +19936,13 @@ function ensureExpiredHintBar() {
     const title = document.createElement('span');
     title.className = 'expired-hint-title';
     title.setAttribute('data-key', 'expiredBoardTitle');
-    title.textContent = _('expiredBoardTitle') || 'Невалидни';
+    title.textContent = _('expiredBoardTitle');
     const count = document.createElement('span');
     count.className = 'expired-hint-count';
     const line = document.createElement('div');
     line.className = 'expired-hint-line';
     line.setAttribute('data-key', 'expiredHint');
-    line.textContent = _('expiredHint') || 'Изчисти датата, да се върне в борда';
+    line.textContent = _('expiredHint');
     head.append(title, count);
     bar.append(head, line);
     host.insertBefore(bar, notesContainer);
@@ -19956,7 +19956,7 @@ function updateExpiredHintBar(isExpired, visibleCount) {
     bar.hidden = !isExpired;
     if (!isExpired) return;
     const count = bar.querySelector('.expired-hint-count');
-    if (count) count.textContent = `${visibleCount} ${_('expiredCountLabel') || 'бележки'}`;
+    if (count) count.textContent = `${visibleCount} ${_('expiredCountLabel')}`;
 }
 
 function applyFilters() {
@@ -21038,13 +21038,13 @@ function buildMoveToFolderRow(onPick) {
     row.className = 'boards-modal-folder';
     const label = document.createElement('label');
     label.className = 'boards-modal-folder-label';
-    label.textContent = _('selectionMoveFolderLabel') || 'Папка:';
+    label.textContent = _('selectionMoveFolderLabel');
     const select = document.createElement('select');
     select.className = 'boards-modal-folder-select';
     select.id = 'boards-modal-folder-select';
     const placeholder = document.createElement('option');
     placeholder.value = '';
-    placeholder.textContent = _('selectionMoveFolderPlaceholder') || 'Премести в папка…';
+    placeholder.textContent = _('selectionMoveFolderPlaceholder');
     select.appendChild(placeholder);
     names.forEach(name => {
         const option = document.createElement('option');
@@ -21153,7 +21153,7 @@ async function runBulkMoveToFolder(keys, folderName) {
         exitSelectionMode();
         return;
     }
-    const boardTitle = _('movedBoardTitle') || 'Преместени';
+    const boardTitle = _('movedBoardTitle');
     const confirmMsg = _n('confirmBatchMoveToFolder', targets.length, { folderName: folderName, boardName: boardTitle });
     if (!(await showConfirmation(confirmMsg))) return;
     const folderId = await getFolderIDByName(folderName);
@@ -21657,7 +21657,7 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
     // изглед ги събира. Броят е като при „Напомняния“ - само при включен брояч и само над нула.
     if (localStorage.getItem('showExpiredBoard') !== 'false') {
         const expiredLink = document.createElement('span');
-        const expiredTitle = _('expiredBoardTitle') || 'Невалидни';
+        const expiredTitle = _('expiredBoardTitle');
         expiredLink.textContent = (showCount && expiredCount > 0) ? `${expiredTitle} (${expiredCount})` : expiredTitle;
         expiredLink.classList.add('board-filter-link', 'expired-filter-btn');
         expiredLink.dataset.boardid = 'expired';
@@ -21668,7 +21668,7 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
     if (localStorage.getItem('showTrashBoard') !== 'false') {
         const trashCount = extraCounts.trashCount || 0;
         const trashLink = document.createElement('span');
-        trashLink.textContent = (showCount && trashCount > 0) ? `${_('trashBoardTitle') || "Кошче"} (${trashCount})` : (_('trashBoardTitle') || "Кошче");
+        trashLink.textContent = (showCount && trashCount > 0) ? `${_('trashBoardTitle')} (${trashCount})` : (_('trashBoardTitle'));
         trashLink.classList.add('board-filter-link', 'trash-filter-btn');
         trashLink.dataset.boardid = 'trash';
         trashLink.style.backgroundColor = '#c00';
@@ -22615,7 +22615,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     }
     const settingsLangLabel = document.querySelector('#settings-lang-wrapper label');
     if (settingsLangLabel && typeof _ === 'function') {
-        settingsLangLabel.textContent = _('languageLabel') || 'Език:';
+        settingsLangLabel.textContent = _('languageLabel');
     }
 
     // --- Get Element References ---
@@ -22753,7 +22753,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     }
     if (addDeviceBtn) {
         addDeviceBtn.addEventListener('click', async () => {
-            const newName = prompt("Въведете име за новото устройство / профил:");
+            const newName = prompt(_('newProfileNamePrompt'));
             if (newName && newName.trim()) {
                 localStorage.setItem('deviceName', newName.trim());
                 await loadDeviceProfiles();
@@ -22765,11 +22765,11 @@ async function createSettingsUI(boardsData, boardParseError) {
         deleteDeviceBtn.addEventListener('click', async () => {
             const currentDevice = deviceNameSelect.value;
             if (currentDevice === 'Default') {
-                showToast("Не може да изтриете профила Default.");
+                showToast(_('profileCannotDeleteDefault'));
                 return;
             }
-            if (!await showConfirmation(`Сигурни ли сте, че искате да изтриете профила '${currentDevice}' от облака?`)) return;
-            showToast("Изтриване на профила...");
+            if (!await showConfirmation(_('confirmDeleteProfile').replace('{profile}', currentDevice))) return;
+            showToast(_('deletingProfile'));
             try {
                 const folderId = await getAppSettingsFolderId();
                 if (folderId) {
@@ -22788,13 +22788,13 @@ async function createSettingsUI(boardsData, boardParseError) {
                             localStorage.setItem('deviceProfilesList', JSON.stringify(newDevicesList));
 
                             await loadDeviceProfiles();
-                            showToast("Профилът е изтрит.");
+                            showToast(_('profileDeleted'));
                         }
                     }
                 }
             } catch (err) {
                 console.error("Delete profile error:", err);
-                showToast("Грешка при изтриване.");
+                showToast(_('profileDeleteError'));
             }
         });
     }
@@ -23709,7 +23709,7 @@ async function createSettingsUI(boardsData, boardParseError) {
                 if (dbCreatedFolderName) {
                     const activeFolder = localStorage.getItem('active_folder_name') || 'CX-Notes';
                     if (dbCreatedFolderName !== activeFolder) {
-                        const msg = (_('dbFolderMismatch') || 'Внимание: БД е създадена за папка "{dbFolder}", а текущата е "{activeFolder}".')
+                        const msg = (_('dbFolderMismatch'))
                             .replace('{dbFolder}', dbCreatedFolderName)
                             .replace('{activeFolder}', activeFolder);
                         showToast(msg, 5000);
@@ -23725,7 +23725,7 @@ async function createSettingsUI(boardsData, boardParseError) {
                     if (currentUserEmail && dbOwnerEmail !== currentUserEmail) {
                         e.target.checked = false;
                         localStorage.setItem('useIndexedDb', 'false');
-                        const msg = (_('dbOwnerMismatch') || 'Грешка: БД принадлежи на {dbOwner}, а текущият потребител е {currentUser}.')
+                        const msg = (_('dbOwnerMismatch'))
                             .replace('{dbOwner}', dbOwnerEmail)
                             .replace('{currentUser}', currentUserEmail);
                         showToast(msg, 5000);
@@ -25457,7 +25457,7 @@ async function writeNoteToSources(noteObj, mb) {
             if (noteObj.gdid) await updateLocalFile(noteObj.gdid, JSON.stringify(noteObj));
         } catch (e) {
             console.error('Failed to save checkbox change to the local folder', e);
-            showToast(_('errorSaveLocalFolder') || 'Грешка при запис в локалната папка');
+            showToast(_('errorSaveLocalFolder'));
         }
     }
     if (gdriveOk) noteObj.type = 0;
@@ -26222,8 +26222,7 @@ function markInlineImageUnavailable(box, state) {
     name.textContent = box.dataset.nmFile || '';
     const why = document.createElement('span');
     why.className = 'nm-inline-img-why';
-    why.textContent = (state === 'missing' ? _('inlineImgMissing') : _('inlineImgUnavailable')) ||
-        (state === 'missing' ? 'няма такъв файл в Images' : 'файлът не е достъпен сега');
+    why.textContent = state === 'missing' ? _('inlineImgMissing') : _('inlineImgUnavailable');
     box.replaceChildren(name, why);
 }
 
@@ -27080,7 +27079,7 @@ function attachAttachmentDeleteBadge(tile, attachment) {
     badge.tabIndex = 0;
     const fileName = inlineImageName(attachment && attachment.path) || String((tile.dataset && tile.dataset.nmFileName) || '');
     // Подсказката и за екранните четци: казва КОЙ файл ще се изтрие, преди да се натисне.
-    const label = (_('nmAttachDelete') || 'Изтрий файла').replace('{name}', nmAttachmentDisplayName(attachment, fileName));
+    const label = (_('nmAttachDelete')).replace('{name}', nmAttachmentDisplayName(attachment, fileName));
     badge.title = label;
     badge.setAttribute('aria-label', label);
     const press = (e) => {
@@ -27166,8 +27165,7 @@ async function nmDeleteNoteAttachment(tile, attachment) {
 
     // 1. Потвърждение: казва името и че файлът изчезва и от Google Drive.
     try {
-        const message = (_('nmAttachDeleteConfirm')
-            || 'Файлът „{name}“ ще бъде изтрит от бележката и от Google Drive. Продължаваш ли?')
+        const message = (_('nmAttachDeleteConfirm'))
             .replace('{name}', displayName);
         if ((await showConfirmation(message)) !== true) return false;
     } catch (e) {
@@ -27283,7 +27281,7 @@ async function nmDeleteNoteAttachment(tile, attachment) {
         console.warn('[Attach] Лентата не се преизгради:', e);
     }
     if (typeof showToast === 'function') {
-        showToast((_('nmAttachDeleted') || 'Файлът „{name}“ е изтрит').replace('{name}', displayName), 4000);
+        showToast((_('nmAttachDeleted')).replace('{name}', displayName), 4000);
     }
     return true;
 }
@@ -29539,29 +29537,17 @@ async function loadTranslations(lang) {
             translationsFallback[lang] = true;
             if (lang === 'bg') {
                 appTranslations[lang]['offlineStartButton'] = 'Старт офлайн';
-                appTranslations[lang]['authorizeButton'] = 'Вход с Google';
-                appTranslations[lang]['trialButton'] = 'Старт 30-дневен пробен период';
+                appTranslations[lang]['authorizeButton'] = 'Вход';
+                appTranslations[lang]['trialButton'] = 'Започнете 30-дневен пробен период';
                 appTranslations[lang]['sessionExpired'] = 'Сесията изтече. Моля, влезте отново.';
                 appTranslations[lang]['initialDataLoad'] = 'Зареждане на данни...';
-                appTranslations[lang]['accountSwitchTitle'] = "Открит е друг акаунт";
-                appTranslations[lang]['accountSwitchText'] = "Влязъл си с {new}, а на устройството има копие на бележките от {old}. Приложението не може да стартира с чужди бележки: копието ще бъде изтрито и бележките ще се заредят наново от Google Drive за новия акаунт.";
-                appTranslations[lang]['accountSwitchRepeatText'] = "Влязъл си с {new}, а локалната база все още е от {old}, въпреки че вече беше изтрита веднъж в тази сесия. За да не се получи цикъл, приложението няма да стартира. ОК ще те изведе от акаунта.";
-                appTranslations[lang]['accountSwitchNotesHidden'] = "Докато този екран стои, бележките от стария акаунт не се показват. Изтриването започва едва след натискане на ОК.";
-                appTranslations[lang]['accountSwitchUnsynced'] = "На устройството има {count} несинхронизирани бележки. Преди изтриването те ще бъдат изтеглени като файл.";
-                appTranslations[lang]['accountSwitchNeedsOnline'] = "Няма връзка с интернет. Базата ще бъде изтрита, когато връзката се възстанови.";
                 appTranslations[lang]['okButton'] = "ОК";
             } else {
                 appTranslations[lang]['offlineStartButton'] = 'Start Offline';
-                appTranslations[lang]['authorizeButton'] = 'Authorize with Google';
+                appTranslations[lang]['authorizeButton'] = 'Authorize';
                 appTranslations[lang]['trialButton'] = 'Start 30-day trial period';
-                appTranslations[lang]['sessionExpired'] = 'Session expired. Please login again.';
+                appTranslations[lang]['sessionExpired'] = 'Session expired. Please sign in again.';
                 appTranslations[lang]['initialDataLoad'] = 'Data loading...';
-                appTranslations[lang]['accountSwitchTitle'] = "A different account was detected";
-                appTranslations[lang]['accountSwitchText'] = "You signed in as {new}, but this device holds a copy of the notes of {old}. The app cannot start with another account's notes: the copy will be deleted and the notes will be loaded again from Google Drive for the new account.";
-                appTranslations[lang]['accountSwitchRepeatText'] = "You signed in as {new}, but the local database still belongs to {old}, although it was already deleted once in this session. To avoid a loop, the app will not start. OK will sign you out.";
-                appTranslations[lang]['accountSwitchNotesHidden'] = "While this screen is open, the old account's notes are not shown. Deletion starts only after you press OK.";
-                appTranslations[lang]['accountSwitchUnsynced'] = "This device has {count} unsynced notes. They will be downloaded as a file before the deletion.";
-                appTranslations[lang]['accountSwitchNeedsOnline'] = "No internet connection. The database will be deleted once the connection is back.";
                 appTranslations[lang]['okButton'] = "OK";
             }
             if (!appTranslations[lang]['loginPrompt']) {
@@ -31135,7 +31121,7 @@ async function insertNmInlineImage(state) {
     // Вътре в {{ }} (или в ограден код) вмъкването е отказано: маркерът там не се рисува като
     // снимка, а разваля кода.
     if (nmInlineInsideCode(field.value, pos)) {
-        if (typeof showToast === 'function') showToast(_('nmInlineRefusedCode') || 'Тук снимка не може да се сложи', 3000);
+        if (typeof showToast === 'function') showToast(_('nmInlineRefusedCode'), 3000);
         return false;
     }
     // Базата на ширината е САМО естествената ширина на снимката - постоянна величина. Ширината на
@@ -31391,7 +31377,7 @@ function openNmInlineMenu(opts) {
     el.className = 'nm-inline-menu';
     el.dataset.nmMenu = state.kind;
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', _('nmInlineMenuLabel') || 'Снимка в текста');
+    el.setAttribute('aria-label', _('nmInlineMenuLabel'));
     state.el = el;
 
     // 1. „Преглед" - само в менюто от плочката. От маркера е излишен (решение на собственика,
@@ -31403,11 +31389,11 @@ function openNmInlineMenu(opts) {
         preview.dataset.nmMenuAction = 'preview';
         const chip = document.createElement('span');
         chip.className = 'nm-inline-menu-chip';
-        preview.append(chip, document.createTextNode(_('nmInlinePreview') || 'Преглед'));
+        preview.append(chip, document.createTextNode(_('nmInlinePreview')));
         if (state.missing || !state.fileName) {
             preview.disabled = true;
             preview.classList.add('is-disabled');
-            preview.title = _('inlineImgMissing') || 'няма такъв файл';
+            preview.title = _('inlineImgMissing');
         } else {
             preview.addEventListener('click', () => {
                 if (previewNmInlineFile(state)) closeNmInlineMenu();
@@ -31418,7 +31404,7 @@ function openNmInlineMenu(opts) {
     if ((state.missing || !state.fileName) && state.kind !== 'preview') {
         const why = document.createElement('p');
         why.className = 'nm-inline-menu-note';
-        why.textContent = _('inlineImgMissing') || 'няма такъв файл';
+        why.textContent = _('inlineImgMissing');
         el.appendChild(why);
     }
 
@@ -31428,7 +31414,7 @@ function openNmInlineMenu(opts) {
     const label = document.createElement('p');
     label.className = 'nm-inline-menu-wlabel';
     const labelText = document.createElement('span');
-    labelText.textContent = _('nmInlineWidth') || 'Ширина';
+    labelText.textContent = _('nmInlineWidth');
     const labelValue = document.createElement('b');
     labelValue.dataset.nmMenuValue = '1';
     labelValue.textContent = state.value + '%';
@@ -31441,7 +31427,7 @@ function openNmInlineMenu(opts) {
     range.value = String(state.value);
     range.className = 'nm-inline-menu-range';
     range.dataset.nmMenuRange = '1';
-    range.setAttribute('aria-label', _('nmInlineWidthAria') || 'Ширина на снимката, проценти');
+    range.setAttribute('aria-label', _('nmInlineWidthAria'));
     const scale = document.createElement('div');
     scale.className = 'nm-inline-menu-scale';
     const scaleMin = document.createElement('span');
@@ -31496,7 +31482,7 @@ function openNmInlineMenu(opts) {
         remove.type = 'button';
         remove.className = 'nm-inline-menu-row is-remove';
         remove.dataset.nmMenuAction = 'remove';
-        remove.textContent = _('nmInlineRemove') || 'Махни';
+        remove.textContent = _('nmInlineRemove');
         remove.addEventListener('click', () => {
             if (removeNmInlineMarker(state)) closeNmInlineMenu();
         });
@@ -31506,7 +31492,7 @@ function openNmInlineMenu(opts) {
         insert.type = 'button';
         insert.className = 'nm-inline-menu-row is-insert';
         insert.dataset.nmMenuAction = 'insert';
-        insert.textContent = _('nmInlineInsert') || 'Сложи в текста';
+        insert.textContent = _('nmInlineInsert');
         insert.addEventListener('click', async () => {
             // Изчаква се естествената ширина (за базата): пита се веднъж на файл за сесията, а при
             // плъзгане върху плочката отговорът обикновено вече е дошъл.
@@ -31523,8 +31509,8 @@ function openNmInlineMenu(opts) {
         update.type = 'button';
         update.className = 'nm-inline-menu-row is-insert';
         update.dataset.nmMenuAction = 'update';
-        update.textContent = _('nmInlineUpdate') || 'Обнови';
-        update.title = _('nmInlineUpdateTitle') || 'Прилага ширината и затваря менюто';
+        update.textContent = _('nmInlineUpdate');
+        update.title = _('nmInlineUpdateTitle');
         update.addEventListener('click', () => {
             // От маркера ширината вече е приложена при плъзгането; тук се вдига стъпало за отмяна
             // само ако има промяна (applyNmInlineWidth връща true точно тогава).
@@ -31546,8 +31532,8 @@ function openNmInlineMenu(opts) {
     cancel.type = 'button';
     cancel.className = 'nm-inline-menu-row is-cancel';
     cancel.dataset.nmMenuAction = 'cancel';
-    cancel.textContent = _('nmInlineCancel') || 'Отказ';
-    cancel.title = _('nmInlineCancelTitle') || 'Връща ширината от отварянето на менюто';
+    cancel.textContent = _('nmInlineCancel');
+    cancel.title = _('nmInlineCancelTitle');
     cancel.addEventListener('click', () => cancelNmInlineMenu(state));
     el.appendChild(cancel);
 
@@ -32201,7 +32187,7 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     // Заключена бележка, чието тяло още не е показано (b5.56): първо катинарчето показва тялото,
     // иначе редакторът би бил празен и записът би заменил истинското съдържание.
     if (modalBodyElem.dataset.nmEncNeedsPassword === 'true') {
-        showToast(_('noteLockedOpenFirst') || 'Натисни катинарчето, за да видиш текста на заключената бележка.', 4000);
+        showToast(_('noteLockedOpenFirst'), 4000);
         return;
     }
 
@@ -34548,7 +34534,7 @@ function createModalEditToolbar(modalContentBox) {
     if (!headerToolbar) return;
     const toolbar = document.createElement('div');
     toolbar.className = 'modal-edit-toolbar';
-    toolbar.setAttribute('aria-label', 'Инструменти за форматиране');
+    toolbar.setAttribute('aria-label', _('formattingToolbarAriaLabel'));
     const addButton = ({ label, html, title, className = '', action, onLongPress }) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -35250,8 +35236,8 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
             t.style = `padding:8px 20px; border:none; border-radius:0 0 10px 10px; cursor:pointer; font-weight:bold; background:${active ? 'darkorange' : '#444'}; color:${active ? '#000' : '#fff'}; transition: 0.3s;`;
             return t;
         };
-        const tabL = createTab('ЛОКАЛНА (DB)', true);
-        const tabS = createTab('СЪРВЪР (GD)', false);
+        const tabL = createTab(_('conflictTabLocal'), true);
+        const tabS = createTab(_('conflictTabServer'), false);
 
         const switchView = (isLocal) => {
             local.card.style.zIndex = isLocal ? 60 : 40; local.card.style.opacity = isLocal ? '1' : '0.4'; local.card.style.transform = isLocal ? 'scale(1)' : 'scale(0.85) translateY(20px)'; local.card.style.pointerEvents = isLocal ? 'auto' : 'none';
@@ -35687,7 +35673,7 @@ function saveEditedNote(forceClose = false) {
         // Заключена бележка, чието тяло още не е показано, не се записва (b5.56): празното тяло би
         // заменило истинското съдържание.
         if (modalBodyElem.dataset.nmEncNeedsPassword === 'true') {
-            showToast(_('noteLockedOpenFirst') || 'Натисни катинарчето, за да видиш текста на заключената бележка.', 4000);
+            showToast(_('noteLockedOpenFirst'), 4000);
             return;
         }
         const pendingLockState = nmEncPendingLockState(modalBodyElem);
@@ -35708,7 +35694,7 @@ function saveEditedNote(forceClose = false) {
                 modalBodyElem.dataset.nmEncLocked = 'true';
             } else {
                 // Паролата е отказана: записът не бива да остави открит текст в заключена бележка.
-                showToast(_('passNeededToSave') || 'Без парола бележката не се записва.', 4000);
+                showToast(_('passNeededToSave'), 4000);
                 return;
             }
         } else {
@@ -35863,7 +35849,7 @@ function saveEditedNote(forceClose = false) {
                     }
                 } catch (e) {
                     console.error("Failed to update local file", e);
-                    showToast(_('errorSaveLocalFolder') || "Грешка при запис в локалната папка");
+                    showToast(_('errorSaveLocalFolder'));
                 }
             }
             if (updateGDriveNow) {
@@ -35908,7 +35894,7 @@ async function persistSingleNote(noteObj) {
     if (updateGDriveNow) {
         try {
             await syncSingleNoteToGDrive(noteObj);
-        } catch (e) { console.error('[Lock] GDrive save failed:', e); showToast(_('errorSaveGDrive') || 'Грешка при запис в Drive'); }
+        } catch (e) { console.error('[Lock] GDrive save failed:', e); showToast(_('errorSaveGDrive')); }
     }
     if (updateLocalFolderNow) {
         try {
@@ -35991,7 +35977,7 @@ function syncModalNoteLockBtn(btn) {
     const locked = nmEncModalLockShown();
     el.innerHTML = locked ? lockIconSvg : unlockIconSvg;
     el.dataset.nmEncLockShown = locked ? 'locked' : 'unlocked';
-    el.title = locked ? (_('unlockNoteTooltip') || 'Отключи бележката') : (_('lockNoteTooltip') || 'Заключи бележката');
+    el.title = locked ? (_('unlockNoteTooltip')) : (_('lockNoteTooltip'));
 }
 // Поле за заглавие в отворения модал (b5.56). Решение на собственика (25.11.2026): при натискане на
 // катинарчето в нова бележка полето за заглавие се показва, а вече написаното отива в полето за
@@ -36042,7 +36028,7 @@ async function toggleModalNoteLockPending() {
             modalBodyElem.dataset.nmEncLocked = 'true';
         } else {
             if (!plainNow || nmEncIsEncrypted(plainNow)) {
-                showToast(_('noteLockedOpenFirst') || 'Натисни катинарчето, за да видиш текста на заключената бележка.', 4000);
+                showToast(_('noteLockedOpenFirst'), 4000);
                 return;
             }
             noteObj.notetxt = plainNow;
@@ -36064,7 +36050,7 @@ async function toggleModalNoteLockPending() {
             }
         }
         await persistSingleNote(noteObj);
-        showToast(noteObj.pass ? (_('noteLocked') || 'Бележката е заключена.') : (_('noteUnlocked') || 'Бележката е отключена.'), 2500);
+        showToast(noteObj.pass ? (_('noteLocked')) : (_('noteUnlocked')), 2500);
         return;
     }
     // Нова бележка: при натискане полето за заглавие се появява, а написаното остава в полето за
@@ -36073,7 +36059,7 @@ async function toggleModalNoteLockPending() {
         modalBodyElem.dataset.nmEncPending = 'lock';
         modalBodyElem.dataset.nmEncPendingKey = nmEncPendingLockKey(modalBodyElem);
         syncModalNoteLockBtn();
-        showToast(_('noteWillLock') || 'Напиши заглавие и натисни Запис — бележката се заключва.', 4000);
+        showToast(_('noteWillLock'), 4000);
         return;
     }
     modalBodyElem.dataset.nmEncPending = wantLock ? 'lock' : 'unlock';
@@ -36806,7 +36792,7 @@ function showBoardReorderPopup() {
     closeBtn.onclick = closeReorderModal;
     box.appendChild(closeBtn);
     const title = document.createElement('h3');
-    title.textContent = _('reorderBoards') || 'Нареди бордовете';
+    title.textContent = _('reorderBoardsTitle');
     title.style.cssText = 'margin:0 0 15px 0;font-size:1.2em;color:#fff;text-shadow:1px 1px 3px rgba(0,0,0,0.8);text-align:center;';
     box.appendChild(title);
     const listContainer = document.createElement('div');
@@ -37000,7 +36986,7 @@ function showBoardReorderPopup() {
     footer.appendChild(resetBtn);
 
     const saveCloseBtn = document.createElement('button');
-    saveCloseBtn.textContent = _('submitButton') || 'Потвърди';
+    saveCloseBtn.textContent = _('submitButton');
     saveCloseBtn.className = 'submit-btn';
     saveCloseBtn.style.cssText = 'padding:10px 30px;background:darkorange;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:1.1em;font-weight:bold;box-shadow:0 4px 10px rgba(0,0,0,0.3);';
     saveCloseBtn.onclick = async () => {
@@ -37017,7 +37003,7 @@ function showBoardReorderPopup() {
         if (boardsNote) boardsNote.remove();
         await renderUI({ boardParseError: false, rerenderOnlyMenu: true });
         saveSettingsToGDrive(true);
-        showToast(_('settingSaved') || 'Запазено', 2000);
+        showToast(_('settingSaved'), 2000);
     };
     footer.appendChild(saveCloseBtn);
     box.appendChild(footer);
@@ -37110,7 +37096,7 @@ async function showNewBoardModal() {
     const fontColors = ['#000000', '#FFFFFF', '#FF0000', '#0000FF'];
 
     function updatePreview() {
-        const title = titleInput.value.trim() || _('addBoardTitle') || "Нов борд";
+        const title = titleInput.value.trim() || _('newBoardOption');
         previewTab.textContent = title;
 
         // Sync custom input with direct value if it's a HEX string or an index
@@ -37251,7 +37237,7 @@ async function showNewBoardModal() {
                 });
             }
             selectedBoardStatus = (board.status !== undefined) ? Number(board.status) : 0;
-            saveBtn.textContent = _('updateButton') || "Обнови";
+            saveBtn.textContent = _('updateButton');
             if (editSelect) editSelect.value = (board.gdid || board.id).toString();
             titleInput.disabled = false;
             if (customColorInput) customColorInput.disabled = false;
@@ -37265,7 +37251,7 @@ async function showNewBoardModal() {
             selectedFontColor = 0;
             selectedBackground = 0;
             selectedBoardStatus = 0;
-            saveBtn.textContent = _('submitButton') || "Потвърди";
+            saveBtn.textContent = _('submitButton');
             if (editSelect) editSelect.value = "";
             titleInput.disabled = false;
             if (customColorInput) customColorInput.disabled = false;
@@ -37565,11 +37551,11 @@ async function showNewBoardModal() {
     if (delBtn) {
         delBtn.onclick = async () => {
             if (!currentEditingBoard) return;
-            const confirmMsg = (_('confirmDeleteBoard') || "Наистина ли искате да изтриете борд \"{boardTitle}\" и ВСИЧКИ бележки в него? Таза операция е необратима!").replace('{boardTitle}', currentEditingBoard.title);
+            const confirmMsg = (_('confirmDeleteBoard')).replace('{boardTitle}', currentEditingBoard.title);
             const confirmed = await showConfirmation(confirmMsg);
             if (confirmed) {
                 try {
-                    showToast(_('loadingFile') || 'Изтриване...', 2000);
+                    showToast(_('deletingInProgress'), 2000);
 
                     // Първо изтриваме всички бележки от този борд - ПО-ПРЕЦИЗНО ФИЛТРИРАНЕ
                     const notesToDelete = allNotesData.filter(n => {
@@ -37682,7 +37668,7 @@ async function showNewBoardModal() {
             // --- NEW LOGIC FOR CUSTOM BG ---
             if (selectedBackground === -1 && customBgBlob) {
                 const originalBtnHtml = saveBtn.innerHTML;
-                saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" style="display:inline-block;width:1rem;height:1rem;border:0.2em solid currentColor;border-right-color:transparent;border-radius:50%;animation:spinner-border .75s linear infinite;"></span> ' + (_('uploadingBackground') || "Качване на фон...");
+                saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" style="display:inline-block;width:1rem;height:1rem;border:0.2em solid currentColor;border-right-color:transparent;border-radius:50%;animation:spinner-border .75s linear infinite;"></span> ' + (_('uploadingBackground'));
                 saveBtn.disabled = true;
                 try {
                     const arrayBuffer = await customBgBlob.arrayBuffer();
@@ -37836,7 +37822,7 @@ async function showNewBoardModal() {
             modal.classList.remove('visible');
             await renderUI({ boardParseError: false });
             filterNotesByBoard((boardToSave.gdid || boardToSave.id).toString());
-            showToast((currentEditingBoard ? (_('updatingBoard') || "Обновяване на борд...") : (_('savingBoard') || "Записване на борд...")), 2000);
+            showToast((currentEditingBoard ? (_('updatingBoard')) : (_('savingBoard'))), 2000);
             showToast(_('settingsSavedSuccess'));
 
         } catch (error) {
@@ -37897,7 +37883,7 @@ function showFolderDeletePopup() {
     const otherFolders = allPossibleFolders.filter(name => name !== currentActive && name !== defaultFolder);
 
     if (otherFolders.length === 0) {
-        showToast(_('noData') || "Няма други папки за изтриване.");
+        showToast(_('noOtherFoldersToDelete'));
         return;
     }
 
@@ -37918,7 +37904,7 @@ function showFolderDeletePopup() {
     box.appendChild(closeBtn);
 
     const title = document.createElement('h3');
-    title.textContent = _('selectFolderToDelete') || 'Изберете папка за изтриване:';
+    title.textContent = _('selectFolderToDelete');
     title.style.cssText = 'margin:0 0 20px 0;font-size:1.2em;color:#fff;text-shadow:2px 2px 4px rgba(0,0,0,0.9);text-align:center;font-weight:bold;';
     box.appendChild(title);
 
@@ -37933,7 +37919,7 @@ function showFolderDeletePopup() {
         btn.onclick = async () => {
             const isAppData = (name === 'AppDataFolder');
             const confirmTemplate = isAppData ? _('confirmEmptyFolder') : _('confirmDeleteFolder');
-            const confirmMsg = (confirmTemplate || 'Сигурни ли сте, че искате да изтриете папка "{folderName}"?').replace('{folderName}', name);
+            const confirmMsg = confirmTemplate.replace('{folderName}', name);
 
             // Затваряме попъпа с избора, преди да покажем въпроса
             overlay.remove();
@@ -37941,7 +37927,7 @@ function showFolderDeletePopup() {
             const confirmed = await showConfirmation(confirmMsg);
             if (confirmed) {
                 try {
-                    if (typeof showToast === 'function') showToast(_('loadingFile') || 'Изтриване...');
+                    if (typeof showToast === 'function') showToast(_('deletingInProgress'));
 
                     if (isAppData) {
                         await emptyAppDataFolder();
@@ -38786,7 +38772,7 @@ initNoteWindows();
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'privacy-close';
-        closeBtn.textContent = privacyIsBg() ? 'Затвори' : 'Close';
+        closeBtn.textContent = _('closeButton');
         closeBtn.addEventListener('click', function (ev) {
             ev.stopPropagation();
             ev.preventDefault();
@@ -38804,9 +38790,7 @@ initNoteWindows();
         const bg = privacyIsBg();
         const langCode = bg ? 'bg-BG' : 'en-GB';
         const monthName = now.toLocaleDateString(langCode, { month: 'long' });
-        const weekdays = bg
-            ? ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд']
-            : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+        const weekdays = [_('weekdayShortMonday'), _('weekdayShortTuesday'), _('weekdayShortWednesday'), _('weekdayShortThursday'), _('weekdayShortFriday'), _('weekdayShortSaturday'), _('weekdayShortSunday')];
         const firstDow = (new Date(now.getFullYear(), now.getMonth(), 1).getDay() + 6) % 7; // понеделник = 0
         const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 
@@ -39015,7 +38999,7 @@ function cxTtsMarkButton(winEl, on) {
     const btn = winEl && winEl.querySelector ? winEl.querySelector('.nw-tts-btn') : null;
     if (!btn) return;
     btn.classList.toggle('nw-tts-sp-on', !!on);
-    btn.title = on ? 'Прочети на глас (изговаря се при отваряне)' : 'Прочети на глас';
+    btn.title = on ? _('ttsReadAloudSpeakOnOpenTooltip') : _('ttsReadAloudTooltip');
 }
 function cxTtsNoteOpened(options, pick) {
     // Само истинско отваряне през showModal: не re-render след запис/око (noteWindow),

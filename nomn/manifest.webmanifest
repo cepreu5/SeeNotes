@@ -1,7 +1,7 @@
 {
     "name": "CX-Notes",
     "short_name": "CX-Notes",
-    "description": "CX-Notes - Вашите бележки, винаги с вас.",
+    "description": "CX-Notes - Your notes, always with you. / Вашите бележки, винаги с вас.",
     "id": "./?source=pwa",
     "start_url": "./index.html?source=pwa",
     "scope": "./",

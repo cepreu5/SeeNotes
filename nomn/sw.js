@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.142';
+const CACHE_NAME = 'nomn-b5.143';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -417,7 +417,7 @@ self.addEventListener('fetch', (event) => {
               return new Response(
                 '<!doctype html><meta charset="utf-8"><title>CX Notes</title>' +
                 '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;' +
-                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes</div>' +
+                'background:#000;color:#eee;font:16px system-ui,sans-serif"><div>Записано в CX Notes · Saved in CX Notes</div>' +
                 '<script>setTimeout(function(){try{window.close()}catch(e){}},250)<\/script>',
                 { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
               );
