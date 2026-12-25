@@ -780,5 +780,30 @@
     true
   );
 
+  // TTS sp / аларма: състояние на гласа за main.js (при задаване на аларма
+  // на бележка с изговаряне при отваряне). Само през window.cxTtsApi:
+  // 'ready' = готов в тази сесия, 'loading' = зарежда се,
+  // 'cached' = не е зареждан в тази сесия, но моделът е в кеша на
+  // устройството, 'not-loaded' = не е зареждан и моделът го няма в кеша.
+  // Проверката на кеша не зарежда нищо - само пита Cache Storage.
+  async function voiceState() {
+    if (ready) return 'ready';
+    if (worker) return 'loading';
+    try {
+      if ('caches' in window) {
+        const files = [
+          'tts/vendor-bgmtts3-fast/models/bgmtts3fq/text.q8.onnx',
+          'tts/vendor-bgmtts3-fast/models/bgmtts3fq/sound.q8.onnx',
+        ];
+        const hits = await Promise.all(files.map(f =>
+          caches.match(new URL(f, window.location.href).href).catch(() => null)));
+        if (hits.every(Boolean)) return 'cached';
+      }
+    } catch (e) { /* кешът не отговаря - честно 'not-loaded' */ }
+    return 'not-loaded';
+  }
+  window.cxTtsApi = window.cxTtsApi || {};
+  window.cxTtsApi.voiceState = voiceState;
+
   applyButtonVisibility();
 })();

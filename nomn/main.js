@@ -12435,10 +12435,14 @@ function buildNoteCalRow(modalBodyElem) {
     const commit = () => {
         const repeat = validityInput.checked ? { f: NOTE_CAL_VALIDITY_FREQ, u: null } : null;
         // Системно известие при аларма: зададен час (без „Валидност“) значи камбанката
-        // ще звъни - разрешението се иска тук, в жеста, с предупреждение, ако липсва.
+        // ще звъни - разрешението се иска тук, в жеста, с предупреждение, ако липсва;
+        // за бележка с изговаряне се съобщава и дали гласът е зареден.
         if (timeInput.value && !validityInput.checked &&
-            typeof cxAlarmRequestNotificationPermission === 'function') {
-            cxAlarmRequestNotificationPermission();
+            typeof cxAlarmOnAlarmSet === 'function') {
+            const calNote = (Array.isArray(allNotesData) ? allNotesData : []).find(n => n &&
+                ((modalBodyElem.dataset.gdid && n.gdid && String(n.gdid) === String(modalBodyElem.dataset.gdid)) ||
+                 (modalBodyElem.dataset.id && n.id !== undefined && n.id !== null && String(n.id) === String(modalBodyElem.dataset.id)))) || null;
+            cxAlarmOnAlarmSet(calNote);
         }
         setModalCalDraft(modalBodyElem, getNoteCalTime({ cTime: timeInput.value }), getNoteCalRepeat({ cRepeat: repeat }));
         sync();
@@ -18354,29 +18358,55 @@ function cxAlarmNotificationTitle(note) {
         return clean ? clean.slice(0, 80) : 'CX Notes';
     } catch (e) { return 'CX Notes'; }
 }
-function cxAlarmWarnNotificationsNotAllowed() {
-    // Без разрешение известието мълчаливо не излиза (напр. Chrome го управлява
-    // през инсталираното CX Notes) - затова при задаване на аларма се предупреждава.
-    try {
-        if (typeof showToast === 'function') {
-            showToast('Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.', 8000);
-        }
-    } catch (e) { }
-}
+const CX_ALARM_NOTIFICATIONS_NOT_ALLOWED = 'Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.';
 function cxAlarmRequestNotificationPermission() {
     // Иска се само в потребителски жест (задаване на аларма), не при зареждане.
-    // Ако след запитването разрешението не е дадено, се предупреждава веднага,
-    // а не чак когато алармата звънне на заден фон и известие не излезе.
+    // Връща Promise<boolean>: дадено ли е разрешението след запитването.
     try {
-        if (!('Notification' in window)) { cxAlarmWarnNotificationsNotAllowed(); return; }
-        if (Notification.permission === 'granted') return;
-        if (Notification.permission === 'denied') { cxAlarmWarnNotificationsNotAllowed(); return; }
+        if (!('Notification' in window)) return Promise.resolve(false);
+        if (Notification.permission === 'granted') return Promise.resolve(true);
+        if (Notification.permission === 'denied') return Promise.resolve(false);
         const p = Notification.requestPermission();
-        if (p && p.then) {
-            p.then(result => { if (result !== 'granted') cxAlarmWarnNotificationsNotAllowed(); })
-                .catch(() => cxAlarmWarnNotificationsNotAllowed());
+        if (p && p.then) return p.then(result => result === 'granted').catch(() => false);
+        return Promise.resolve(Notification.permission === 'granted');
+    } catch (e) { return Promise.resolve(false); }
+}
+// При задаване на аларма/календарен час: разрешение за известия + (само за
+// бележка с изговаряне при отваряне, uiState.sp = 1) съобщение дали гласът е
+// зареден. Двете се показват в ЕДИН toast, за да не се заличават едно друго.
+// Състоянието на гласа се пита през window.cxTtsApi.voiceState (tts.js).
+function cxAlarmOnAlarmSet(note) {
+    const permissionPromise = cxAlarmRequestNotificationPermission();
+    const speakOnOpen = !!(note && getNoteUiState(note.uiState).sp === 1);
+    if (!speakOnOpen) {
+        permissionPromise.then(granted => {
+            if (!granted && typeof showToast === 'function') {
+                showToast(CX_ALARM_NOTIFICATIONS_NOT_ALLOWED, 8000);
+            }
+        });
+        return;
+    }
+    const voicePromise = (window.cxTtsApi && typeof window.cxTtsApi.voiceState === 'function')
+        ? Promise.resolve().then(() => window.cxTtsApi.voiceState()).catch(() => 'unknown')
+        : Promise.resolve('unknown');
+    Promise.all([permissionPromise, voicePromise]).then(([granted, voice]) => {
+        const messages = [];
+        if (!granted) messages.push(CX_ALARM_NOTIFICATIONS_NOT_ALLOWED);
+        if (voice === 'ready') {
+            messages.push('Гласът е зареден — бележката ще се изговори при алармата.');
+        } else if (voice === 'loading') {
+            messages.push('Гласът още се зарежда — изчакай да стане готов, за да се изговори бележката при алармата.');
+        } else if (voice === 'cached') {
+            messages.push('Гласът не е зареден в тази сесия, макар моделът да е на устройството — при алармата първо ще се покаже панелът за зареждане и говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
+        } else if (voice === 'not-loaded') {
+            messages.push('Гласът не е зареден — при алармата първо ще трябва зареждане с потвърждение и говорът може да не тръгне сам на заден фон. Прочети първо една бележка ръчно с 🔊, за да се зареди.');
+        } else {
+            messages.push('Състоянието на гласа не може да се провери — ако не е зареден, при алармата говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
         }
-    } catch (e) { cxAlarmWarnNotificationsNotAllowed(); }
+        if (typeof showToast === 'function') {
+            showToast(messages.join(' '), messages.length > 1 ? 12000 : 8000);
+        }
+    });
 }
 function cxAlarmShowNotification(note) {
     try {
@@ -18488,8 +18518,9 @@ function noteTimerStop(noteId) {
 }
 
 function noteTimerStart(noteId, ms, mode) {
-    // Системно известие при аларма: разрешението се иска тук, в жеста на задаване.
-    if (mode === 'alarm') cxAlarmRequestNotificationPermission();
+    // Системно известие при аларма: разрешението се иска тук, в жеста на задаване;
+    // за бележка с изговаряне се съобщава и дали гласът е зареден.
+    if (mode === 'alarm') cxAlarmOnAlarmSet(cxAlarmFindNote(noteId, ''));
     const key = noteTimerKey(noteId);
     noteTimerStop(key);
     if (!(ms > 0)) return null;
@@ -38947,7 +38978,9 @@ function cxTtsNoteOpened(options, pick) {
         detail: { text: note.notetxt !== undefined ? note.notetxt : (note.text || ''), windowEl: win.el }
     }));
 }
-window.cxTtsApi = {
+// Object.assign: tts.js може да е заредил преди main.js и вече да е сложил
+// voiceState в cxTtsApi - не бива да се заличава.
+window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     // TTS sp: текущо състояние за бутона в този прозорец (null = няма записана бележка).
     speakOnOpen: function (bodyEl) {
         const note = cxTtsNoteByBody(bodyEl);
@@ -38967,4 +39000,4 @@ window.cxTtsApi = {
         cxTtsMarkButton(winEl, next.sp === 1);
         return next.sp === 1;
     }
-};
+});
