@@ -11934,9 +11934,12 @@ function makeElementDraggable(element, storageKey, onlyRestore = false, onLongPr
             element.style.setProperty('right', '80px', 'important');
             element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
         } else if (element.id === 'popup-menu-btn-floating') {
-            element.style.setProperty('right', '10px', 'important');
-            element.style.setProperty('top', `calc(60px + ${SAFE_TOP_CSS})`, 'important');
+            // b5.161, собственик, 26.12.2026: подразбиращо се вертикално в средата на екрана,
+            // в десния край на 5px (23px = половината от височината на бутона, 46px).
+            element.style.setProperty('right', '5px', 'important');
+            element.style.setProperty('top', 'calc(50% - 23px)', 'important');
             element.style.setProperty('bottom', 'auto', 'important');
+            element.style.setProperty('transform', 'none', 'important');
         } else {
             element.style.setProperty('right', '10px', 'important');
             element.style.setProperty('bottom', `calc(10px + ${SAFE_BOTTOM_CSS})`, 'important');
@@ -11964,7 +11967,14 @@ function makeElementDraggable(element, storageKey, onlyRestore = false, onLongPr
             let rightVal = undefined;
 
             if (pos.top !== undefined && pos.top !== null) {
-                topVal = parseFloat(String(pos.top));
+                // Старият orientationchange записваше top:'50%' с translateY(-50%);
+                // parseFloat би го прочел като 50px, затова процентът се смята спрямо височината.
+                if (String(pos.top).trim().endsWith('%')) {
+                    topVal = viewportHeight * parseFloat(String(pos.top)) / 100
+                        - (String(pos.transform || '').includes('-50%') ? elHeight / 2 : 0);
+                } else {
+                    topVal = parseFloat(String(pos.top));
+                }
             } else if (pos.bottom !== undefined && pos.bottom !== null) {
                 const bottomVal = parseFloat(String(pos.bottom));
                 topVal = viewportHeight - bottomVal - elHeight;
@@ -32827,15 +32837,15 @@ window.addEventListener('orientationchange', () => {
     if (floatingButton) {
         // Изчакваме малко, за да се установят новите размери на екрана
         setTimeout(() => {
-            // Задаваме позицията вертикално в средата, отдясно
-            floatingButton.style.top = '50%';
-            floatingButton.style.right = '10px';
-            floatingButton.style.bottom = 'auto';
-            floatingButton.style.left = 'auto';
-            floatingButton.style.transform = 'translateY(-50%)';
+            // Задаваме позицията вертикално в средата, отдясно на 5px (b5.161: както подразбиращата се)
+            floatingButton.style.setProperty('top', 'calc(50% - 23px)', 'important');
+            floatingButton.style.setProperty('right', '5px', 'important');
+            floatingButton.style.setProperty('bottom', 'auto', 'important');
+            floatingButton.style.setProperty('left', 'auto', 'important');
+            floatingButton.style.setProperty('transform', 'none', 'important');
 
             // Запазваме новата позиция в localStorage, за да се помни
-            localStorage.setItem('popupMenuBtnPosition', JSON.stringify({ top: floatingButton.style.top, right: floatingButton.style.right, transform: floatingButton.style.transform }));
+            localStorage.setItem('popupMenuBtnPosition', JSON.stringify({ top: `${window.innerHeight / 2 - 23}px`, right: '5px' }));
         }, 200);
     }
 });

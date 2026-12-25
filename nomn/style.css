@@ -2225,8 +2225,10 @@ code {
 .popup-menu-btn-floating {
     display: flex;
     position: fixed;
-    top: 60px;
-    right: 10px;
+    /* b5.161, собственик, 26.12.2026: подразбиращо се вертикално в средата, в десния край на 5px.
+       23px е половината от височината (46px), така центърът на бутона е в средата на екрана. */
+    top: calc(50% - 23px);
+    right: 5px;
     z-index: 9998;
     border: none;
     outline: none;
