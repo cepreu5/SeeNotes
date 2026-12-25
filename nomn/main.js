@@ -12434,6 +12434,12 @@ function buildNoteCalRow(modalBodyElem) {
     };
     const commit = () => {
         const repeat = validityInput.checked ? { f: NOTE_CAL_VALIDITY_FREQ, u: null } : null;
+        // Системно известие при аларма: зададен час (без „Валидност“) значи камбанката
+        // ще звъни - разрешението се иска тук, в жеста, с предупреждение, ако липсва.
+        if (timeInput.value && !validityInput.checked &&
+            typeof cxAlarmRequestNotificationPermission === 'function') {
+            cxAlarmRequestNotificationPermission();
+        }
         setModalCalDraft(modalBodyElem, getNoteCalTime({ cTime: timeInput.value }), getNoteCalRepeat({ cRepeat: repeat }));
         sync();
         // Без редакция няма Save, който да я приложи: записва се веднага и тръгва сверката с календара (b2.16).
@@ -18348,13 +18354,29 @@ function cxAlarmNotificationTitle(note) {
         return clean ? clean.slice(0, 80) : 'CX Notes';
     } catch (e) { return 'CX Notes'; }
 }
+function cxAlarmWarnNotificationsNotAllowed() {
+    // Без разрешение известието мълчаливо не излиза (напр. Chrome го управлява
+    // през инсталираното CX Notes) - затова при задаване на аларма се предупреждава.
+    try {
+        if (typeof showToast === 'function') {
+            showToast('Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.', 8000);
+        }
+    } catch (e) { }
+}
 function cxAlarmRequestNotificationPermission() {
     // Иска се само в потребителски жест (задаване на аларма), не при зареждане.
+    // Ако след запитването разрешението не е дадено, се предупреждава веднага,
+    // а не чак когато алармата звънне на заден фон и известие не излезе.
     try {
-        if (!('Notification' in window) || Notification.permission !== 'default') return;
+        if (!('Notification' in window)) { cxAlarmWarnNotificationsNotAllowed(); return; }
+        if (Notification.permission === 'granted') return;
+        if (Notification.permission === 'denied') { cxAlarmWarnNotificationsNotAllowed(); return; }
         const p = Notification.requestPermission();
-        if (p && p.catch) p.catch(() => { });
-    } catch (e) { }
+        if (p && p.then) {
+            p.then(result => { if (result !== 'granted') cxAlarmWarnNotificationsNotAllowed(); })
+                .catch(() => cxAlarmWarnNotificationsNotAllowed());
+        }
+    } catch (e) { cxAlarmWarnNotificationsNotAllowed(); }
 }
 function cxAlarmShowNotification(note) {
     try {
