@@ -1,12 +1,12 @@
 // TTS бутон в редактора на бележки (проба само в muse/): четене на глас с
 // bgmtts3-fast („Глас БГ“, BRAIN++, модел CC-BY-4.0, Мони Дочев; атрибуция в
-// bgmtts3-fast/NOTICE.md) изцяло в браузъра — текстът не напуска устройството.
+// tts/README.md) изцяло в браузъра — текстът не напуска устройството.
 // Отделен модул като ai.js: само DOM, никакви зависимости от main.js (той се
 // минифицира с преименуване на имената).
 //
-// Двигателят и q8 моделът са в bgmtts3-fast/ (измерено на телефона на Сергей
+// Нашият worker е в tts/, моделът и данните в tts/vendor-bgmtts3-fast/ (измерено на телефона на Сергей
 // 2026-12-24: RTF 1,37× без дупки срещу 0,59× и 7 дупки при bgmtts2q);
-// моделът за ударения и ORT wasm-ът се споделят от tts-engine/. Всичко се
+// заменяема папка, огледало на Hugging Face. Всичко се
 // зарежда при първо ползване от сървъра на приложението, после от кеша.
 // Двигателят е само за български: бутонът 🔊 се показва само при български
 // интерфейс (localStorage 'language', както го пази main.js).
@@ -17,7 +17,7 @@
 // Тук няма зависимости от имена в main.js.
 (function () {
   'use strict';
-  const ENGINE_URL = 'bgmtts3-fast/js/worker.js';
+  const ENGINE_URL = 'tts/worker.js';
   const VOICES = [
     ['woman', 'Женски глас'],
     ['man', 'Мъжки глас'],
@@ -244,7 +244,7 @@
     worker.postMessage({
       type: 'init',
       model: 'small',
-      tts: 'bgmtts3fq', // bgmtts3-fast q8 моделът в bgmtts3-fast/models/
+      tts: 'bgmtts3fq', // bgmtts3-fast q8 моделът в tts/vendor-bgmtts3-fast/models/
       threads,
     });
     setStatus('Зареждаме гласа – само първия път…', 0);

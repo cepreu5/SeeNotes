@@ -1,6 +1,6 @@
-const CACHE_NAME = 'muse-tts-18';
-// TTS моделът (bgmtts3-fast q8 ~33 MB + споделени ударения/ORT от tts-engine/)
-// не е в предкеша: тегли се от bgmtts3-fast/ и tts-engine/ при първо ползване
+const CACHE_NAME = 'muse-tts-19';
+// TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
+// tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
 // приложението (иначе моделът щеше да се тегли отново след всяка нова версия).
 const TTS_CACHE = 'cx-tts-model-v1';
@@ -19,15 +19,15 @@ const ASSETS_TO_CACHE = [
   './main.js',
   './ai.js',
   './tts.js',
-  './bgmtts3-fast/js/worker.js',
-  './bgmtts3-fast/models/symbols.json',
-  './bgmtts3-fast/js/stress.js',
-  './bgmtts3-fast/js/g2p/g2p_bg.js',
-  './bgmtts3-fast/js/g2p/lexicon.js',
-  './bgmtts3-fast/js/g2p/normalize.js',
-  './bgmtts3-fast/js/g2p/text.js',
-  './tts-engine/vendor/ort-1.20.1/ort.wasm.min.mjs',
-  './tts-engine/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs',
+  './tts/worker.js',
+  './tts/vendor-bgmtts3-fast/models/symbols.json',
+  './tts/vendor-bgmtts3-fast/js/stress.js',
+  './tts/vendor-bgmtts3-fast/js/g2p/g2p_bg.js',
+  './tts/vendor-bgmtts3-fast/js/g2p/lexicon.js',
+  './tts/vendor-bgmtts3-fast/js/g2p/normalize.js',
+  './tts/vendor-bgmtts3-fast/js/g2p/text.js',
+  './tts/vendor-bgmtts3-fast/vendor/ort-1.20.1/ort.wasm.min.mjs',
+  './tts/vendor-bgmtts3-fast/vendor/ort-1.20.1/ort-wasm-simd-threaded.mjs',
   './smart.html',
   './smart.js',
   './smart-editor.js',
@@ -459,7 +459,7 @@ self.addEventListener('fetch', (event) => {
   const hasShareId = new URL(event.request.url).searchParams.has('share_id');
 
   const ttsPath = new URL(event.request.url).pathname;
-  const isTtsAsset = ttsPath.includes('/tts-engine/') || ttsPath.includes('/bgmtts3-fast/');
+  const isTtsAsset = ttsPath.includes('/tts/') || ttsPath.includes('/tts-engine/');
   event.respondWith(
     caches.match(event.request, { ignoreSearch: hasShareId || isTtsAsset }).then((cachedResponse) => {
       // 1. If match in cache, return it
