@@ -18342,12 +18342,14 @@ function noteTimerActivateNote(noteId) {
     }
 }
 
-// --- Системно известие при аларма ---
-// Когато алармата (часовникът на бележка или календарната камбанка) звънне, докато
-// приложението е на заден фон, браузърът не пуска TTS звука без жест. Затова тогава
-// излиза системно известие: докосването му изкарва приложението отпред с отворената
-// бележка и говорът тръгва. На преден план известие не се показва - бележката се
-// отваря и се изговаря както досега. Известието се пуска от таймера в страницата:
+// --- Системно известие при аларма и при изтичане на таймера ---
+// Когато алармата (часовникът на бележка или календарната камбанка) звънне или
+// таймерът на бележка изтече, докато приложението е на заден фон, браузърът не
+// пуска TTS звука без жест. Затова тогава излиза системно известие: докосването
+// му изкарва приложението отпред с отворената бележка и говорът тръгва. На преден
+// план известие не се показва и поведението е както досега (при аларма бележката
+// се отваря и се изговаря, при таймер има само сигнал, без вдигане на бележката).
+// Известието се пуска от таймера в страницата:
 // ако Android е убил приложението напълно, няма кой да го пусне в точния час.
 function cxAlarmNotificationTitle(note) {
     try {
@@ -18359,8 +18361,9 @@ function cxAlarmNotificationTitle(note) {
     } catch (e) { return 'CX Notes'; }
 }
 const CX_ALARM_NOTIFICATIONS_NOT_ALLOWED = 'Известията не са разрешени — при аларма на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.';
+const CX_TIMER_NOTIFICATIONS_NOT_ALLOWED = 'Известията не са разрешени — при изтичане на таймера на заден фон няма да излезе системно известие. Разреши ги от настройките на CX Notes.';
 function cxAlarmRequestNotificationPermission() {
-    // Иска се само в потребителски жест (задаване на аларма), не при зареждане.
+    // Иска се само в потребителски жест (задаване на аларма/таймер), не при зареждане.
     // Връща Promise<boolean>: дадено ли е разрешението след запитването.
     try {
         if (!('Notification' in window)) return Promise.resolve(false);
@@ -18371,17 +18374,21 @@ function cxAlarmRequestNotificationPermission() {
         return Promise.resolve(Notification.permission === 'granted');
     } catch (e) { return Promise.resolve(false); }
 }
-// При задаване на аларма/календарен час: разрешение за известия + (само за
-// бележка с изговаряне при отваряне, uiState.sp = 1) съобщение дали гласът е
+// При задаване на аларма/таймер/календарен час: разрешение за известия + (само
+// за бележка с изговаряне при отваряне, uiState.sp = 1) съобщение дали гласът е
 // зареден. Двете се показват в ЕДИН toast, за да не се заличават едно друго.
 // Състоянието на гласа се пита през window.cxTtsApi.voiceState (tts.js).
-function cxAlarmOnAlarmSet(note) {
+// kind: 'alarm' (по подразбиране, вкл. календарен час) или 'timer'.
+function cxAlarmOnAlarmSet(note, kind) {
+    const isTimer = kind === 'timer';
+    const notAllowedText = isTimer ? CX_TIMER_NOTIFICATIONS_NOT_ALLOWED : CX_ALARM_NOTIFICATIONS_NOT_ALLOWED;
+    const whenText = isTimer ? 'при изтичане на таймера' : 'при алармата';
     const permissionPromise = cxAlarmRequestNotificationPermission();
     const speakOnOpen = !!(note && getNoteUiState(note.uiState).sp === 1);
     if (!speakOnOpen) {
         permissionPromise.then(granted => {
             if (!granted && typeof showToast === 'function') {
-                showToast(CX_ALARM_NOTIFICATIONS_NOT_ALLOWED, 8000);
+                showToast(notAllowedText, 8000);
             }
         });
         return;
@@ -18391,34 +18398,41 @@ function cxAlarmOnAlarmSet(note) {
         : Promise.resolve('unknown');
     Promise.all([permissionPromise, voicePromise]).then(([granted, voice]) => {
         const messages = [];
-        if (!granted) messages.push(CX_ALARM_NOTIFICATIONS_NOT_ALLOWED);
+        if (!granted) messages.push(notAllowedText);
         if (voice === 'ready') {
-            messages.push('Гласът е зареден — бележката ще се изговори при алармата.');
+            messages.push('Гласът е зареден — бележката ще се изговори ' + whenText + '.');
         } else if (voice === 'loading') {
-            messages.push('Гласът още се зарежда — изчакай да стане готов, за да се изговори бележката при алармата.');
+            messages.push('Гласът още се зарежда — изчакай да стане готов, за да се изговори бележката ' + whenText + '.');
         } else if (voice === 'cached') {
-            messages.push('Гласът не е зареден в тази сесия, макар моделът да е на устройството — при алармата първо ще се покаже панелът за зареждане и говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
+            messages.push('Гласът не е зареден в тази сесия, макар моделът да е на устройството — ' + whenText + ' първо ще се покаже панелът за зареждане и говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
         } else if (voice === 'not-loaded') {
-            messages.push('Гласът не е зареден — при алармата първо ще трябва зареждане с потвърждение и говорът може да не тръгне сам на заден фон. Прочети първо една бележка ръчно с 🔊, за да се зареди.');
+            messages.push('Гласът не е зареден — ' + whenText + ' първо ще трябва зареждане с потвърждение и говорът може да не тръгне сам на заден фон. Прочети първо една бележка ръчно с 🔊, за да се зареди.');
         } else {
-            messages.push('Състоянието на гласа не може да се провери — ако не е зареден, при алармата говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
+            messages.push('Състоянието на гласа не може да се провери — ако не е зареден, ' + whenText + ' говорът може да не тръгне сам. Прочети първо една бележка ръчно с 🔊.');
         }
         if (typeof showToast === 'function') {
             showToast(messages.join(' '), messages.length > 1 ? 12000 : 8000);
         }
     });
 }
-function cxAlarmShowNotification(note) {
+// kind: 'alarm' (по подразбиране, вкл. календарна камбанка) или 'timer'
+// (изтекъл таймер на бележка). Докосването и в двата случая минава през
+// cxAlarmOpenFromNotification: бележката идва отпред и sp говорът тръгва.
+function cxAlarmShowNotification(note, kind) {
     try {
         if (!note || !('Notification' in window) || Notification.permission !== 'granted') return;
-        // На преден план известието е излишно: бележката вече се вижда и се изговаря.
+        // На преден план известието е излишно: поведението е както досега
+        // (при аларма бележката вече се вижда и се изговаря, при таймер - сигнал).
         if (document.visibilityState === 'visible' && document.hasFocus()) return;
+        const isTimer = kind === 'timer';
         const noteId = note.id !== undefined && note.id !== null ? String(note.id) : '';
         const gdid = note.gdid ? String(note.gdid) : '';
         const url = './index.html?cx_alarm_note=' + encodeURIComponent(noteId) +
             (gdid ? '&cx_alarm_gdid=' + encodeURIComponent(gdid) : '');
         const options = {
-            body: 'Аларма за бележка. Докосни, за да я отвориш.',
+            body: isTimer
+                ? 'Таймерът за бележката изтече. Докосни, за да я отвориш.'
+                : 'Аларма за бележка. Докосни, за да я отвориш.',
             icon: 'CXNotes192.png',
             badge: 'CXNotes72.png',
             tag: 'cx-alarm-' + (gdid || noteId),
@@ -18427,7 +18441,11 @@ function cxAlarmShowNotification(note) {
             vibrate: [200, 100, 200],
             data: { type: 'cx-alarm', noteId, gdid, url }
         };
-        const title = '⏰ ' + cxAlarmNotificationTitle(note);
+        // Заключена/празна бележка: заглавието е само „CX Notes“, без съдържание.
+        const baseTitle = cxAlarmNotificationTitle(note);
+        const title = baseTitle === 'CX Notes'
+            ? baseTitle
+            : (isTimer ? '⏱ ' : '⏰ ') + baseTitle;
         if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
             navigator.serviceWorker.ready
                 .then(reg => reg.showNotification(title, options))
@@ -18502,7 +18520,12 @@ function noteTimerExpire(key) {
     if (st.mode === 'alarm') {
         noteTimerActivateNote(key);
         // Системно известие при аларма: само на заден фон (проверката е вътре).
-        cxAlarmShowNotification(cxAlarmFindNote(key, ''));
+        cxAlarmShowNotification(cxAlarmFindNote(key, ''), 'alarm');
+    } else {
+        // Изтекъл таймер: бележката НЕ се вдига (поведението е както досега -
+        // само сигналът по-долу); на заден фон излиза системно известие и
+        // докосването му изкарва бележката отпред с sp говора.
+        cxAlarmShowNotification(cxAlarmFindNote(key, ''), 'timer');
     }
     playNoteTimerBeep();
     noteTimerPaintAll();
@@ -18518,9 +18541,10 @@ function noteTimerStop(noteId) {
 }
 
 function noteTimerStart(noteId, ms, mode) {
-    // Системно известие при аларма: разрешението се иска тук, в жеста на задаване;
-    // за бележка с изговаряне се съобщава и дали гласът е зареден.
-    if (mode === 'alarm') cxAlarmOnAlarmSet(cxAlarmFindNote(noteId, ''));
+    // Системно известие при аларма/изтичане на таймера: разрешението се иска тук,
+    // в жеста на задаване; за бележка с изговаряне се съобщава и дали гласът е
+    // зареден. Само при валиден интервал, за да не се предупреждава напразно.
+    if (ms > 0) cxAlarmOnAlarmSet(cxAlarmFindNote(noteId, ''), mode === 'alarm' ? 'alarm' : 'timer');
     const key = noteTimerKey(noteId);
     noteTimerStop(key);
     if (!(ms > 0)) return null;
