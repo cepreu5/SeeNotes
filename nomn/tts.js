@@ -138,13 +138,16 @@
     const dict = TTS_TEXT_FALLBACK[uiLang()];
     return dict[key] || TTS_TEXT_FALLBACK.en[key] || key;
   }
-  // Select за езика на четене в панела: идентичен на този в Настройки
-  // (същият клас, размер и опции EN/BG), но без етикет - няма място.
+  // Select за езика на четене в панела: опции EN/BG като в Настройки,
+  // без етикет - няма място. Стилът е тъмният на панела, като останалите
+  // контроли, за да не стои бял на тъмния фон.
   function langSelectHtml() {
     const label = t('ttsLanguageLabel', panelLang);
     return (
-      '<select id="tts-lang" class="zoom-input-select" ' +
-      'style="width: 80px; margin: 0 2px 0 10px; flex-shrink: 0;" ' +
+      '<select id="tts-lang" ' +
+      'style="width:58px;flex:0 0 58px;padding:8px 4px;border-radius:8px;' +
+      'border:1px solid #4a5578;background:#2a3350;color:#eee;' +
+      'font:inherit;box-sizing:border-box" ' +
       'title="' + label + '" aria-label="' + label + '">' +
       '<option value="en"' + (panelLang === 'en' ? ' selected' : '') + '>EN</option>' +
       '<option value="bg"' + (panelLang === 'bg' ? ' selected' : '') + '>BG</option>' +
@@ -434,19 +437,19 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'width:min(300px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
-      'border:1px solid #4a5578;border-radius:12px;padding:14px 16px;' +
+      'width:min(340px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
       '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
       '<div id="tts-status"></div>' +
       '<div style="height:6px;background:#2a3350;border-radius:3px;margin:10px 0;overflow:hidden">' +
       '<div id="tts-bar" style="height:100%;width:0;background:#48b7a2;transition:width .2s"></div></div>' +
-      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-      '<select id="tts-voice" style="padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee"></select>' +
-      '<label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="tts-buffer"> Буфер</label>' +
-      '<button id="tts-play" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">▶ Прочети</button>' +
-      '<button id="tts-stop" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">■ Спри</button>' +
+      '<select id="tts-voice" style="display:block;width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit"></select>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;margin-top:8px">' +
+      '<label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer;flex:0 0 auto"><input type="checkbox" id="tts-buffer"> Буфер</label>' +
+      '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">▶ Прочети</button>' +
+      '<button id="tts-stop" style="flex:1 1 auto;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">■ Спри</button>' +
       langSelectHtml() +
       '</div>';
     document.body.appendChild(panel);
@@ -481,19 +484,19 @@
     panel.id = 'tts-panel';
     panel.style.cssText =
       'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99999;' +
-      'width:min(300px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
-      'border:1px solid #4a5578;border-radius:12px;padding:14px 16px;' +
+      'width:min(340px,92vw);box-sizing:border-box;background:#1b2030;color:#eee;' +
+      'border:1px solid #4a5578;border-radius:12px;padding:14px 12px;' +
       'font:15px/1.5 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
     panel.innerHTML =
       '<button id="tts-close" style="float:right;background:none;border:none;color:#eee;font-size:20px;cursor:pointer;padding:0 0 0 12px">×</button>' +
       '<div id="tts-status"></div>' +
-      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">' +
-      '<select id="tts-voice" style="padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;max-width:220px"></select>' +
-      '<select id="tts-rate" style="padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee">' +
+      '<select id="tts-voice" style="display:block;width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit;margin-top:10px"></select>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;margin-top:8px">' +
+      '<select id="tts-rate" style="flex:0 0 auto;padding:8px 4px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit;box-sizing:border-box">' +
       '<option value="0.8">0.8×</option><option value="1">1×</option>' +
       '<option value="1.2">1.2×</option><option value="1.5">1.5×</option></select>' +
-      '<button id="tts-play" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer">' + t('ttsEnRead', 'en') + '</button>' +
-      '<button id="tts-stop" style="padding:8px 14px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer">' + t('ttsEnStop', 'en') + '</button>' +
+      '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">' + t('ttsEnRead', 'en') + '</button>' +
+      '<button id="tts-stop" style="flex:1 1 auto;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">' + t('ttsEnStop', 'en') + '</button>' +
       langSelectHtml() +
       '</div>';
     document.body.appendChild(panel);
@@ -535,7 +538,7 @@
       voices.find((v) => v.default) ||
       voices[0];
     if (chosen) sel.value = chosen.voiceURI;
-    sel.style.display = voices.length ? '' : 'none';
+    sel.style.display = voices.length ? 'block' : 'none';
     sel.onchange = () => localStorage.setItem('ttsEnVoice', sel.value);
     const play = panel.querySelector('#tts-play');
     const rate = panel.querySelector('#tts-rate');
