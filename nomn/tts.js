@@ -59,6 +59,7 @@
   let lastUiLang = null; // за спиране при смяна на езика на интерфейса
   let enSpeaking = false; // стандартен TTS (английски интерфейс) чете сега
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
+  let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
 
   // Езикът на интерфейса се пази от main.js в localStorage 'language'; без
   // запис - bg/en според езика на браузъра (същата формула като в
@@ -416,6 +417,52 @@
     if (chosen) sel.value = chosen.voiceURI;
     sel.style.display = voices.length ? '' : 'none';
     sel.onchange = () => localStorage.setItem('ttsEnVoice', sel.value);
+    const play = panel.querySelector('#tts-play');
+    const rate = panel.querySelector('#tts-rate');
+    if (voices.length) {
+      clearTimeout(enVoiceWaitTimer);
+      enVoiceWaitTimer = null;
+      if (play) play.disabled = false;
+      if (rate) rate.disabled = false;
+      const status = panel.querySelector('#tts-status');
+      if (status && status.textContent === t('ttsEnUnavailable'))
+        status.textContent = '';
+    } else {
+      // Гласове може да се напълнят асинхронно (voiceschanged): не
+      // обявяваме недостъпност веднага, а след кратко изчакване.
+      if (play) play.disabled = true;
+      if (rate) rate.disabled = true;
+      clearTimeout(enVoiceWaitTimer);
+      enVoiceWaitTimer = setTimeout(() => {
+        enVoiceWaitTimer = null;
+        if (!panel || panelLang !== 'en' || enVoices().length) return;
+        if (!enSpeaking) setStatus(t('ttsEnUnavailable'), null);
+      }, 1500);
+    }
+  }
+  // Изчаква английските гласове да се появят (някои браузъри пълнят
+  // списъка асинхронно и първият getVoices() е празен). Връща гласовете
+  // или празен списък след кратък срок - тогава четенето е недостъпно,
+  // а не „грешка при четене“.
+  function waitEnVoices(timeoutMs) {
+    const now = enVoices();
+    if (now.length || !('speechSynthesis' in window))
+      return Promise.resolve(now);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        speechSynthesis.removeEventListener('voiceschanged', onChange);
+        clearTimeout(timer);
+        resolve(enVoices());
+      };
+      const onChange = () => {
+        if (enVoices().length) finish();
+      };
+      const timer = setTimeout(finish, timeoutMs || 1500);
+      speechSynthesis.addEventListener('voiceschanged', onChange);
+    });
   }
   function chosenEnVoice() {
     const voices = enVoices();
@@ -450,13 +497,19 @@
     });
     return chunks;
   }
-  function startReadingEn(text) {
+  async function startReadingEn(text) {
     pendingText = text;
-    if (!('speechSynthesis' in window)) {
+    const unavailable = () => {
       const wasAuto = !!autoBtn;
+      enSpeaking = false;
       endAuto();
       setStatus(t('ttsEnUnavailable'), null);
+      // Автоматичен говор без глас: честен toast за недостъпност, не
+      // грешка при четене и не мълчание - потребителят очаква говор.
       if (wasAuto && !panel) autoToast(t('ttsEnUnavailable'));
+    };
+    if (!('speechSynthesis' in window)) {
+      unavailable();
       return;
     }
     stopEnSpeech();
@@ -464,6 +517,13 @@
     if (!chunks.length) return;
     const id = ++enSeq;
     enSpeaking = true;
+    const voices = await waitEnVoices(1500);
+    if (id !== enSeq) return; // отменено, докато чакахме гласовете
+    if (!voices.length) {
+      unavailable();
+      return;
+    }
+    fillEnVoices();
     setStatus(t('ttsEnReading'), null);
     const voice = chosenEnVoice();
     const rate = parseFloat(
@@ -1032,10 +1092,13 @@
   // устройството, 'not-loaded' = не е зареждан и моделът го няма в кеша.
   // Проверката на кеша не зарежда нищо - само пита Cache Storage.
   async function voiceState() {
-    // Английски интерфейс: гласът е на устройството, винаги е готов и
-    // предупреждението за незареден глас при аларма отпада.
-    if (!isBulgarianUi())
-      return 'speechSynthesis' in window ? 'ready' : 'not-loaded';
+    // Английски интерфейс: гласът е на устройството; готов е само ако
+    // браузърът наистина има английски глас (иначе честно 'not-loaded').
+    if (!isBulgarianUi()) {
+      if (!('speechSynthesis' in window)) return 'not-loaded';
+      const voices = await waitEnVoices(1000);
+      return voices.length ? 'ready' : 'not-loaded';
+    }
     if (ready) return 'ready';
     if (worker) return 'loading';
     try {
