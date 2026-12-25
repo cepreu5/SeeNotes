@@ -623,20 +623,35 @@
       firstUseConfirm();
       return;
     }
+    const startAuto = () => {
+      startAutoUi(noteWindowEl);
+      if (ready) {
+        startReading(text);
+      }
+      // Иначе гласът още се зарежда (потвърждението вече е дадено): при
+      // 'ready' worker-ът пуска pendingText, а ■ бутонът може да го отмени.
+    };
     if (ready && audioCtx.state === 'suspended' &&
         !(navigator.userActivation && navigator.userActivation.isActive)) {
-      // Без потребителски жест (напр. отваряне от аларма) звукът е блокиран:
-      // не синтезираме на празно и не показваме панел — бутонът остава 🔊 и
-      // ръчен клик чете с панел, както досега.
-      pendingText = '';
+      // Без потребителски жест звукът може да е блокиран (отваряне от аларма на
+      // заден фон): тогава не синтезираме на празно и не показваме панел -
+      // системното известие за алармата ще изкара приложението отпред и
+      // докосването му задейства изговарянето отново. На преден план (напр.
+      // току-що докоснато известие) първо пробваме да събудим контекста:
+      // страницата вече е отключена от предишно взаимодействие.
+      if (document.visibilityState !== 'visible') {
+        pendingText = '';
+        return;
+      }
+      audioCtx.resume().then(() => {
+        if (audioCtx.state === 'running' && pendingText === text) startAuto();
+        else if (pendingText === text) pendingText = '';
+      }).catch(() => {
+        if (pendingText === text) pendingText = '';
+      });
       return;
     }
-    startAutoUi(noteWindowEl);
-    if (ready) {
-      startReading(text);
-    }
-    // Иначе гласът още се зарежда (потвърждението вече е дадено): при
-    // 'ready' worker-ът пуска pendingText, а ■ бутонът може да го отмени.
+    startAuto();
   }
 
   function noteBodyOf(btn) {

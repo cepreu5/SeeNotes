@@ -18332,6 +18332,114 @@ function noteTimerActivateNote(noteId) {
     }
 }
 
+// --- Системно известие при аларма ---
+// Когато алармата (часовникът на бележка или календарната камбанка) звънне, докато
+// приложението е на заден фон, браузърът не пуска TTS звука без жест. Затова тогава
+// излиза системно известие: докосването му изкарва приложението отпред с отворената
+// бележка и говорът тръгва. На преден план известие не се показва - бележката се
+// отваря и се изговаря както досега. Известието се пуска от таймера в страницата:
+// ако Android е убил приложението напълно, няма кой да го пусне в точния час.
+function cxAlarmNotificationTitle(note) {
+    try {
+        const raw = note && (note.notetxt !== undefined ? note.notetxt : note.text);
+        if (!raw || (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(raw))) return 'CX Notes';
+        const first = String(raw).split(/\r?\n/).map(s => s.trim()).filter(Boolean)[0] || '';
+        const clean = first.replace(/\|.*$/, '').replace(/^[#>\-\*\s]+/, '').trim();
+        return clean ? clean.slice(0, 80) : 'CX Notes';
+    } catch (e) { return 'CX Notes'; }
+}
+function cxAlarmRequestNotificationPermission() {
+    // Иска се само в потребителски жест (задаване на аларма), не при зареждане.
+    try {
+        if (!('Notification' in window) || Notification.permission !== 'default') return;
+        const p = Notification.requestPermission();
+        if (p && p.catch) p.catch(() => { });
+    } catch (e) { }
+}
+function cxAlarmShowNotification(note) {
+    try {
+        if (!note || !('Notification' in window) || Notification.permission !== 'granted') return;
+        // На преден план известието е излишно: бележката вече се вижда и се изговаря.
+        if (document.visibilityState === 'visible' && document.hasFocus()) return;
+        const noteId = note.id !== undefined && note.id !== null ? String(note.id) : '';
+        const gdid = note.gdid ? String(note.gdid) : '';
+        const url = './index.html?cx_alarm_note=' + encodeURIComponent(noteId) +
+            (gdid ? '&cx_alarm_gdid=' + encodeURIComponent(gdid) : '');
+        const options = {
+            body: 'Аларма за бележка. Докосни, за да я отвориш.',
+            icon: 'CXNotes192.png',
+            badge: 'CXNotes72.png',
+            tag: 'cx-alarm-' + (gdid || noteId),
+            renotify: true,
+            requireInteraction: true,
+            vibrate: [200, 100, 200],
+            data: { type: 'cx-alarm', noteId, gdid, url }
+        };
+        const title = '⏰ ' + cxAlarmNotificationTitle(note);
+        if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready
+                .then(reg => reg.showNotification(title, options))
+                .catch(() => { });
+        } else {
+            new Notification(title, options);
+        }
+    } catch (e) { }
+}
+function cxAlarmFindNote(noteId, gdid) {
+    return (Array.isArray(allNotesData) ? allNotesData : []).find(n => n &&
+        ((gdid && n.gdid && String(n.gdid) === String(gdid)) ||
+            (noteId && n.id !== undefined && n.id !== null && String(n.id) === String(noteId)))) || null;
+}
+// Докосване на известието: бележката идва отпред (или се отваря) и sp говорът тръгва.
+// Вече отворена бележка не минава през showModal, затова изговарянето се задейства тук;
+// ново отваряне минава през showModal и той сам праща cx-tts-note-opened - без дублиране.
+function cxAlarmOpenFromNotification(noteId, gdid) {
+    try {
+        const note = cxAlarmFindNote(noteId, gdid);
+        if (!note) return false;
+        const win = typeof findNoteWindow === 'function' ? findNoteWindow(note.id, note.gdid) : null;
+        if (win && win.open) {
+            activateNoteWindow(win, true);
+            if (typeof cxTtsNoteOpened === 'function') {
+                cxTtsNoteOpened({ id: note.id, gdid: note.gdid }, { win });
+            }
+            return true;
+        }
+        return openNoteByData(note);
+    } catch (e) {
+        console.warn('cxAlarmOpenFromNotification failed:', e);
+        return false;
+    }
+}
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        const d = event.data;
+        if (d && d.type === 'CX_ALARM_NOTIFICATION_CLICK') {
+            cxAlarmOpenFromNotification(d.noteId, d.gdid);
+        }
+    });
+}
+// Приложението е отворено от известието (?cx_alarm_note=...): бележките може още да
+// не са заредени, затова се пробва, докато се появят (до ~30 секунди).
+(function cxAlarmOpenFromUrl() {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const noteId = params.get('cx_alarm_note');
+        const gdid = params.get('cx_alarm_gdid') || '';
+        if (!noteId && !gdid) return;
+        params.delete('cx_alarm_note');
+        params.delete('cx_alarm_gdid');
+        const qs = params.toString();
+        history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+        let tries = 0;
+        const attempt = () => {
+            if (cxAlarmOpenFromNotification(noteId, gdid)) return;
+            if (++tries < 30) setTimeout(attempt, 1000);
+        };
+        attempt();
+    } catch (e) { }
+})();
+
 function noteTimerExpire(key) {
     const st = noteTimers.get(key);
     if (!st || st.expired) return;
@@ -18339,7 +18447,11 @@ function noteTimerExpire(key) {
     st.timeoutId = null;
     noteTimerPersist();
     // Алармата е за точен час, значи бележката трябва да се види: вдига се преди звука.
-    if (st.mode === 'alarm') noteTimerActivateNote(key);
+    if (st.mode === 'alarm') {
+        noteTimerActivateNote(key);
+        // Системно известие при аларма: само на заден фон (проверката е вътре).
+        cxAlarmShowNotification(cxAlarmFindNote(key, ''));
+    }
     playNoteTimerBeep();
     noteTimerPaintAll();
 }
@@ -18354,6 +18466,8 @@ function noteTimerStop(noteId) {
 }
 
 function noteTimerStart(noteId, ms, mode) {
+    // Системно известие при аларма: разрешението се иска тук, в жеста на задаване.
+    if (mode === 'alarm') cxAlarmRequestNotificationPermission();
     const key = noteTimerKey(noteId);
     noteTimerStop(key);
     if (!(ms > 0)) return null;
@@ -18856,6 +18970,9 @@ function calendarBellTick(now = Date.now()) {
         calBellQueue.push(...due);
         playCalendarBellSound();
         showCalendarBell(now);
+        // Системно известие при аларма: календарно събитие на заден фон също известие
+        // (само на заден фон - проверката е вътре в cxAlarmShowNotification).
+        due.forEach(entry => cxAlarmShowNotification(cxAlarmFindNote(entry.id, entry.gdid)));
         // Звъненето отваря бележката (освен в режим „Единична бележка").
         calendarBellOpenDue(due);
         return due.length;
