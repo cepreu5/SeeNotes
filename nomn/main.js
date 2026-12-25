@@ -17083,6 +17083,15 @@ window.filterNotesByBoard = filterNotesByBoard;
 window.applyFilters = applyFilters;
 window.toggleHeaderFullscreen = toggleHeaderFullscreen;
 
+// Същото за fs.js (експорт/импорт на бележки): ползва тези имена като глобални, а в
+// минифицирания продукционен билд те не се виждат, ако не са изрично изложени на window.
+// mediaData се преприсвоява, затова е жив getter, не снимка.
+window.showToast = showToast;
+window.showConfirmation = showConfirmation;
+window.getConfig = getConfig;
+window.checkDbExists = checkDbExists;
+Object.defineProperty(window, 'mediaData', { get: () => mediaData, configurable: true });
+
 function toggleModalSearch(modalContentBox, modalBody) {
     const toolbar = modalContentBox.querySelector('.modal-footer-toolbar');
     let searchBar = modalContentBox.querySelector('.modal-search-bar');
