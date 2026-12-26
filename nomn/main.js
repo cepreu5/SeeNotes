@@ -33725,6 +33725,21 @@ function handleEditInput(textarea, backdrop) {
 // извикването работи от паметта; дефиниция се записва веднага, асинхронно.
 let cxDictionary = {};
 let cxDictionaryLoaded = false;
+let cxDictListField = null;
+let cxDictListPos = -1;
+
+// Затваряне на списъка без избор: двете удивителни се махат от текста.
+function closeDictList() {
+    const overlay = document.getElementById('cx-dict-overlay');
+    if (overlay) overlay.classList.remove('show');
+    const field = cxDictListField, pos = cxDictListPos;
+    cxDictListField = null;
+    cxDictListPos = -1;
+    if (field && field.isConnected && field.value.slice(pos, pos + 2) === '!!') {
+        field.focus();
+        noteEditReplace(field, pos, pos + 2, '');
+    }
+}
 
 async function loadDictionaryFromGDrive() {
     if (isOffline || cxDictionaryLoaded) return cxDictionaryLoaded;
@@ -33793,6 +33808,8 @@ async function applyDictDefinition(field, start, end, phrase, code) {
 }
 
 function showDictList(field, pos) {
+    cxDictListField = field;
+    cxDictListPos = pos;
     let overlay = document.getElementById('cx-dict-overlay');
     if (!overlay) {
         overlay = document.createElement('div');
@@ -33801,8 +33818,8 @@ function showDictList(field, pos) {
         overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
             '<button type="button" class="cx-dict-close">×</button></div><div class="cx-dict-list"></div></div>';
         document.body.appendChild(overlay);
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.classList.remove('show'); });
-        overlay.querySelector('.cx-dict-close').addEventListener('click', () => overlay.classList.remove('show'));
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDictList(); });
+        overlay.querySelector('.cx-dict-close').addEventListener('click', closeDictList);
     }
     overlay.querySelector('.cx-dict-title').textContent = _('dictListTitle');
     overlay.querySelector('.cx-dict-close').title = _('closeButton');
@@ -33860,6 +33877,29 @@ function showDictList(field, pos) {
     overlay.classList.add('show');
 }
 
+// Кодът се хваща още в beforeinput, преди разделителят да влезе в полето: клавиатурата
+// на телефона може при интервала да замени непознат код с позната дума (нт -> вх) и
+// обработчикът на input би прочел вече заменения текст. Тук се пази написаното от потребителя.
+let cxDictPending = null;
+document.addEventListener('beforeinput', (e) => {
+    cxDictPending = null;
+    if (noteMdApplying || e.isComposing || !isNoteMdField(e.target)) return;
+    if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
+    if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(e.data)) return;
+    const field = e.target;
+    if (field.selectionStart !== field.selectionEnd) return;
+    const caret = field.selectionStart;
+    const from = Math.max(0, caret - 2000);
+    const before = field.value.slice(from, caret);
+    const def = /(^|[^\p{L}\p{N}!])!([^!]+)!([\p{L}\p{N}]+)$/u.exec(before);
+    if (def && def[2].trim()) {
+        cxDictPending = { field, start: from + def.index + def[1].length, phrase: def[2].trim(), code: def[3].toLowerCase() };
+        return;
+    }
+    const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
+    if (inv) cxDictPending = { field, start: from + inv.index + inv[1].length, phrase: null, code: inv[2].toLowerCase() };
+});
+
 // Извикване, дефиниция и списък при писане. Връща true, ако е обработено.
 function applyDictInput(field, caret) {
     const text = field.value;
@@ -33870,6 +33910,14 @@ function applyDictInput(field, caret) {
         return true;
     }
     if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(ch)) return false;
+    const pending = (cxDictPending && cxDictPending.field === field) ? cxDictPending : null;
+    cxDictPending = null;
+    if (pending && pending.phrase !== null) {
+        // Фразата и кодът са както са написани, преди евентуална автокорекция на клавиатурата;
+        // краят е разделителят в текущия текст, независимо как клавиатурата е пипнала кода.
+        applyDictDefinition(field, pending.start, caret - 1, pending.phrase, pending.code);
+        return true;
+    }
     const from = Math.max(0, caret - 2000);
     const before = text.slice(from, caret - 1); // без разделителя
     const def = /(^|[^\p{L}\p{N}!])!([^!]+)!([\p{L}\p{N}]+)$/u.exec(before);
@@ -33879,10 +33927,11 @@ function applyDictInput(field, caret) {
         return true;
     }
     const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
-    if (inv && cxDictionaryLoaded) {
-        const phrase = cxDictionary[inv[2].toLowerCase()];
+    const invCode = pending ? pending.code : (inv ? inv[2].toLowerCase() : null);
+    if (invCode && cxDictionaryLoaded) {
+        const phrase = cxDictionary[invCode];
         if (phrase !== undefined) {
-            const start = from + inv.index + inv[1].length;
+            const start = pending ? pending.start : from + inv.index + inv[1].length;
             const after = text[caret] || '';
             // След фразата остава интервал и курсорът е след него; препинателният знак
             // се пази залепен за фразата, интервалът идва след него, без дублиране.
