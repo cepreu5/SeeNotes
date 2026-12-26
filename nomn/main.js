@@ -14950,6 +14950,7 @@ function setNoteKeyboardDock(win, on) {
     // не би преизчислило нищо, затова стойността се пише преди класа и се маха след него.
     if (!on) {
         el.style.removeProperty('--nw-kb-visible');
+        el.style.removeProperty('--nw-kb-top');
         win.kbInsetSeen = false;
         win.kbVisibleLast = 0;
     }
@@ -14977,9 +14978,30 @@ let noteKeyboardFullWidth = 0;
 function noteKeyboardVisibleHeight() {
     const vv = window.visualViewport;
     const screenH = window.innerHeight || document.documentElement.clientHeight;
-    // Долният край на видимата площ в координатите на страницата: при изместен visualViewport
-    // (offsetTop > 0) клавиатурата започва на offsetTop + height, не на height.
-    return vv && vv.height ? Math.min(Math.round((vv.offsetTop || 0) + vv.height), screenH) : screenH;
+    // Само височината на видимата площ, БЕЗ offsetTop (b5.164, собственик: „по-добре да не се
+    // смята, а да се взима от екрана къде е горният край на клавиатурата"). Сумата
+    // offsetTop + height е долният край в координатите на страницата, но като мярка за
+    // „клавиатурата заема място" е нестабилна: при отваряне браузърът скролва страницата нагоре,
+    // offsetTop расте колкото height намалява, сумата остава пълната височина и клавиатурата
+    // ту се брои, ту не - бележката може да слезе на запазения си размер при отворена
+    // клавиатура и под нея остава дупка до клавиатурата. vv.height намалява при отворена
+    // клавиатура и в двата режима (свита само видимата площ или свита и страницата) и не
+    // зависи от скрола.
+    return vv && vv.height ? Math.round(vv.height) : screenH;
+}
+
+// Геометрията на вдигнатата бележка се взима директно от екрана, без сметки: горният ѝ край е
+// горният край на видимата площ (visualViewport.offsetTop в координатите на страницата, където
+// живее position:fixed слоят), а височината ѝ е височината на видимата площ. Долният край тогава
+// е offsetTop + height - точно горният край на клавиатурата, и при скролната страница, и при
+// свита страница. Досега top беше твърдо 0, а височината - сумата, ограничена до innerHeight:
+// при скролната страница хедърът излизаше над екрана, а ограничението можеше да отреже
+// височината и да остави дупка над клавиатурата.
+function applyNoteKeyboardGeometry(el) {
+    const vv = window.visualViewport;
+    const top = vv ? Math.round(vv.offsetTop || 0) : 0;
+    el.style.setProperty('--nw-kb-top', top + 'px');
+    el.style.setProperty('--nw-kb-visible', noteKeyboardVisibleHeight() + 'px');
 }
 
 function noteKeyboardTrackFullHeight() {
@@ -15001,11 +15023,14 @@ function noteKeyboardTakesSpace() {
 
 function applyNoteKeyboardVisibleHeight(el) {
     if (noteKeyboardTakesSpace()) {
-        el.style.setProperty('--nw-kb-visible', noteKeyboardVisibleHeight() + 'px');
+        applyNoteKeyboardGeometry(el);
         return;
     }
     // Фокусът идва преди клавиатурата да е заела място (тя се отваря с анимация). Дотогава бележката
-    // пази височината, която вече има - иначе за миг се разпъва на целия екран.
+    // пази височината, която вече има - иначе за миг се разпъва на целия екран. Горният край пак
+    // е от екрана, за да не излиза хедърът над видимата площ при скролната страница.
+    const vv = window.visualViewport;
+    el.style.setProperty('--nw-kb-top', (vv ? Math.round(vv.offsetTop || 0) : 0) + 'px');
     const box = el.querySelector('.modal-content-box');
     const held = box ? Math.round(box.getBoundingClientRect().height) : 0;
     if (held > 0) el.style.setProperty('--nw-kb-visible', held + 'px');
@@ -15048,9 +15073,9 @@ function syncNoteKeyboardDock() {
         }
         if (takes) w.kbInsetSeen = true;
         // Докато клавиатурата се отваря/затваря с анимация, долният край на бележката я следва
-        // точно: височината се пише при всяко разместване на изгледа, не само след прага от 80px -
-        // иначе между края на анимацията и следващото събитие остава дупка над клавиатурата.
-        el.style.setProperty('--nw-kb-visible', visible + 'px');
+        // точно: геометрията се взима от екрана при всяко разместване на изгледа, не само след
+        // прага от 80px - иначе между края на анимацията и следващото събитие остава дупка.
+        applyNoteKeyboardGeometry(el);
         w.kbVisibleLast = visible;
     });
 }

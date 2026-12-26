@@ -5703,9 +5703,10 @@ body.selection-locked .note.active-selection-note .note-content {
    Ширината е отделен клас (b5.27): Настройки -> „Разпъване при редактиране" я изключва, а качването
    най-горе и таванът на височината остават - иначе клавиатурата закрива бележката. */
 .note-window.note-window-kb-top .modal-content-box {
-    top: 0 !important;
-    /* Без отстъп отдолу (b5.163): долният край опира точно в горния край на клавиатурата,
-       иначе под бележката се вижда ивица от борда. */
+    /* Горният край е горният край на видимата площ от екрана (b5.164): --nw-kb-top е
+       visualViewport.offsetTop, --nw-kb-visible е visualViewport.height, значи долният край
+       е точно горният край на клавиатурата, без сметки и без отстъп отдолу. */
+    top: var(--nw-kb-top, 0) !important;
     height: var(--nw-kb-visible, 55vh) !important;
     max-height: var(--nw-kb-visible, 55vh) !important;
 }
