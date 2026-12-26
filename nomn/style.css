@@ -1853,29 +1853,40 @@ code {
     font-style: italic;
 }
 
-/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се само ТЕКСТЪТ.
-   Отляво остава иконата на календара, която отваря мини календара, а отдясно остават
-   иконата на часовника и пин-бутонът - един до друг. */
+/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се текстът.
+   Иконките остават само при реална календарна дата/таймер; при само дата на
+   промяна/създаване не стоят празни иконки, остава пин-бутонът. */
 .hide-datemod .datemod-header-date,
 .hide-datemod .note-header-date-text,
 .hide-datemod .note-header-time-text {
     display: none;
 }
 
-/* Икона, която в нормалния хедър не се показва (няма час за показване или датата е само
-   дата на създаване), но при скрита дата трябва да е налична. */
+/* Икона, която в нормалния хедър не се показва, но при скрита дата и реално
+   календарно съдържание трябва да е налична като бутон. */
 .note-header-calendar-icon.icon-only-when-hidden,
 .note-header-clock-icon.icon-only-when-hidden {
     display: none;
 }
 
-.hide-datemod .note-header-calendar-icon.has-header-value,
-.hide-datemod .note-header-clock-icon {
+.hide-datemod .note-header-calendar-icon.has-schedule-value,
+.hide-datemod .note-header-clock-icon.has-schedule-value {
     display: inline-flex;
 }
 
+.hide-datemod .note-header-calendar-icon:not(.has-schedule-value),
+.hide-datemod .note-header-clock-icon:not(.has-schedule-value) {
+    display: none;
+}
+
+/* Без календарно съдържание скритите дата/час не оставят и невидима кликаема зона. */
+.hide-datemod .note-header-date:not(:has(.has-schedule-value)),
+.hide-datemod .note-header-time:not(:has(.has-schedule-value)) {
+    pointer-events: none;
+}
+
 /* Малка междина между часовника и пин-бутона, за да не се допират. */
-.hide-datemod .note .note-header-clock-icon {
+.hide-datemod .note .note-header-clock-icon.has-schedule-value {
     margin-right: 4px;
 }
 

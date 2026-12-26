@@ -28803,9 +28803,9 @@ async function createNoteElement(noteContent) {
     const headerTime = document.createElement('span');
     headerTime.className = 'note-header-time';
     // Иконата и текстът са отделни елементи. Настройката „Покажи дата на
-    // промяна/календар“ скрива само ТЕКСТА, така че при скрита дата отляво остава
-    // иконата на календара (отваря мини календара), а отдясно - иконата на часовника
-    // и пин-бутонът, един до друг.
+    // промяна/календар“ скрива текста; иконките остават само при реална календарна
+    // дата/таймер (календарът отваря мини календара, часовникът - часовниковия панел).
+    // При само дата на промяна/създаване не стоят празни иконки, остава пин-бутонът.
     const calendarIconEl = document.createElement('span');
     calendarIconEl.className = 'header-icon note-header-calendar-icon icon-only-when-hidden';
     calendarIconEl.innerHTML = calendarIconSvg;
@@ -28839,26 +28839,28 @@ async function createNoteElement(noteContent) {
         const showCalIcon = extraData.calendarDate && parseInt(extraData.calendarDate, 10) > 0;
         if (dateText) {
             dateTextEl.textContent = dateText;
+            calendarIconEl.classList.add('has-schedule-value');
             if (showCalIcon) calendarIconEl.classList.remove('icon-only-when-hidden');
         }
         const timeText = formatTime(extraData.timer);
         if (timeText) {
             timeTextEl.textContent = timeText;
-            clockIconEl.classList.add('has-header-value');
+            clockIconEl.classList.add('has-header-value', 'has-schedule-value');
             clockIconEl.classList.remove('icon-only-when-hidden');
         }
     } else if (extraData.calendarDate && extraData.calendarDate > 0) {
         const dateText = formatDate(extraData.calendarDate);
         if (dateText) {
             dateTextEl.textContent = dateText;
+            calendarIconEl.classList.add('has-schedule-value');
             calendarIconEl.classList.remove('icon-only-when-hidden');
-            // Има дата, но може да няма час: при скрита дата часовникът пак остава до пин-бутона.
-            clockIconEl.classList.add('has-header-value');
             // Зададеният час (uiState.cTime); timer не се пише - той прави бележката напомняне.
+            // Без зададен час при скрита дата не остава празна иконка на часовник.
             const calDateTime = getNoteCalDateTimeTimestamp(extraData);
             const timeText = calDateTime ? formatTime(calDateTime) : '';
             if (timeText) {
                 timeTextEl.textContent = timeText;
+                clockIconEl.classList.add('has-header-value', 'has-schedule-value');
                 clockIconEl.classList.remove('icon-only-when-hidden');
             }
         }
