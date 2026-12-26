@@ -28039,6 +28039,10 @@ function formatText(text, formatString, isForModal = false, listIndentMeasureEl 
         // Inline стиловете (болд/курсив/цвят/размер) се прилагат по type; type=8 не е стил -
         // той вече е станал място за рамката на картинката по-горе.
         const inlineFormats = activeFormats.filter(f => f.type !== 8);
+        // Форматни типове в text_span/title_span (диапазон {start,end,type,paramint,paramfloat,paramstring}):
+        // 1 bold, 2 italic, 3 underline, 4 цвят на текста (paramint), 5 фон на текста (paramint),
+        // 6 размер на шрифта (paramfloat), 7 зачеркване, 8 вградена картинка (paramstring = файл),
+        // 9 връзка към друга бележка (paramstring = ключ на destination: g:<gdid>, иначе i:<id>).
         inlineFormats.sort((a, b) => a.type - b.type); // Sort ascending to apply inline styles (bold/italic/etc) first
         inlineFormats.forEach(format => {
             const {
