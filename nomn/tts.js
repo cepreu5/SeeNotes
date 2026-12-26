@@ -341,14 +341,14 @@
   // същия SVG; тук го слагаме и при нужда, защото бутонът се клонира от
   // шаблона, а състоянията (■ при автоматичен говор) се сменят оттук.
   const SPEAKER_SVG =
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" ' +
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
     'stroke-linejoin="round" aria-hidden="true">' +
     '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
     '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>' +
     '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
   const STOP_SVG =
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" ' +
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" ' +
     'aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>';
   function setButtonIcon(btn, stop) {
     const html = stop ? STOP_SVG : SPEAKER_SVG;
@@ -386,6 +386,19 @@
       .join('\n');
   }
   function applyButtonVisibility() {
+    // Долната лента се пресъздава при рисуване на бележката: ако това стане по време
+    // на автоматичен говор, ■ стопът се прехвърля на новия бутон в същия прозорец.
+    if (autoBtn && !autoBtn.isConnected && autoNoteWindow) {
+      const fresh = autoNoteWindow.querySelector('.nw-tts-btn');
+      if (fresh && fresh !== autoBtn) {
+        fresh.classList.toggle('nw-tts-sp-on', autoBtn.classList.contains('nw-tts-sp-on'));
+        autoBtn = fresh;
+        setButtonIcon(fresh, true);
+        fresh.title = t('ttsStopReadingTooltip');
+        fresh.setAttribute('aria-label', t('ttsStopReadingTooltip'));
+        fresh.classList.add('nw-tts-auto-stop');
+      }
+    }
     const lang = uiLang();
     document.querySelectorAll('.nw-tts-btn').forEach((btn) => {
       btn.style.display = '';
@@ -424,8 +437,8 @@
     '.nw-tts-btn svg{display:block;margin:auto;pointer-events:none}' +
     '.nw-tts-btn.nw-tts-sp-on{background:#33102a!important;color:#fff!important;' +
     'border-radius:50%;box-shadow:inset 0 0 0 2px #48b7a2}' +
-    '.nw-tts-btn.nw-tts-auto-stop{color:#ff7b72!important;' +
-    'box-shadow:inset 0 0 0 2px #ff7b72}';
+    '.nw-tts-btn.nw-tts-auto-stop{background:#5c1010!important;color:#ff7b72!important;' +
+    'border-radius:50%;box-shadow:inset 0 0 0 2px #ff7b72}';
   document.head.appendChild(spStyle);
 
   const fmtMB = (n) =>
@@ -585,7 +598,7 @@
     });
   }
 
-  // Автоматичен говор (sp) без панел: бутонът в хедъра на бележката става
+  // Автоматичен говор (sp) без панел: бутонът в долния тулбар на бележката става
   // ■ „Спри четенето“, докато говорът върви (вкл. докато гласът се зарежда
   // след вече дадено потвърждение или synth-ът чака отменен предишен).
   // endAuto само възстановява бутона; спирането на звука е stopAuto /

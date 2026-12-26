@@ -12683,6 +12683,43 @@ function centerScrollArrowGlyph(arrow) {
     } catch (e) { /* знакът остава както е, центрирането не спира нищо */ }
 }
 
+// Говорителчето (TTS) живее в долния тулбар като най-лява икона (Сергей, 2026-12-26),
+// стилизирано като останалите долни бутони. Долната лента се пресъздава при всяко рисуване,
+// затова бутонът се създава/мести тук, а не стои в шаблона на хедъра. tts.js го намира по
+// .nw-tts-btn и го обслужва с делегиране, както досега.
+function ensureTtsFooterButton(footerToolbar, spOn) {
+    if (!footerToolbar) return null;
+    let btn = footerToolbar.querySelector(':scope > .nw-tts-btn');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.mwid = 'tts-modal-btn';
+        btn.className = 'modal-footer-btn nw-tts-btn';
+        btn.setAttribute('data-key-title', 'ttsReadAloudTooltip');
+        btn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+            + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            + '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>'
+            + '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>'
+            + '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+    }
+    if (footerToolbar.firstChild !== btn) footerToolbar.insertBefore(btn, footerToolbar.firstChild);
+    // sp маркировката не се губи при пресъздаване на лентата (запис, преглед с око):
+    // при рисуване идва от бележката, иначе се пита cxTtsApi за текущата бележка.
+    let on = spOn;
+    if (on === undefined) {
+        try {
+            const box = footerToolbar.closest('.modal-content-box');
+            const body = box && box.querySelector('.nw-modal-body');
+            on = !!(window.cxTtsApi && body && window.cxTtsApi.speakOnOpen(body));
+        } catch (e) { on = btn.classList.contains('nw-tts-sp-on'); }
+    }
+    btn.classList.toggle('nw-tts-sp-on', !!on);
+    if (!btn.classList.contains('nw-tts-auto-stop')) {
+        btn.title = _(on ? 'ttsReadAloudSpeakOnOpenTooltip' : 'ttsReadAloudTooltip');
+    }
+    return btn;
+}
+
 function attachFooterScrollHint(footerToolbar) {
   try {
     if (!footerToolbar || footerToolbar._footerScrollHint) return;
@@ -17469,6 +17506,15 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         if (typeof ensureModalLockButton === 'function') ensureModalLockButton(modalBody, true);
     }
 
+    // Говорителчето е най-ляво в долния тулбар и при бележка само за четене/промо,
+    // където иначе лента може да няма: създаваме я само за него и датата.
+    if (!footerToolbar) {
+        footerToolbar = document.createElement('div');
+        footerToolbar.className = 'modal-footer-toolbar';
+        modalContentBox.appendChild(footerToolbar);
+    }
+    ensureTtsFooterButton(footerToolbar,
+        !!(currentNoteObj && getNoteUiState(currentNoteObj.uiState).sp === 1));
     observeModalFooterDateVisibility(footerToolbar);
     // Прозорецът е напълнен и поставен: лентата на отворените бележки вече знае за него (заглавие,
     // снимка, кой е активен) - иначе нов прозорец се появява в лентата чак при следващото вдигане.
@@ -17535,9 +17581,10 @@ function toggleModalSearch(modalContentBox, modalBody) {
     }
     searchBar = document.createElement('div');
     searchBar.className = 'modal-search-bar';
-    // We prepend it to the toolbar if possible
+    // Search goes after the speaker, which stays the leftmost icon.
     if (toolbar) {
-        toolbar.insertBefore(searchBar, toolbar.firstChild);
+        const ttsBtn = toolbar.querySelector(':scope > .nw-tts-btn');
+        toolbar.insertBefore(searchBar, ttsBtn ? ttsBtn.nextSibling : toolbar.firstChild);
         toolbar._footerDateScheduleUpdate?.();
     } else {
         modalContentBox.appendChild(searchBar);
@@ -30230,6 +30277,35 @@ window.swUserInteracted = false;
 ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(ev =>
     window.addEventListener(ev, () => { window.swUserInteracted = true; }, { capture: true, passive: true }));
 
+// Диалогът за конфликтни версии на бележка (Локална/Сървър) не бива да се затваря от
+// презареждането за нова версия: решаването на конфликта се губи (Сергей, 2026-12-26).
+// Презареждането чака затварянето на диалога; кратка пауза след това пази и случая с
+// няколко конфликта един след друг, когато следващият диалог се отваря след запис.
+let swReloadWaitingForConflict = false;
+function reloadForNewVersion() {
+    if (swReloadWaitingForConflict) return;
+    if (!document.getElementById('dual-conflict-overlay')) {
+        window.location.reload();
+        return;
+    }
+    swReloadWaitingForConflict = true;
+    console.log('[SW] Новата версия чака затваряне на диалога за конфликтни версии.');
+    let clearSince = 0;
+    const check = () => {
+        if (document.getElementById('dual-conflict-overlay')) { clearSince = 0; return; }
+        if (!clearSince) clearSince = Date.now();
+        if (Date.now() - clearSince >= 1200) {
+            clearInterval(timer);
+            observer.disconnect();
+            window.location.reload();
+        }
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    // Резервна проверка: диалог, затворен по път без DOM промяна на тялото, пак се хваща.
+    const timer = setInterval(check, 500);
+}
+
 function applyWaitingWorker(worker) {
     if (!worker || window.swUserInteracted) return false;
     try {
@@ -30371,7 +30447,7 @@ async function manualVersionUpdate(btn) {
             localStorage.removeItem('app_version_seen');
             worker.postMessage({ type: 'SKIP_WAITING' });
             // controllerchange презарежда; ако няма controller, презареждаме сами.
-            if (!navigator.serviceWorker.controller) setTimeout(() => window.location.reload(), 500);
+            if (!navigator.serviceWorker.controller) setTimeout(reloadForNewVersion, 500);
         };
         if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
             activate(registration.waiting);
@@ -30469,8 +30545,8 @@ if ('serviceWorker' in navigator) {
                 console.log(`[SW] Controller changed. hadController: ${hadController}, refreshing: ${refreshing}`);
                 if (!refreshing && hadController) {
                     console.log('[SW] Reloading page due to controller change...');
-                    window.location.reload();
                     refreshing = true;
+                    reloadForNewVersion();
                 }
             });
 
@@ -35659,6 +35735,7 @@ function initNoteEditUI() {
             syncModalNoteLockBtn(lockBtnEl);
         }
         if (saveBtnEl) footerToolbar.appendChild(saveBtnEl);
+        ensureTtsFooterButton(footerToolbar);
     }
     if (footerToolbar) {
         observeModalFooterDateVisibility(footerToolbar);

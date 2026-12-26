@@ -4566,6 +4566,23 @@ body.selection-locked .note.active-selection-note .note-content {
     color: black;
 }
 
+/* Говорителчето най-ляво в долния тулбар: margin-right:auto го държи в левия край,
+   а останалите бутони вдясно, и когато датата е скрита. Датата след него губи своя
+   auto margin, иначе свободното място се дели между двата и датата отива в средата.
+   При отворено търсене auto margin-ът отпада, за да се разпъне полето за търсене. */
+.modal-footer-toolbar > .nw-tts-btn {
+    margin-right: auto;
+    padding: 0;
+}
+
+.modal-footer-toolbar:has(> .nw-tts-btn) .modal-note-footer {
+    margin-right: 0;
+}
+
+.modal-footer-toolbar:has(> .modal-search-bar) > .nw-tts-btn {
+    margin-right: 0;
+}
+
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
     /* В едноредовия скролиращ тулбар търсенето се свива до минимум, вместо да избутва
