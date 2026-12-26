@@ -12683,10 +12683,11 @@ function centerScrollArrowGlyph(arrow) {
     } catch (e) { /* знакът остава както е, центрирането не спира нищо */ }
 }
 
-// Говорителчето (TTS) живее в долния тулбар като най-лява икона (Сергей, 2026-12-26),
-// стилизирано като останалите долни бутони. Долната лента се пресъздава при всяко рисуване,
-// затова бутонът се създава/мести тук, а не стои в шаблона на хедъра. tts.js го намира по
-// .nw-tts-btn и го обслужва с делегиране, както досега.
+// Говорителчето (TTS) живее в долния тулбар като най-лява икона В РЕДА ОТ ИКОНИ
+// (Сергей, 2026-12-26: не в левия край на бележката) — след датата, преди останалите
+// бутони вдясно, стилизирано като тях. Тулбарът иначе е както преди: датата с
+// margin-right:auto вляво, бутоните вдясно. Долната лента се пресъздава при всяко
+// рисуване, затова бутонът се създава/мести тук. tts.js го намира по .nw-tts-btn.
 function ensureTtsFooterButton(footerToolbar, spOn) {
     if (!footerToolbar) return null;
     let btn = footerToolbar.querySelector(':scope > .nw-tts-btn');
@@ -12702,7 +12703,14 @@ function ensureTtsFooterButton(footerToolbar, spOn) {
             + '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>'
             + '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
     }
-    if (footerToolbar.firstChild !== btn) footerToolbar.insertBefore(btn, footerToolbar.firstChild);
+    // Най-ляво в реда от икони: след датата (ако я има), преди първия друг бутон.
+    const dateEl = footerToolbar.querySelector(':scope > .modal-note-footer');
+    const firstBtn = Array.from(footerToolbar.querySelectorAll(':scope > .modal-footer-btn'))
+        .find((el) => el !== btn);
+    const anchor = firstBtn || (dateEl ? dateEl.nextSibling : null);
+    if (btn.nextSibling !== anchor || btn.parentNode !== footerToolbar) {
+        footerToolbar.insertBefore(btn, anchor);
+    }
     // sp маркировката не се губи при пресъздаване на лентата (запис, преглед с око):
     // при рисуване идва от бележката, иначе се пита cxTtsApi за текущата бележка.
     let on = spOn;
@@ -17506,7 +17514,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         if (typeof ensureModalLockButton === 'function') ensureModalLockButton(modalBody, true);
     }
 
-    // Говорителчето е най-ляво в долния тулбар и при бележка само за четене/промо,
+    // Говорителчето е в долния тулбар и при бележка само за четене/промо,
     // където иначе лента може да няма: създаваме я само за него и датата.
     if (!footerToolbar) {
         footerToolbar = document.createElement('div');
@@ -17581,10 +17589,8 @@ function toggleModalSearch(modalContentBox, modalBody) {
     }
     searchBar = document.createElement('div');
     searchBar.className = 'modal-search-bar';
-    // Search goes after the speaker, which stays the leftmost icon.
     if (toolbar) {
-        const ttsBtn = toolbar.querySelector(':scope > .nw-tts-btn');
-        toolbar.insertBefore(searchBar, ttsBtn ? ttsBtn.nextSibling : toolbar.firstChild);
+        toolbar.insertBefore(searchBar, toolbar.firstChild);
         toolbar._footerDateScheduleUpdate?.();
     } else {
         modalContentBox.appendChild(searchBar);
