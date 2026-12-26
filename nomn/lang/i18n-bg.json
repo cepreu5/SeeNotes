@@ -770,5 +770,9 @@
   "dictSaveFailed": "Съкращението не можа да се запише в Google Drive.",
   "dictListTitle": "Речник",
   "dictListEmpty": "Речникът е празен.",
-  "dictDelete": "Изтрий"
+  "dictDelete": "Изтрий",
+  "noteLinkListTitle": "Връзка към бележка",
+  "noteLinkListEmpty": "Няма бележки със заглавие.",
+  "noteLinkListNoMatch": "Няма съвпадение.",
+  "noteLinkOpen": "Отвори бележката"
 }

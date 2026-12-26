@@ -770,5 +770,9 @@
   "dictSaveFailed": "The abbreviation could not be saved to Google Drive.",
   "dictListTitle": "Dictionary",
   "dictListEmpty": "The dictionary is empty.",
-  "dictDelete": "Delete"
+  "dictDelete": "Delete",
+  "noteLinkListTitle": "Link to a note",
+  "noteLinkListEmpty": "No notes with a title.",
+  "noteLinkListNoMatch": "No match.",
+  "noteLinkOpen": "Open the note"
 }
