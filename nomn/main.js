@@ -15239,30 +15239,12 @@ function wireNoteWindow(win) {
         }
       } catch (e) { /* меренето на името никога не трябва да спира зареждането */ }
     };
-    // Текстът на името и видимите бутони се сменят след свързването на прозореца (отваряне на
-    // бележка, режим Редактиране, промо бележка), без лентата да променя размера си — затова
-    // меренето се повтаря и при промяна вътре в лентата, не само при ResizeObserver.
-    // Собственият клас на лентата (.board-name-no-room) се игнорира, иначе наблюдателят се
-    // предизвиква сам; извикванията се събират най-много веднъж на кадър, за да не задръстват
-    // зареждането с принудителни мерения на оформлението при всяка мутация в хедъра.
-    if (headerBar && typeof MutationObserver === 'function') {
-        let fitQueued = false;
-        const queueFitBoardName = (mutations) => {
-            const ownOnly = mutations && mutations.every(m =>
-                m.type === 'attributes' && m.target === headerBar && m.attributeName === 'class');
-            if (ownOnly || fitQueued) return;
-            fitQueued = true;
-            const run = () => { fitQueued = false; fitBoardName(); };
-            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
-            else setTimeout(run, 0);
-        };
-        const boardNameMO = new MutationObserver(queueFitBoardName);
-        boardNameMO.observe(headerBar, {
-            childList: true, subtree: true, characterData: true,
-            attributes: true, attributeFilter: ['style', 'class']
-        });
-        win.boardNameMO = boardNameMO;
-    }
+    // Без MutationObserver върху хедъра (собственик, 26.12.2026): той следеше всяка мутация
+    // в лентата от самото зареждане и можеше да задръсти главната нишка, а случаите му се
+    // покриват по кодов път — името и бутоните се сменят в renderNoteWindow (отваряне,
+    // пре-рендер, промо, смяна на борд), който вика win.fitBoardName() в края си, а
+    // преоразмеряването на прозореца минава през ResizeObserver-а на лентата (measureHeader).
+    win.fitBoardName = fitBoardName;
     fitBoardName();
     // Хиксът е в отделна клетка и винаги се вижда; редът с останалите бутони се плъзга
     // хоризонтално, когато няма място (собственик, 26.12.2026). С пръст това е естественият
@@ -17155,6 +17137,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                         // Update click handler to point to new board
                         const newBoardEl = currentBoardNameEl.cloneNode(true);
                         currentBoardNameEl.parentNode.replaceChild(newBoardEl, currentBoardNameEl);
+                        if (win && win.fitBoardName) win.fitBoardName();
                         newBoardEl.addEventListener('click', () => {
                             document.getElementById('content-modal').classList.remove('visible');
                             const bBtn = document.querySelector(`.board-filter-link[data-boardid="${newBoardId}"]`);
@@ -17331,6 +17314,12 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     // снимка, кой е активен) - иначе нов прозорец се появява в лентата чак при следващото вдигане.
     refreshOpenNotesBar();
     if (win) clampNoteWindowAboveBar(win);
+    // Името на борда и видимите бутони току-що са сменени тук: мери се веднъж сега и
+    // веднъж в следващия кадър, когато оформлението е готово.
+    if (win && win.fitBoardName) {
+        win.fitBoardName();
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => win.fitBoardName());
+    }
 }
 
 // Изрично излагане на window: минифицираният продукционен билд (Beta/mainn.js) преименува
