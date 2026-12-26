@@ -4448,7 +4448,12 @@ body.selection-locked .note.active-selection-note .note-content {
     position: relative;
     /* Change from absolute to relative to stay in flow with body results */
     margin-top: auto;
-    padding: 5px 10px 10px 0px;
+    /* Бутоните на 5px от десния край на бележката: кутията има padding-right 15px,
+       затова лентата излиза 10px в него и няма собствен десен padding (15 - 10 = 5).
+       Досега padding-right 10px върху 15px на кутията държаха бутоните на 25px от
+       края и редът се пренасяше, макар видимо да има място за последния бутон. */
+    margin-right: -10px;
+    padding: 5px 0px 10px 0px;
     /* Reduced top padding to make footer smaller */
     display: flex;
     gap: 10px;
