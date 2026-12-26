@@ -1,4 +1,1 @@
-[
-    { "id": "en", "label": "EN" },
-    { "id": "bg", "label": "BG" }
-]
+{"kbSchemes":{"_comment":"Схеми за преобразуване кирилица/латиница при писане (дума+б, дума+п, дума-б, дума-п, дума+, дума++). Всяка схема е двойка низове from -> to, съответствие по позиции. Зареждат се при стартиране в main.js (loadKbSchemes) и се пазят в паметта; последната използвана схема (bds/phonetic) се пази в localStorage.","bds":{"forward":{"from":",уеишщксдзьяаожгтнвюйъ€фхп","to":"qwertyuiopasdfghjklzxcvbnm"},"reverse":{"from":"qwertyuiop[asdfghjkl;'zxcvbnm,./","to":",уеишщксдзцьяаожгтнвмчюйъ€фхпрлб"}},"phonetic":{"forward":{"from":"явертъуиопасдфгхйклзьцжбнм","to":"qwertyuiopasdfghjklzxcvbnm"},"reverse":{"from":"`qwertyuiop[]\\asdfghjklzxcvbnm","to":"чявертъуиопшщюасдфгхйклзьцжбнм"}}},"languages":[{"id":"en","label":"EN"},{"id":"bg","label":"BG"}]}

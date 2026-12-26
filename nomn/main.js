@@ -936,10 +936,11 @@ function renderLanguageSwitchers(onChangeCallback) {
     fetch('languages.json', { cache: 'no-store' })
         .then(res => res.ok ? res.json() : null)
         .then(data => {
-            if (data && Array.isArray(data) && data.length > 0) {
-                const isDifferent = JSON.stringify(data) !== JSON.stringify(SUPPORTED_LANGUAGES);
+            const languages = Array.isArray(data) ? data : (data && data.languages);
+            if (languages && Array.isArray(languages) && languages.length > 0) {
+                const isDifferent = JSON.stringify(languages) !== JSON.stringify(SUPPORTED_LANGUAGES);
                 if (isDifferent) {
-                    SUPPORTED_LANGUAGES = data;
+                    SUPPORTED_LANGUAGES = languages;
                     build(SUPPORTED_LANGUAGES);
                 }
             }
@@ -33989,6 +33990,153 @@ function applyDictInput(field, caret) {
 }
 
 
+// --- Преобразуване кирилица/латиница (дума+б, дума+п, дума-б, дума-п, дума+, дума++) ---
+// Схемите са в languages.json (секция kbSchemes): зареждат се при стартиране и се пазят в паметта.
+// +б/+b е БДС кирилица->латиница, +п/+p е Phonetic, -б/-b и -п/-p са обратните.
+// Последната използвана схема (семейство bds/phonetic) се пази в localStorage:
+// само + с разделител след него преобразува по правата схема на запомненото семейство,
+// ++ по обратната. Самото + не задейства нищо - чака следващия знак, затова ударението
+// за TTS (мър+зи), "+ " в началото на ред (mdBullet) и числа (5+) остават непокътнати.
+// Ако файлът не се зареди или още няма избрана схема, при опит се показва
+// „Няма заредена схема“ и текстът остава както е написан.
+let cxKbSchemes = null;
+let cxKbPending = null;
+
+async function loadKbSchemes() {
+    try {
+        const response = await fetch('languages.json', { credentials: 'omit' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = (await response.json())?.kbSchemes;
+        const schemes = {};
+        for (const family of ['bds', 'phonetic']) {
+            schemes[family] = {};
+            for (const direction of ['forward', 'reverse']) {
+                const pair = data && data[family] && data[family][direction];
+                if (!pair || typeof pair.from !== 'string' || typeof pair.to !== 'string' ||
+                    pair.from.length !== pair.to.length || !pair.from.length) throw new Error('languages.json kbSchemes');
+                const map = new Map();
+                for (let i = 0; i < pair.from.length; i++) map.set(pair.from[i].toLowerCase(), pair.to[i]);
+                schemes[family][direction] = map;
+            }
+        }
+        cxKbSchemes = schemes;
+    } catch (e) {
+        cxKbSchemes = null;
+    }
+}
+loadKbSchemes();
+
+function cxKbRememberedFamily() {
+    try {
+        const family = localStorage.getItem('cxKbSchemeFamily');
+        return (family === 'bds' || family === 'phonetic') ? family : null;
+    } catch (e) { return null; }
+}
+
+// Думата е поредицата от букви/цифри и знаци от таблицата непосредствено преди
+// завършващия знак. Знаци извън таблицата остават непроменени при преобразуването.
+function cxKbWordStart(text, end, map) {
+    let i = end;
+    while (i > 0) {
+        const ch = text[i - 1];
+        if (/[\p{L}\p{N}]/u.test(ch) || (map && map.has(ch.toLowerCase())) ||
+            (!map && ",€[]\\;'./`".includes(ch))) i--;
+        else break;
+    }
+    return i;
+}
+
+// Разпознава завършващия знак в text[0..caret). Връща null, ако няма преобразуване,
+// {noScheme:true,...}, ако опитът е разпознат, но няма заредена/избрана схема,
+// иначе {start, word, family, direction, keepDelimiter, explicit}.
+function cxKbDetect(text, caret) {
+    const before = text.slice(0, caret);
+    let family = null, direction = null, suffixLen = 0, keepDelimiter = '', explicit = false;
+    const exp = /([+\-])([бБbBпПpP])$/.exec(before);
+    if (exp) {
+        explicit = true;
+        direction = exp[1] === '+' ? 'forward' : 'reverse';
+        family = /[бb]/i.test(exp[2]) ? 'bds' : 'phonetic';
+        suffixLen = 2;
+    } else if (before.endsWith('++')) {
+        direction = 'reverse';
+        family = cxKbRememberedFamily();
+        suffixLen = 2;
+    } else if (/\+[\s.,;:?!)»”"'\]}\/\\|…–—-]$/.test(before) && before[caret - 3] !== '+') {
+        direction = 'forward';
+        family = cxKbRememberedFamily();
+        suffixLen = 2;
+        keepDelimiter = before[caret - 1];
+    } else {
+        return null;
+    }
+    const wordEnd = caret - suffixLen;
+    const map = (cxKbSchemes && family) ? cxKbSchemes[family][direction] : null;
+    const start = cxKbWordStart(text, wordEnd, map);
+    const word = text.slice(start, wordEnd);
+    if (word.length < 2) return null;
+    if (!map) {
+        // Без схема проверяваме само дали думата е от очакваната азбука, за да не
+        // показваме съобщение при обикновен текст като a+b или 5+.
+        const letters = direction === 'forward'
+            ? (word.match(/[\u0400-\u04FF]/g) || []).length
+            : (word.match(/[A-Za-z]/g) || []).length;
+        if (letters < 2) return null;
+        return { noScheme: true, start, word, family, direction, keepDelimiter, explicit };
+    }
+    let mapped = 0;
+    for (const ch of word) {
+        const to = map.get(ch.toLowerCase());
+        if (to !== undefined && to.toLowerCase() !== ch.toLowerCase()) mapped++;
+    }
+    if (!mapped) return null;
+    return { start, word, family, direction, keepDelimiter, explicit };
+}
+
+function cxKbConvert(word, map) {
+    let out = '';
+    for (const ch of word) {
+        const to = map.get(ch.toLowerCase());
+        if (to === undefined) { out += ch; continue; }
+        out += (ch !== ch.toLowerCase() && /[\p{L}]/u.test(to)) ? to.toUpperCase() : to;
+    }
+    return out;
+}
+
+// Думата се хваща още в beforeinput, преди завършващият знак да влезе в полето:
+// клавиатурата на телефона може при разделителя да я промени с автокорекция.
+document.addEventListener('beforeinput', (e) => {
+    cxKbPending = null;
+    if (noteMdApplying || e.isComposing || !isNoteMdField(e.target)) return;
+    if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
+    const field = e.target;
+    if (field.selectionStart !== field.selectionEnd) return;
+    const caret = field.selectionStart;
+    const det = cxKbDetect(field.value.slice(0, caret) + e.data, caret + 1);
+    if (det) cxKbPending = { field, caretAfter: caret + 1, det };
+});
+
+// Преобразуване при писане. Връща true, ако е обработено.
+function applyKbInput(field, caret) {
+    const pending = (cxKbPending && cxKbPending.field === field && cxKbPending.caretAfter === caret)
+        ? cxKbPending.det : null;
+    cxKbPending = null;
+    const det = pending || cxKbDetect(field.value, caret);
+    if (!det) return false;
+    if (det.noScheme) {
+        showToast(_('kbNoScheme'), 4000);
+        if (!cxKbSchemes) loadKbSchemes();
+        return true;
+    }
+    const map = cxKbSchemes[det.family][det.direction];
+    noteEditReplace(field, det.start, caret, cxKbConvert(det.word, map) + det.keepDelimiter);
+    if (det.explicit) {
+        try { localStorage.setItem('cxKbSchemeFamily', det.family); } catch (e) {}
+    }
+    return true;
+}
+
+
 // --- Връзки между бележки (%%) ---
 // Пишеш %% и се отваря списък само с бележките с истинско заглавие (отделено с | от текста);
 // филтрира се от полето в модала (без заглавие, полето е на целия ред с placeholder). Изборът вмъква заглавието на destination
@@ -34375,6 +34523,7 @@ function runNoteMdInputRules(field) {
     const ch = field.value[caret - 1];
     if (!ch) return;
     if (applyNoteLinkInput(field, caret)) return;
+    if (applyKbInput(field, caret)) return;
     if (applyDictInput(field, caret)) return;
     if (ch === '\n') { applyNoteMdListEnter(field, caret); return; }
     const keepsFormats = noteEditKeepsFormats(field);
