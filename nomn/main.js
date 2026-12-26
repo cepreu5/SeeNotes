@@ -15016,14 +15016,24 @@ function isExpandOnEditEnabled() {
     return localStorage.getItem('expandOnEdit') !== 'false';
 }
 
-// Само на телефон: фин показалец (мишка) и широк екран остават както досега - там клавиатура не
-// закрива бележката и местенето ѝ при писане би било изненада.
+// Само при груб показалец (докосване): фин показалец (мишка) остава както досега - там екранна
+// клавиатура не закрива бележката и местенето ѝ при писане би било изненада. Ширината НЕ е
+// условие за вдигането (b5.195, собственик: на таблет панорамно над клавиатурата стоеше и
+// лентата на отворените бележки): таблетът панорамно е над NOTE_WINDOW_NARROW, класът
+// note-window-kb-top никога не се слагаше и скриването на долните елементи (b5.170) не
+// сработваше, а layout viewport-ът пак се свива до клавиатурата и лентата се качва над нея.
+// Ширината остава условие само за разпъването на цяла ширина по-долу - на таблет бележката
+// пази ширината и лявото си място, вдигат се само горният край и височината ѝ.
 function noteKeyboardDockApplies() {
     try {
-        return window.matchMedia('(pointer: coarse)').matches && window.innerWidth < NOTE_WINDOW_NARROW;
+        return window.matchMedia('(pointer: coarse)').matches;
     } catch (_) {
         return false;
     }
+}
+
+function noteKeyboardWideApplies() {
+    return (window.innerWidth || document.documentElement.clientWidth) < NOTE_WINDOW_NARROW;
 }
 
 // Класът (виж style.css) отменя само инлайн top и слага таван на височината, значи запомненото
@@ -15049,8 +15059,9 @@ function setNoteKeyboardDock(win, on) {
             }
         }, 450);
     }
-    // Ширината е отделен клас: Настройки -> „Разпъване при редактиране" маха само нея.
-    el.classList.toggle('note-window-kb-wide', !!on && isExpandOnEditEnabled());
+    // Ширината е отделен клас: Настройки -> „Разпъване при редактиране" маха само нея, а на
+    // широк екран (таблет панорамно) тя изобщо не се слага (b5.195).
+    el.classList.toggle('note-window-kb-wide', !!on && noteKeyboardWideApplies() && isExpandOnEditEnabled());
     // Таванът на височината се сменя заедно с класа: слагането на класа при вече измерена стойност
     // не би преизчислило нищо, затова стойността се пише преди класа и се маха след него.
     if (!on) {
@@ -15195,6 +15206,9 @@ function syncNoteKeyboardDock() {
             return;
         }
         if (takes) w.kbInsetSeen = true;
+        // Завъртане, докато бележката е вдигната: разпъването по ширина следва новата ширина
+        // (панорамно на таблет/телефон то пада, обратно се връща), вдигането остава (b5.195).
+        el.classList.toggle('note-window-kb-wide', noteKeyboardWideApplies() && isExpandOnEditEnabled());
         // Докато клавиатурата се отваря/затваря с анимация, долният край на бележката я следва
         // точно: геометрията се взима от екрана при всяко разместване на изгледа, не само след
         // прага от 80px - иначе между края на анимацията и следващото събитие остава дупка.
@@ -23800,7 +23814,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             // редакторът; при включване височината се мери наново, както при фокус.
             noteWindows.forEach(w => {
                 if (!w.el) return;
-                const on = expandOnEditCheckbox.checked && w.el.classList.contains('note-window-kb-top');
+                const on = expandOnEditCheckbox.checked && noteKeyboardWideApplies() && w.el.classList.contains('note-window-kb-top');
                 if (on) applyNoteKeyboardVisibleHeight(w.el);
                 w.el.classList.toggle('note-window-kb-wide', on);
             });
