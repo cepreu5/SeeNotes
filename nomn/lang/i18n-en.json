@@ -771,7 +771,7 @@
   "dictListTitle": "Dictionary",
   "dictListEmpty": "The dictionary is empty.",
   "dictDelete": "Delete",
-  "noteLinkListTitle": "Link to a note",
+  "noteLinkFilterPlaceholder": "Filter by title…",
   "noteLinkListEmpty": "No notes with a title.",
   "noteLinkListNoMatch": "No match.",
   "noteLinkOpen": "Open the note"

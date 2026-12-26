@@ -771,7 +771,7 @@
   "dictListTitle": "Речник",
   "dictListEmpty": "Речникът е празен.",
   "dictDelete": "Изтрий",
-  "noteLinkListTitle": "Връзка към бележка",
+  "noteLinkFilterPlaceholder": "Филтриране по заглавие…",
   "noteLinkListEmpty": "Няма бележки със заглавие.",
   "noteLinkListNoMatch": "Няма съвпадение.",
   "noteLinkOpen": "Отвори бележката"
