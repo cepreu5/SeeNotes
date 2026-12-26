@@ -533,6 +533,19 @@ let isInitialFolderSetupDone = false;
 
 // --- Глобално състояние на приложението ---
 let allNotesData = []; // Съхранява всички бележки за календара
+// Бележка по gdid/id: ПЪРВО точният gdid, чак после id. Търсене „gdid ИЛИ id“
+// в един find връща първата бележка със същото id, дори gdid да сочи друга -
+// при дублиран id (копия, друго устройство) се пипа грешната бележка.
+function findNoteByGdidId(gdid, id) {
+    if (gdid) {
+        const byGdid = allNotesData.find(n => n.gdid && String(n.gdid) === String(gdid));
+        if (byGdid) return byGdid;
+    }
+    if (id !== undefined && id !== null && id !== '') {
+        return allNotesData.find(n => n.id !== undefined && n.id !== null && String(n.id) === String(id)) || null;
+    }
+    return null;
+}
 let noteId = 1000000, noteNumord = 1000000;
 
 let boardsData = []; // Съхранява данните за бордовете
@@ -3420,7 +3433,8 @@ async function createNewNote() {
         return;
     }
 
-    // Увеличаваме броячите
+    // Увеличаваме броячите (първо сверка с наличните - броячът може да изостава)
+    trackMaxIds(allNotesData);
     noteId++;
     noteNumord++;
     const now = Date.now();
@@ -5282,7 +5296,7 @@ function renderWeeklyCalendarView(dateForWeek) {
  */
 async function moveNoteToTrash(noteGdid, noteId, options = {}) {
     const batch = !!(options && options.batch);
-    const noteToUpdate = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToUpdate = findNoteByGdidId(noteGdid, noteId);
     if (!noteToUpdate) return false;
     const boardIdOfNote = noteToUpdate.boardid;
     noteToUpdate.status = 1;
@@ -5650,7 +5664,7 @@ window.orphanMediaLocalCleanup = orphanMediaLocalCleanup;
  */
 async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}) {
     const updateGDriveNow = useGoogleDb && !isOffline;
-    const noteToDelete = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToDelete = findNoteByGdidId(noteGdid, noteId);
     const actualGdid = noteToDelete ? noteToDelete.gdid : noteGdid;
 
     // 1. Drive е източникът, от който бележката се връща при следваща синхронизация или презареждане.
@@ -5700,7 +5714,7 @@ async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}
     }
 
     // 4. Памет и екран - само след като източниците са изчистени.
-    const midx = allNotesData.findIndex(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId) || (actualGdid && n.gdid === actualGdid));
+    const midx = allNotesData.findIndex(n => n === noteToDelete || (actualGdid && String(n.gdid) === String(actualGdid)));
     if (midx !== -1) allNotesData.splice(midx, 1);
     const noteEl = document.querySelector(`.note[data-g="${actualGdid}"]`) ||
         (noteId ? document.querySelector(`.note[data-i="${noteId}"]`) : null);
@@ -10888,7 +10902,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                                             const touchedBoards = new Set([String(currentBoardFilter)]);
                                             for (const uNote of updatedNotes) {
                                                 if (uNote.boardid) touchedBoards.add(String(uNote.boardid));
-                                                const idx = allNotesData.findIndex(n => (n.gdid && String(n.gdid) === String(uNote.gdid)) || (n.id && String(n.id) === String(uNote.id)));
+                                                const idx = allNotesData.findIndex(n => n.gdid && String(n.gdid) === String(uNote.gdid));
                                                 if (idx !== -1) allNotesData[idx] = uNote;
                                                 else allNotesData.push(uNote);
                                                 if (typeof createNoteElement === 'function') {
@@ -15882,7 +15896,7 @@ function checkOpenNoteWindowsOnDrive() {
             if (!item) return;
             const { t, sNote } = item;
             if (!sNote.gdid) sNote.gdid = t.gdid;
-            const local = allNotesData.find(n => (n.gdid && String(n.gdid) === String(t.gdid)) || (t.id && n.id && String(n.id) === String(t.id)));
+            const local = findNoteByGdidId(t.gdid, t.id);
             const known = local || {};
             const differs = (sNote.notetxt || '') !== (known.notetxt || '') || (sNote.text_span || '') !== (known.text_span || '')
                 || (sNote.title_span || '') !== (known.title_span || '') || sNote.color !== known.color;
@@ -17360,10 +17374,23 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (!isNaN(nid) && nid > maxExistingId) maxExistingId = nid;
             }
             noteId = maxExistingId + 1;
+            // Копието е нова бележка: не наследява кошче/таймер/календар/заключване
+            // на оригинала, а от uiState пази само базите на снимките (imgbase).
+            noteCopy.status = 0;
+            noteCopy.timer = 0;
+            noteCopy.timer_type = -1;
+            noteCopy.calendarDate = 0;
+            noteCopy.pass = false;
+            if (noteCopy.uiState && typeof noteCopy.uiState === 'object' && !Array.isArray(noteCopy.uiState)) {
+                noteCopy.uiState = noteCopy.uiState.imgbase ? { imgbase: noteCopy.uiState.imgbase } : undefined;
+            }
             noteNumord++;
             syncFolderDataAsync();
             const newId = noteId;
             const newNumord = noteNumord;
+            // Локалният noteId тук засенчва глобалния брояч: без това следващата
+            // нова бележка в същата сесия получава СЪЩИЯ id като копието и я заменя.
+            trackMaxIds([{ id: newId, numord: newNumord }]);
 
 
             noteCopy.id = newId;
@@ -21287,6 +21314,7 @@ async function pasteCopiedNotesFromBuffer() {
                     skippedSameBoard++;
                     continue;
                 }
+                trackMaxIds(allNotesData);
                 noteId++;
                 noteNumord++;
                 const copy = {
@@ -26468,17 +26496,24 @@ function inlineImageFolderId() {
  * При няколко записа с едно и също име се взима последният: mediaData се дописва в края, значи
  * последният запис е най-новият.
  */
-function inlineImageMediaFileId(fileName) {
+function inlineImageMediaFileId(fileName, noteKey) {
     const name = inlineImageName(fileName).toLowerCase();
     if (!name) return '';
     const records = Array.isArray(mediaData) ? mediaData : [];
     let found = '';
+    let ownFound = '';
     for (const m of records) {
         if (!m || !looksLikeDriveFileId(m.pathGD)) continue;
         if (inlineImageName(m.path).toLowerCase() !== name) continue;
         found = String(m.pathGD);
+        // Записът на САМАТА бележка печели пред чужд запис със същото име: иначе
+        // прикачване на снимка със същото име към друга бележка сменя картинката
+        // във всички бележки, които сочат това име (Сергей, 2026-12-26).
+        if (noteKey && mediaEntryBelongsToNote(m, noteKey.gdid, noteKey.id)) {
+            ownFound = String(m.pathGD);
+        }
     }
-    return found;
+    return ownFound || found;
 }
 
 /**
@@ -26522,8 +26557,8 @@ function inlineImageFileAlive(fileId) {
  * | { status: 'unavailable' } (офлайн, без токен или без папка Images - не знаем дали го има).
  * Търсенето се помни за името, за да не пита всяка карта на борда Drive поотделно.
  */
-function resolveInlineImageFile(fileName) {
-    const key = String(fileName || '').toLowerCase();
+function resolveInlineImageFile(fileName, noteKey) {
+    const key = String(fileName || '').toLowerCase() + '\u0000' + ((noteKey && (noteKey.gdid || noteKey.id)) || '');
     if (!key) return Promise.resolve({ status: 'missing' });
     const cached = inlineImageFileCache.get(key);
     if (cached) {
@@ -26540,7 +26575,7 @@ function resolveInlineImageFile(fileName) {
             if (typeof isOffline !== 'undefined' && isOffline) return { status: 'unavailable' };
             // 1) По id от прикачените файлове - същият файл, който плочката отваря. Записът в
             //    text_span пази само името, затова id-то се взима от media.txt.
-            const mediaFileId = inlineImageMediaFileId(fileName);
+            const mediaFileId = inlineImageMediaFileId(fileName, noteKey);
             if (mediaFileId && await inlineImageFileAlive(mediaFileId)) {
                 return { status: 'ok', fileId: mediaFileId };
             }
@@ -26836,7 +26871,7 @@ async function resolveNoteImageSrc(fileName, mode, fileId, opts) {
         // вече си има id - точно оттам идваха празните плочки след презареждане.
         let resolvedId = id;
         if (!resolvedId) {
-            const info = await resolveInlineImageFile(fileName);
+            const info = await resolveInlineImageFile(fileName, opts && opts.noteKey);
             if (info.status !== 'ok') return { status: info.status === 'missing' ? 'missing' : 'unavailable' };
             resolvedId = info.fileId;
         }
@@ -26948,9 +26983,15 @@ function hydrateInlineImages(rootEl) {
                 // Тук НЯМА проверка за isConnected: картата се строи, преди да влезе в страницата,
                 // и ранно връщане оставяше рамката във "loading" завинаги. Проверката е в putImage,
                 // който не рисува в откачена карта.
+                const cardEl = box.closest ? box.closest('.note') : null;
+                const bodyEl = box.closest ? box.closest('#modal-body, .nw-modal-body, [data-mwid="modal-body"]') : null;
+                const noteKey = {
+                    gdid: (cardEl && cardEl.dataset.g) || (bodyEl && bodyEl.dataset.gdid) || '',
+                    id: (cardEl && cardEl.dataset.i) || (bodyEl && bodyEl.dataset.id) || ''
+                };
                 const info = await resolveNoteImageSrc(fileName, mode, box.dataset.nmFileId || '',
-                    isRetry ? { size: INLINE_IMAGE_INLINE_SIZE, skipThumb: true }
-                        : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true });
+                    isRetry ? { size: INLINE_IMAGE_INLINE_SIZE, skipThumb: true, noteKey }
+                        : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true, noteKey });
                 if (info.status !== 'ok') {
                     if (!isRetry && info.status === 'unavailable') {
                         setTimeout(() => attempt(true), 1200);
@@ -27095,7 +27136,7 @@ async function attachmentDriveFileId(attachment, fileName) {
     const direct = String(attachment.pathGD || '');
     if (direct) return direct;
     if (Number(attachment.type) !== 1 || !fileName) return '';
-    const info = await resolveInlineImageFile(fileName);
+    const info = await resolveInlineImageFile(fileName, { gdid: attachment.noteid || '', id: '' });
     return info && info.status === 'ok' && info.fileId ? String(info.fileId) : '';
 }
 
@@ -29513,7 +29554,7 @@ async function refreshNoteUI(gdid) {
 }
 
 async function toggleNotePinned(noteGdid, noteId) {
-    const noteToUpdate = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToUpdate = findNoteByGdidId(noteGdid, noteId);
     if (!noteToUpdate) return false;
 
     const wasPinned = Number(noteToUpdate.pinnedAt || 0) > 0;
@@ -30388,17 +30429,6 @@ async function serverSwCacheName() {
     } catch (e) { return null; }
 }
 
-// Чака чакащ worker до timeoutMs. Не се отказваме веднага, ако installing още е
-// null: update() може да се върне, преди браузърът да е сложил installing.
-async function waitForWaitingWorker(registration, timeoutMs) {
-    const until = Date.now() + timeoutMs;
-    while (Date.now() < until) {
-        if (registration.waiting) return registration.waiting;
-        await new Promise(r => setTimeout(r, 250));
-    }
-    return registration.waiting || null;
-}
-
 // Настройката „Покажи дата на промяна/календар“: класът на body се прилага от
 // localStorage. Вика се и след зареждане на профила от Drive — иначе класът
 // остава от стойността при старта, а чекбоксът показва профилната, и датата на
@@ -30509,49 +30539,58 @@ async function manualVersionUpdate(btn) {
     btn.textContent = typeof _ === 'function' ? _('checkingForUpdate') : 'Checking for updates…';
     try {
         if (!('serviceWorker' in navigator)) throw new Error('no service worker');
-        // register() наново, не getRegistration(): така updateViaCache: 'none'
-        // със сигурност важи за регистрацията (стара регистрация отпреди тази
-        // опция пази своята и update() чете sw.js от HTTP кеша на браузъра).
-        let registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-        const activate = (worker) => {
+        // Първо сверяваме версията на сървъра с активната: fetch-ът на sw.js не
+        // минава през стария worker (fetch handler-ът го пропуска), затова отговорът
+        // е от мрежата. Ако са еднакви, проверката свършва веднага - без сляпо
+        // чакане registration.update() да „намери“ нещо (на лаптоп с дълго отворен
+        // таб той връща „няма нов“ и при нова версия на сървъра).
+        const [serverVersion, activeVersion] = await Promise.all([
+            serverSwCacheName(),
+            navigator.serviceWorker.controller
+                ? askServiceWorkerCacheName(navigator.serviceWorker.controller)
+                : Promise.resolve(null)
+        ]);
+        console.log('[SW] Ръчна проверка: сървър', serverVersion, 'активна', activeVersion);
+        if (serverVersion && activeVersion && serverVersion === activeVersion) {
+            showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
+            restore();
+            return;
+        }
+        // Има по-нова версия (или сървърът не отговори): регистрация с уникален
+        // адрес на скрипта гарантирано инсталира новия worker, без да разчита на
+        // update проверката на браузъра. При следващо зареждане register('sw.js')
+        // връща чистия адрес, а същата версия не показва банер.
+        const scriptUrl = serverVersion
+            ? 'sw.js?cxv=' + encodeURIComponent(serverVersion) : 'sw.js';
+        const registration = await navigator.serviceWorker.register(scriptUrl, { updateViaCache: 'none' });
+        // Чакаме събитийно инсталирането да приключи (waiting или направо active),
+        // не с фиксирано дълго чакане.
+        const worker = await new Promise((resolve) => {
+            const done = () => {
+                if (registration.waiting) { cleanup(); resolve(registration.waiting); }
+                else if (registration.active && registration.active !== navigator.serviceWorker.controller) {
+                    cleanup(); resolve(registration.active);
+                }
+            };
+            const timer = setTimeout(() => { cleanup(); resolve(registration.waiting || null); }, 15000);
+            const poll = setInterval(done, 100);
+            const cleanup = () => { clearTimeout(timer); clearInterval(poll); };
+            registration.addEventListener('updatefound', () => {
+                const installing = registration.installing;
+                if (installing) installing.addEventListener('statechange', done);
+            });
+            done();
+        });
+        if (worker && worker !== navigator.serviceWorker.controller) {
             localStorage.removeItem('app_version_seen');
+            // Презареждаме при поемане на контрола; резервният таймер пази случая,
+            // в който controllerchange не дойде (worker-ът вече е активен).
+            let reloaded = false;
+            const reloadOnce = () => { if (!reloaded) { reloaded = true; reloadForNewVersion(); } };
+            navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
             worker.postMessage({ type: 'SKIP_WAITING' });
-            // controllerchange презарежда; ако няма controller, презареждаме сами.
-            if (!navigator.serviceWorker.controller) setTimeout(reloadForNewVersion, 500);
-        };
-        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
-            activate(registration.waiting);
+            setTimeout(reloadOnce, 3000);
             return;
-        }
-        await registration.update();
-        let waiting = await waitForWaitingWorker(registration, 10000);
-        if (waiting && await waitingWorkerIsNewBuild(waiting)) {
-            activate(waiting);
-            return;
-        }
-        // Браузърът казва „няма нов“, но сверяваме със сървъра: ако там версията
-        // е друга, регистрацията се прави с уникален адрес на скрипта — това
-        // гарантирано инсталира новия worker без hard refresh. При следващо
-        // зареждане register('sw.js') връща чистия адрес, а същата версия не
-        // показва банер (waitingWorkerIsNewBuild).
-        const serverVersion = await serverSwCacheName();
-        const activeVersion = navigator.serviceWorker.controller
-            ? await askServiceWorkerCacheName(navigator.serviceWorker.controller) : null;
-        if (serverVersion && activeVersion && serverVersion !== activeVersion) {
-            registration = await navigator.serviceWorker.register(
-                'sw.js?cxv=' + encodeURIComponent(serverVersion), { updateViaCache: 'none' });
-            waiting = await waitForWaitingWorker(registration, 10000);
-            if (waiting) {
-                activate(waiting);
-                return;
-            }
-            // Новият worker е станал активен направо (няма controller за стария):
-            // презареждането взима новата версия от неговия кеш.
-            if (registration.active && registration.active !== navigator.serviceWorker.controller) {
-                localStorage.removeItem('app_version_seen');
-                reloadForNewVersion();
-                return;
-            }
         }
         showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
         restore();
@@ -36852,7 +36891,7 @@ function saveEditedNote(forceClose = false) {
         let modalGdid = modalBodyElem.dataset.gdid;
         let modalId = parseInt(modalBodyElem.dataset.id, 10);
         let noteNumordValue = parseInt(modalBodyElem.dataset.numord, 10);
-        const modalNoteObj = allNotesData.find(n => (n.gdid && String(n.gdid) === String(modalGdid)) || (n.id && String(n.id) === String(modalId)));
+        const modalNoteObj = findNoteByGdidId(modalGdid, modalId);
 
         // 1. Get content and format
         const newText = textarea ? textarea.value : modalBodyElem.dataset.draftText;
@@ -37006,8 +37045,22 @@ function saveEditedNote(forceClose = false) {
             const newNoteSize = editorSize || (!isExpanded && windowPosition ? getNoteWindowCurrentSize(modalBodyElem) : null);
             if (isExpanded || newNoteSize) newNote.uiState = { exp: isExpanded, ...noteUiSizeKey(newNoteSize), ...noteUiPosKey(windowPosition) };
 
-            // Add to Global Data (with duplicate check)
-            const existingIdx = allNotesData.findIndex(n => (n.id && String(n.id) === String(newNote.id)));
+            // Add to Global Data. Същото id при ДРУГА бележка (различен gdid) не бива
+            // да я заменя в паметта - тя изчезва от борда, макар файлът ѝ да е в Drive.
+            // Тогава новата бележка взима следващото свободно id.
+            let existingIdx = allNotesData.findIndex(n => (n.id && String(n.id) === String(newNote.id)));
+            if (existingIdx !== -1 && String(allNotesData[existingIdx].gdid || '') !== String(newNote.gdid)) {
+                let maxId = Number(newNote.id) || 0;
+                for (const n of allNotesData) {
+                    const nid = parseInt(n.id, 10);
+                    if (!isNaN(nid) && nid > maxId) maxId = nid;
+                }
+                newNote.id = maxId + 1;
+                newNote.gdid = String(newNote.id);
+                modalId = newNote.id;
+                noteId = Math.max(noteId, newNote.id);
+                existingIdx = -1;
+            }
             if (existingIdx !== -1) {
                 allNotesData[existingIdx] = newNote;
             } else {
@@ -37040,7 +37093,7 @@ function saveEditedNote(forceClose = false) {
 
         const dateMod = Date.now();
         // 2. Update local data model (for existing notes)
-        let noteObj = allNotesData.find(n => (n.gdid && String(n.gdid) === String(modalGdid)) || (n.id && String(n.id) === String(modalId)));
+        let noteObj = findNoteByGdidId(modalGdid, modalId);
 
         if (!noteObj && !isNewNote) {
             console.error("Note object not found for saving.");
@@ -39578,8 +39631,10 @@ async function syncDirtyNotes() {
                         await bulkPutDB(NOTE_STORE_NAME, JSON.parse(JSON.stringify(note)), true);
                         await deleteFromDB(NOTE_STORE_NAME, tempGdid);
                     }
+                    // Маха се само дубликат със СЪЩИЯ gdid; бележка със същия числов id,
+                    // но друг gdid, е друга бележка и не бива да изчезва от паметта.
                     allNotesData = allNotesData.filter(obj =>
-                        !(String(obj.id) === String(note.id) && String(obj.gdid) !== String(note.gdid))
+                        !(obj !== note && note.gdid && String(obj.gdid) === String(note.gdid))
                     );
                     if (!allNotesData.includes(note)) allNotesData.push(note);
 
