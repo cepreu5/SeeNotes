@@ -4365,8 +4365,9 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 /* Знак, че редът продължава извън видимата част (собственик, 26.12.2026): краят избледнява
-   чрез маска, а в самия край на скролиращата лента стои двойна стрелка (« / ») — голяма,
-   удебелена и върху светла подложка, за да се забелязва върху всякакъв цвят бележка.
+   чрез маска, а в самия край на скролиращата лента стои двойна стрелка (« / ») — само знакът,
+   без подложка и рамка (с подложка изглеждаше като кръпка, собственик 26.12.2026), голям и
+   удебелен с лек светъл ореол, за да се забелязва върху всякакъв цвят бележка.
    Класовете и позицията на стрелките се слагат от updateHeaderScrollHint в main.js при
    скрол, отваряне и resize. Когато всички бутони се побират или се стигне до края, няма
    нито избледняване, нито стрелка. */
@@ -4392,12 +4393,12 @@ body.selection-locked .note.active-selection-note .note-content {
     width: 30px;
     height: 36px;
     padding: 0;
-    border: 1px solid rgba(0, 0, 0, 0.35);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.85);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    border: none;
+    background: transparent;
+    box-shadow: none;
     color: #111;
-    font-size: 30px;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
     font-weight: 700;
     line-height: 1;
     display: none;
@@ -4439,14 +4440,79 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Reduced top padding to make footer smaller */
     display: flex;
     gap: 10px;
-    flex-wrap: wrap;
+    /* Един ред, както в хедъра (собственик, 26.12.2026): когато бутоните не се побират,
+       редът се плъзга хоризонтално със знак избледняване + двойна стрелка в края, вместо
+       да се пренася на втори ред. safe: при препълване подравняването пада в началото,
+       иначе левите бутони остават недостижими извън скрола. */
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: safe flex-end;
     pointer-events: auto;
     z-index: 10001;
-    flex-wrap: wrap;
     border-top: 1px solid rgba(0, 0, 0, 1);
     /* Slight separation */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+}
+
+.modal-footer-toolbar::-webkit-scrollbar {
+    display: none;
+}
+
+.modal-footer-toolbar.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+}
+
+.modal-footer-toolbar.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
+    mask-image: linear-gradient(to right, transparent, #000 38px);
+}
+
+.modal-footer-toolbar.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+}
+
+/* Стрелките на долния тулбар: същият знак като в хедъра, само двойният знак без подложка
+   и рамка, в самия край на лентата. Позицията се слага от attachFooterScrollHint. */
+.modal-footer-scroll-arrow {
+    position: absolute;
+    top: var(--ftr-btn-cy, 0);
+    transform: translateY(-50%);
+    width: 30px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: #111;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 10002;
+}
+
+.modal-footer-scroll-arrow.visible {
+    display: flex;
+}
+
+.modal-footer-scroll-arrow.ftr-arrow-left {
+    left: var(--ftr-btn-left, 0);
+}
+
+.modal-footer-scroll-arrow.ftr-arrow-right {
+    left: calc(var(--ftr-btn-right, 100%) - 30px);
 }
 
 /* Base styles for individual toolbar components to ensure consistency */
@@ -4487,7 +4553,10 @@ body.selection-locked .note.active-selection-note .note-content {
 
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
-    width: 100%;
+    /* В едноредовия скролиращ тулбар търсенето се свива до минимум, вместо да избутва
+       всички бутони извън видимата част. */
+    flex: 1 1 auto;
+    min-width: 140px;
     background-color: transparent;
     border: none;
     border-bottom: 1px solid rgba(0, 0, 0, 0.1);

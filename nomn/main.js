@@ -12636,8 +12636,73 @@ function updateModalFooterDateVisibility(footerToolbar) {
     footerDate.hidden = requiredWidth > availableWidth;
 }
 
+// Същият знак за скрол и на долния тулбар (собственик, 26.12.2026: „сложи също на
+// долния тулбар“): когато оранжевите бутони не се побират, редът се плъзга хоризонтално,
+// краят избледнява и в самия край стои двойна стрелка (« / ») само като знак, без
+// подложка и рамка. Стрелката е кликаема и скролва реда; в края и когато всичко се
+// побира, няма нито избледняване, нито стрелка. Тулбарът се пресъздава при всяко
+// рисуване на бележката, затова знакът се закача тук, където тулбарът се наблюдава
+// и за датата — старите стрелки в кутията се махат, за да не остават от предишен тулбар.
+function attachFooterScrollHint(footerToolbar) {
+  try {
+    if (!footerToolbar || footerToolbar._footerScrollHint) return;
+    const box = footerToolbar.parentElement;
+    if (!box) return;
+    box.querySelectorAll(':scope > .modal-footer-scroll-arrow').forEach(a => a.remove());
+    const makeArrow = (glyph, dir) => {
+        const arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'modal-footer-scroll-arrow ' + (dir < 0 ? 'ftr-arrow-left' : 'ftr-arrow-right');
+        arrow.textContent = glyph;
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.tabIndex = -1;
+        arrow.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            footerToolbar.scrollBy({ left: dir * Math.max(80, footerToolbar.clientWidth * 0.7), behavior: 'smooth' });
+        });
+        box.appendChild(arrow);
+        return arrow;
+    };
+    const arrowLeft = makeArrow('«', -1);
+    const arrowRight = makeArrow('»', 1);
+    const update = () => {
+      try {
+        if (!footerToolbar.isConnected) {
+            arrowLeft.classList.remove('visible');
+            arrowRight.classList.remove('visible');
+            return;
+        }
+        const maxScroll = footerToolbar.scrollWidth - footerToolbar.clientWidth;
+        const canLeft = footerToolbar.clientWidth > 0 && footerToolbar.scrollLeft > 1;
+        const canRight = footerToolbar.clientWidth > 0 && footerToolbar.scrollLeft < maxScroll - 1;
+        footerToolbar.classList.toggle('hdr-fade-left', canLeft);
+        footerToolbar.classList.toggle('hdr-fade-right', canRight);
+        arrowLeft.classList.toggle('visible', canLeft);
+        arrowRight.classList.toggle('visible', canRight);
+        if (canLeft || canRight) {
+            box.style.setProperty('--ftr-btn-left', footerToolbar.offsetLeft + 'px');
+            box.style.setProperty('--ftr-btn-right', (footerToolbar.offsetLeft + footerToolbar.offsetWidth) + 'px');
+            box.style.setProperty('--ftr-btn-cy', (footerToolbar.offsetTop + footerToolbar.offsetHeight / 2) + 'px');
+        }
+      } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
+    };
+    footerToolbar.addEventListener('scroll', update, { passive: true });
+    footerToolbar.addEventListener('wheel', (e) => {
+        if (footerToolbar.scrollWidth <= footerToolbar.clientWidth + 1) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!delta) return;
+        e.preventDefault();
+        footerToolbar.scrollLeft += delta;
+    }, { passive: false });
+    footerToolbar._footerScrollHint = update;
+    update();
+  } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
+}
+
 function observeModalFooterDateVisibility(footerToolbar) {
     if (!footerToolbar) return;
+    attachFooterScrollHint(footerToolbar);
     if (footerToolbar._footerDateResizeObserver) {
         updateModalFooterDateVisibility(footerToolbar);
         footerToolbar._footerDateScheduleUpdate?.();
@@ -12649,6 +12714,7 @@ function observeModalFooterDateVisibility(footerToolbar) {
         frameId = requestAnimationFrame(() => {
             frameId = null;
             updateModalFooterDateVisibility(footerToolbar);
+            footerToolbar._footerScrollHint?.();
         });
     };
     const resizeObserver = new ResizeObserver(scheduleUpdate);
