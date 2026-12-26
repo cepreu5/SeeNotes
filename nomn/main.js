@@ -30066,11 +30066,11 @@ async function manualVersionUpdate(btn) {
             activate(registration.waiting);
             return;
         }
-        showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date');
+        showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
         restore();
     } catch (e) {
         console.warn('[SW] Ръчната проверка за обновяване не успя:', e);
-        showToast(typeof _ === 'function' ? _('updateCheckFailed') : 'Update check failed');
+        showToast(typeof _ === 'function' ? _('updateCheckFailed') : 'Update check failed', 3000);
         restore();
     }
 }
