@@ -25691,6 +25691,23 @@ function nmPipeBodyForDisplay(afterPipe) {
     return { text: body.replace(/\s+$/, ''), lead };
 }
 
+// Водещите празни редове на показаното тяло се рендират само като <br> без съдържание
+// и редът се свива до нищо — празният ред „изчезва“, макар текстът да го пази (b5.208).
+// Слага се &nbsp; на всеки водещ празен ред, за да има височина на ред. Знакът е в
+// span.nm-empty-line и getPreciseCharIndex го пропуска, за да не се разместват позициите.
+// Празните редове в средата на текста не се пипат — там <br><br> вече дава височина.
+function nmWithLeadingEmptyLines(html, sourceText) {
+    const lead = /^(?:[ \t]*\r?\n)+/.exec(String(sourceText || ''));
+    if (!lead || !html) return html;
+    const count = (lead[0].match(/\n/g) || []).length;
+    if (!count) return html;
+    const shown = String(html).replace(/^((?:<(?!br[\s/>])[^>]+>)*)((?:[ \t]*<br\s*\/?>)+)/i,
+        (m, tags, breaks) => tags + breaks.replace(/<br\s*\/?>/gi, '<span class="nm-empty-line">&nbsp;</span><br>'));
+    if (shown !== String(html)) return shown;
+    // Тялото се е рендирало без водещ <br> (напр. таблица) — празните редове се слагат отпред.
+    return '<span class="nm-empty-line">&nbsp;</span><br>'.repeat(count) + html;
+}
+
 /**
  * Унифицирана функция за форматиране и рендиране на съдържанието на бележка.
  * Използва се напълно еднакво както в модала за преглед, така и на картичките в борда.
@@ -25746,16 +25763,16 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
         } else {
             formattedBody = processNoteContent(bodyPart, isForModal, false, listIndentMeasureEl);
         }
-        return formattedTitle + '<br>' + formattedBody;
+        return formattedTitle + '<br>' + nmWithLeadingEmptyLines(formattedBody, bodyPart);
     }
     ({ text: rawContent, formatString } = stripLinkMarkersForDisplay(rawContent, formatString));
     if (!rawContent) return '';
     const fullTableHtml = renderMarkdownTableAsPseudoGraphic(rawContent, formatString);
-    if (fullTableHtml) return fullTableHtml;
+    if (fullTableHtml) return nmWithLeadingEmptyLines(fullTableHtml, rawContent);
     if (formatString && formatString.trim() !== '') {
-        return formatText(rawContent, formatString, isForModal, listIndentMeasureEl);
+        return nmWithLeadingEmptyLines(formatText(rawContent, formatString, isForModal, listIndentMeasureEl), rawContent);
     }
-    return processNoteContent(rawContent, isForModal, false, listIndentMeasureEl);
+    return nmWithLeadingEmptyLines(processNoteContent(rawContent, isForModal, false, listIndentMeasureEl), rawContent);
 }
 
 // --- MD отметки: [ ] / [x] (и ☐ / ☑, в които ги обръща postEdit) в началото на реда ---
@@ -33493,6 +33510,8 @@ function getPreciseCharIndex(container, range) {
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode: (node) => {
             if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'BR') return NodeFilter.FILTER_SKIP;
+            // &nbsp;-ът на водещ празен ред е само за височина при показване, не е знак от текста.
+            if (node.nodeType === Node.TEXT_NODE && node.parentElement && node.parentElement.closest('.nm-empty-line')) return NodeFilter.FILTER_REJECT;
             return NodeFilter.FILTER_ACCEPT;
         }
     });
