@@ -15179,6 +15179,52 @@ function wireNoteWindow(win) {
     // когато редът с форматиране е отворен, и един, когато не е). Без това числото беше фиксирано и
     // разликата оставаше празна ивица между лентата и полето за редактиране.
     const headerBar = box.querySelector('.modal-header-toolbar');
+    const headerButtonsEl = headerBar ? headerBar.querySelector(':scope > .modal-header-buttons') : null;
+    // Знак, че редът с бутони продължава извън видимата част (собственик, 26.12.2026):
+    // краят избледнява (маска в style.css) и върху избледняването стои малка стрелка.
+    // Стрелката е кликаема и скролва реда — знакът е и действие; широка е 20px само в
+    // избледнелия край, където бутонът под нея така или иначе е полускрит. Състоянието се
+    // обновява само при скрол на реда, отваряне/пре-рендер (през fitBoardName) и resize на
+    // лентата (measureHeader) — без наблюдатели на мутации и без работа за неотваряни бележки.
+    let headerArrowLeft = null;
+    let headerArrowRight = null;
+    const updateHeaderScrollHint = () => {
+      try {
+        if (!headerBar || !headerButtonsEl || !headerArrowLeft || !headerArrowRight) return;
+        const maxScroll = headerButtonsEl.scrollWidth - headerButtonsEl.clientWidth;
+        const canLeft = headerButtonsEl.clientWidth > 0 && headerButtonsEl.scrollLeft > 1;
+        const canRight = headerButtonsEl.clientWidth > 0 && headerButtonsEl.scrollLeft < maxScroll - 1;
+        headerButtonsEl.classList.toggle('hdr-fade-left', canLeft);
+        headerButtonsEl.classList.toggle('hdr-fade-right', canRight);
+        headerArrowLeft.classList.toggle('visible', canLeft);
+        headerArrowRight.classList.toggle('visible', canRight);
+        if (canLeft || canRight) {
+            headerBar.style.setProperty('--hdr-btn-left', headerButtonsEl.offsetLeft + 'px');
+            headerBar.style.setProperty('--hdr-btn-right', (headerButtonsEl.offsetLeft + headerButtonsEl.offsetWidth) + 'px');
+            headerBar.style.setProperty('--hdr-btn-cy', (headerButtonsEl.offsetTop + headerButtonsEl.offsetHeight / 2) + 'px');
+        }
+      } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
+    };
+    if (headerBar && headerButtonsEl) {
+        const makeHeaderArrow = (glyph, dir) => {
+            const arrow = document.createElement('button');
+            arrow.type = 'button';
+            arrow.className = 'modal-header-scroll-arrow ' + (dir < 0 ? 'hdr-arrow-left' : 'hdr-arrow-right');
+            arrow.textContent = glyph;
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.tabIndex = -1;
+            arrow.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                headerButtonsEl.scrollBy({ left: dir * Math.max(80, headerButtonsEl.clientWidth * 0.7), behavior: 'smooth' });
+            });
+            headerBar.appendChild(arrow);
+            return arrow;
+        };
+        headerArrowLeft = makeHeaderArrow('‹', -1);
+        headerArrowRight = makeHeaderArrow('›', 1);
+        headerButtonsEl.addEventListener('scroll', updateHeaderScrollHint, { passive: true });
+    }
     // Мери се до ВИДИМАТА линия под лентата, не до ръба на кутията на лентата: лентата има долен
     // отстъп 10px, значи с цялата ѝ височина полето за редактиране започваше 12px под линията и над
     // текста оставаше празна ивица (собственик, 31.10.2026: „в режим Редактиране текста да приближава
@@ -15189,6 +15235,7 @@ function wireNoteWindow(win) {
         const h = Math.round(headerBar.getBoundingClientRect().height - (parseFloat(cs.paddingBottom) || 0));
         if (h > 0) box.style.setProperty('--nw-header-h', h + 'px');
         fitBoardName();
+        updateHeaderScrollHint();
     };
     // Името на борда в хедъра: когато няма място за цялото име до бутоните, то се скрива изцяло,
     // вместо да се съкращава с … и да остава парче от него (собственик, 26.12.2026). Мястото се
@@ -15237,6 +15284,10 @@ function wireNoteWindow(win) {
         if (headerBar.classList.contains('board-name-no-room') !== noRoom) {
             headerBar.classList.toggle('board-name-no-room', noRoom);
         }
+        // Скриването/показването на името променя ширината на реда с бутони, без лентата
+        // да се преоразмерява — знакът за скрол се обновява тук, в същия кадър и следващия.
+        updateHeaderScrollHint();
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(updateHeaderScrollHint);
       } catch (e) { /* меренето на името никога не трябва да спира зареждането */ }
     };
     // Без MutationObserver върху хедъра (собственик, 26.12.2026): той следеше всяка мутация
@@ -15250,7 +15301,6 @@ function wireNoteWindow(win) {
     // хоризонтално, когато няма място (собственик, 26.12.2026). С пръст това е естественият
     // скрол на реда (touch-action: pan-x в style.css, без видим скролбар); тук се добавят
     // колелцето на мишката (вертикално въртене мести реда настрани) и влачене с мишка.
-    const headerButtonsEl = headerBar ? headerBar.querySelector(':scope > .modal-header-buttons') : null;
     if (headerButtonsEl) {
         const headerButtonsOverflow = () => headerButtonsEl.scrollWidth > headerButtonsEl.clientWidth + 1;
         headerButtonsEl.addEventListener('wheel', (e) => {

@@ -4364,6 +4364,58 @@ body.selection-locked .note.active-selection-note .note-content {
     display: none;
 }
 
+/* Знак, че редът продължава извън видимата част (собственик, 26.12.2026): краят избледнява
+   чрез маска, а върху избледняването стои малка стрелка. Класовете и позицията на стрелките
+   се слагат от updateHeaderScrollHint в main.js при скрол, отваряне и resize. Когато всички
+   бутони се побират или се стигне до края, няма нито избледняване, нито стрелка. */
+.modal-header-buttons.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent);
+}
+
+.modal-header-buttons.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 30px);
+    mask-image: linear-gradient(to right, transparent, #000 30px);
+}
+
+.modal-header-buttons.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+}
+
+.modal-header-scroll-arrow {
+    position: absolute;
+    top: var(--hdr-btn-cy, 26px);
+    transform: translateY(-50%);
+    width: 20px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-size: 22px;
+    line-height: 1;
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(255, 255, 255, 0.9);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 2;
+}
+
+.modal-header-scroll-arrow.visible {
+    display: flex;
+}
+
+.modal-header-scroll-arrow.hdr-arrow-left {
+    left: var(--hdr-btn-left, 0);
+}
+
+.modal-header-scroll-arrow.hdr-arrow-right {
+    left: calc(var(--hdr-btn-right, 100%) - 20px);
+}
+
 /* Close: its own cell in row 1, so it is fully visible and clickable at every width, while the
    button row to its left shrinks and scrolls under its own edge. */
 .modal-header-toolbar>.modal-close {
