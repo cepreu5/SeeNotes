@@ -15200,6 +15200,7 @@ function wireNoteWindow(win) {
     // който се слага при отваряне на бележката.
     let boardNameMeasureCtx = null;
     const fitBoardName = () => {
+      try {
         if (!headerBar) return;
         const nameEl = headerBar.querySelector(':scope > .nw-modal-board-name');
         const buttonsEl = headerBar.querySelector(':scope > .modal-header-buttons');
@@ -15236,12 +15237,26 @@ function wireNoteWindow(win) {
         if (headerBar.classList.contains('board-name-no-room') !== noRoom) {
             headerBar.classList.toggle('board-name-no-room', noRoom);
         }
+      } catch (e) { /* меренето на името никога не трябва да спира зареждането */ }
     };
     // Текстът на името и видимите бутони се сменят след свързването на прозореца (отваряне на
     // бележка, режим Редактиране, промо бележка), без лентата да променя размера си — затова
     // меренето се повтаря и при промяна вътре в лентата, не само при ResizeObserver.
+    // Собственият клас на лентата (.board-name-no-room) се игнорира, иначе наблюдателят се
+    // предизвиква сам; извикванията се събират най-много веднъж на кадър, за да не задръстват
+    // зареждането с принудителни мерения на оформлението при всяка мутация в хедъра.
     if (headerBar && typeof MutationObserver === 'function') {
-        const boardNameMO = new MutationObserver(fitBoardName);
+        let fitQueued = false;
+        const queueFitBoardName = (mutations) => {
+            const ownOnly = mutations && mutations.every(m =>
+                m.type === 'attributes' && m.target === headerBar && m.attributeName === 'class');
+            if (ownOnly || fitQueued) return;
+            fitQueued = true;
+            const run = () => { fitQueued = false; fitBoardName(); };
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+            else setTimeout(run, 0);
+        };
+        const boardNameMO = new MutationObserver(queueFitBoardName);
         boardNameMO.observe(headerBar, {
             childList: true, subtree: true, characterData: true,
             attributes: true, attributeFilter: ['style', 'class']
