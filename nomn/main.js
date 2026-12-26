@@ -7520,8 +7520,8 @@ function showConfirmation(message, options = {}) {
         // Съобщение с празни редове (демо режимът) се показва както е написано, не на един ред.
         messagePara.style.whiteSpace = /\n/.test(message) ? 'pre-line' : '';
         folderIdInput.style.display = 'none';
-        okButton.textContent = _('confirmCreateDbYes');
-        noButton.textContent = _('confirmCreateDbNo');
+        okButton.textContent = options.okText || _('confirmCreateDbYes');
+        noButton.textContent = options.noText || _('confirmCreateDbNo');
         noButton.style.display = 'inline-block';
         // Show/hide cancel button
         if (options.showCancel) {
@@ -10965,7 +10965,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                 updateAddNoteFabVisibility();
             }
             if (window.showInstallButton) window.showInstallButton();
-            if (!isOffline) loadSettingsFromGDrive(true);
+            if (!isOffline) { loadSettingsFromGDrive(true); loadDictionaryFromGDrive(); }
             if (guide && localStorage.getItem('initial_setup_complete') === 'true') {
                 const startAssistantGuideOnLoad = async () => {
                     // Водачът зарежда асистента сам (без "какво ново" - то е при отваряне на панела)
@@ -33718,6 +33718,171 @@ function handleEditInput(textarea, backdrop) {
     syncNoteEditBackdropBox(textarea, backdrop);
 }
 
+// --- Речник (!код) ---
+// Код -> фраза за бърза употреба. Пази се в dictionary.json в същата папка в Google Drive,
+// където е settings.json (AppSettings в appDataFolder), но като собствен независим запис,
+// не обвързан със записването на настройките. При зареждане се прочита в паметта и
+// извикването работи от паметта; дефиниция се записва веднага, асинхронно.
+let cxDictionary = {};
+let cxDictionaryLoaded = false;
+
+async function loadDictionaryFromGDrive() {
+    if (isOffline || cxDictionaryLoaded) return cxDictionaryLoaded;
+    try {
+        const folderId = await getAppSettingsFolderId();
+        if (!folderId) return false;
+        const found = await findGDFileByNameDetailed(folderId, 'dictionary.json');
+        if (found.status === 'missing') { cxDictionaryLoaded = true; return true; }
+        if (found.status !== 'ok') return false;
+        const content = await fetchGDriveFileContent(found.files[0].id);
+        if (content === null) return false;
+        const parsed = JSON.parse(content);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            Object.keys(parsed).forEach(code => {
+                if (typeof parsed[code] === 'string') cxDictionary[code.toLowerCase()] = parsed[code];
+            });
+        }
+        cxDictionaryLoaded = true;
+        return true;
+    } catch (e) {
+        console.warn('loadDictionaryFromGDrive error:', e);
+        return false;
+    }
+}
+
+async function saveDictionaryToGDrive() {
+    try {
+        const folderId = await getAppSettingsFolderId();
+        if (!folderId) return false;
+        const content = JSON.stringify(cxDictionary, null, 2);
+        const existing = await findGDFileByName(folderId, 'dictionary.json');
+        if (existing && existing.length > 0) return await updateGDriveFile(existing[0].id, content);
+        return !!(await createGDriveFile(folderId, 'dictionary.json', content));
+    } catch (e) {
+        console.warn('saveDictionaryToGDrive error:', e);
+        return false;
+    }
+}
+
+function cxDictHasConnection() {
+    return !isOffline && navigator.onLine !== false;
+}
+
+// Дефиниция !фраза!код, завършена с разделител. При липса на връзка нищо не се променя
+// в бележката; повторен интервал след кода задейства дефиницията отново.
+async function applyDictDefinition(field, start, end, phrase, code) {
+    const matched = field.value.slice(start, end);
+    if (!cxDictHasConnection() || !(await loadDictionaryFromGDrive())) {
+        showToast(_('dictNoConnection'), 6000);
+        return;
+    }
+    if (field.value.slice(start, end) !== matched) return; // текстът се е променил междувременно
+    const old = cxDictionary[code];
+    if (old !== undefined && old !== phrase) {
+        const msg = _('dictOverwriteConfirm')
+            .replace('{code}', code).replace('{old}', old).replace('{new}', phrase);
+        const confirmed = await showConfirmation(msg, { okText: _('dictReplace'), noText: _('cancelButton') });
+        if (!confirmed) { field.focus(); return; } // остава както е написано, за да може да се промени
+        if (field.value.slice(start, end) !== matched) return;
+    }
+    cxDictionary[code] = phrase;
+    noteEditReplace(field, start, end, phrase);
+    field.focus();
+    showToast(_('dictSaved').replace('{code}', code), 3000);
+    if (!(await saveDictionaryToGDrive())) showToast(_('dictSaveFailed'), 6000);
+}
+
+function showDictList(field, pos) {
+    let overlay = document.getElementById('cx-dict-overlay');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'cx-dict-overlay';
+        overlay.className = 'cx-dict-overlay';
+        overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
+            '<button type="button" class="cx-dict-close">×</button></div><div class="cx-dict-list"></div></div>';
+        document.body.appendChild(overlay);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.classList.remove('show'); });
+        overlay.querySelector('.cx-dict-close').addEventListener('click', () => overlay.classList.remove('show'));
+    }
+    overlay.querySelector('.cx-dict-title').textContent = _('dictListTitle');
+    overlay.querySelector('.cx-dict-close').title = _('closeButton');
+    const list = overlay.querySelector('.cx-dict-list');
+    const render = () => {
+        list.innerHTML = '';
+        const codes = Object.keys(cxDictionary).sort((a, b) => a.localeCompare(b));
+        if (!codes.length) {
+            const empty = document.createElement('div');
+            empty.className = 'cx-dict-empty';
+            empty.textContent = _('dictListEmpty');
+            list.appendChild(empty);
+            return;
+        }
+        codes.forEach(code => {
+            const row = document.createElement('div');
+            row.className = 'cx-dict-row';
+            const pick = document.createElement('button');
+            pick.type = 'button';
+            pick.className = 'cx-dict-pick';
+            pick.textContent = '!' + code + ' — ' + cxDictionary[code];
+            pick.addEventListener('click', () => {
+                overlay.classList.remove('show');
+                field.focus();
+                if (field.value.slice(pos, pos + 2) === '!!') noteEditReplace(field, pos, pos + 2, cxDictionary[code]);
+            });
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'cx-dict-del';
+            del.textContent = '×';
+            del.title = _('dictDelete');
+            del.addEventListener('click', async () => {
+                if (!cxDictHasConnection()) { showToast(_('dictSaveFailed'), 6000); return; }
+                const phrase = cxDictionary[code];
+                delete cxDictionary[code];
+                render();
+                if (!(await saveDictionaryToGDrive())) {
+                    cxDictionary[code] = phrase;
+                    render();
+                    showToast(_('dictSaveFailed'), 6000);
+                }
+            });
+            row.appendChild(pick);
+            row.appendChild(del);
+            list.appendChild(row);
+        });
+    };
+    render();
+    overlay.classList.add('show');
+}
+
+// Извикване, дефиниция и списък при писане. Връща true, ако е обработено.
+function applyDictInput(field, caret) {
+    const text = field.value;
+    const ch = text[caret - 1];
+    if (ch === '!' && text[caret - 2] === '!' && !/[\p{L}\p{N}!]/u.test(text[caret - 3] || '')) {
+        const pos = caret - 2;
+        loadDictionaryFromGDrive().then(() => showDictList(field, pos));
+        return true;
+    }
+    if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(ch)) return false;
+    const from = Math.max(0, caret - 2000);
+    const before = text.slice(from, caret - 1); // без разделителя
+    const def = /(^|[^\p{L}\p{N}!])!([^!]+)!([\p{L}\p{N}]+)$/u.exec(before);
+    if (def && def[2].trim()) {
+        const start = from + def.index + def[1].length;
+        applyDictDefinition(field, start, caret - 1, def[2].trim(), def[3].toLowerCase());
+        return true;
+    }
+    const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
+    if (inv && cxDictionaryLoaded) {
+        const phrase = cxDictionary[inv[2].toLowerCase()];
+        if (phrase !== undefined) {
+            noteEditReplace(field, from + inv.index + inv[1].length, caret - 1, phrase);
+            return true;
+        }
+    }
+    return false;
+}
+
 // --- Markdown input in the editor ---
 // A closed pair (**, *, _, ~~, -- and "# " at a line start) disappears as soon as its closing
 // marker is typed and the text between gets the format (-- clears it). "+ " / "- " at a line start
@@ -33866,6 +34031,7 @@ function runNoteMdInputRules(field) {
     const caret = field.selectionStart;
     const ch = field.value[caret - 1];
     if (!ch) return;
+    if (applyDictInput(field, caret)) return;
     if (ch === '\n') { applyNoteMdListEnter(field, caret); return; }
     const keepsFormats = noteEditKeepsFormats(field);
     if (ch === ' ') {

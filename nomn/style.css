@@ -7373,3 +7373,66 @@ header.title-hidden>div:first-child {
 .note-week-debug-json {
     justify-self: end;
 }
+/* Речник (!код): списък при !! */
+.cx-dict-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 2100;
+}
+.cx-dict-overlay.show { display: flex; }
+.cx-dict-box {
+    background: #fff;
+    color: #222;
+    border-radius: 8px;
+    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+    width: 92%;
+    max-width: 440px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    box-sizing: border-box;
+}
+.cx-dict-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+.cx-dict-title { font-weight: bold; font-size: 1.05em; }
+.cx-dict-close, .cx-dict-del {
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    color: #555;
+    padding: 4px 8px;
+}
+.cx-dict-list { overflow-y: auto; }
+.cx-dict-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid #eee;
+}
+.cx-dict-pick {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 9px 6px;
+    font-size: 1em;
+    color: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cx-dict-pick:hover { background: #f2f2f2; }
+.cx-dict-empty { padding: 10px 6px; color: #666; }
