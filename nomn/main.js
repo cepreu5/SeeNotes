@@ -34069,6 +34069,21 @@ function pickNoteLink(item) {
     field.setSelectionRange(pos, pos + title.length);
 }
 
+// Маркирането е точно текстът на връзка (type 9): стрелката надясно от горния тулбар
+// слага курсора след интервала след маркирания текст, а не след първата му буква.
+function cxNoteLinkSelectionAfterSpace(field) {
+    if (!field || field.selectionStart === field.selectionEnd) return -1;
+    const ctx = getNoteEditContext(field);
+    if (!ctx) return -1;
+    const S = ctx.off + field.selectionStart, E = ctx.off + field.selectionEnd;
+    const isLink = readNoteEditFormats(ctx.modalBody, ctx.key)
+        .some(f => f.type === 9 && f.start === S && f.end === E);
+    if (!isLink) return -1;
+    let pos = field.selectionEnd;
+    if (field.value[pos] === ' ') pos++;
+    return pos;
+}
+
 function renderNoteLinkList() {
     const overlay = document.getElementById('cx-link-overlay');
     if (!overlay || !cxNoteLinkField) return;
@@ -35699,8 +35714,14 @@ function createModalEditToolbar(modalContentBox) {
         if (!textarea) return;
         toolbar._arrowEditor = textarea;
         let result = null;
+        const linkAfterSpace = (!withEscalate && dir === 'right')
+            ? cxNoteLinkSelectionAfterSpace(textarea) : -1;
         if (withEscalate) result = moveCaretToLineEdge(textarea, dir === 'right', false, true);
-        else moveCaretByOne(textarea, dir === 'right' ? 1 : -1);
+        else if (linkAfterSpace >= 0) {
+            textarea.focus();
+            textarea.setSelectionRange(linkAfterSpace, linkAfterSpace);
+            scrollCaretIntoView(textarea);
+        } else moveCaretByOne(textarea, dir === 'right' ? 1 : -1);
         toolbar._arrowCaret = { start: textarea.selectionStart, end: textarea.selectionEnd };
         clearArrowEscalation();
         // Само ръбът на реда, от който има накъде - иначе „↑"/„↓" би обещавал нещо, което няма.
