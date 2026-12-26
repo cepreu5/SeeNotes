@@ -15188,7 +15188,106 @@ function wireNoteWindow(win) {
         const cs = getComputedStyle(headerBar);
         const h = Math.round(headerBar.getBoundingClientRect().height - (parseFloat(cs.paddingBottom) || 0));
         if (h > 0) box.style.setProperty('--nw-header-h', h + 'px');
+        fitBoardName();
     };
+    // Името на борда в хедъра: когато няма място за цялото име до бутоните, то се скрива изцяло,
+    // вместо да се съкращава с … и да остава парче от него (собственик, 26.12.2026). Мястото се
+    // мери, не се гадае по ширина на прозореца: нужното е ширината на самия текст (canvas, защото
+    // скритото име няма scrollWidth), наличното е вътрешната ширина на лентата минус естествената
+    // ширина на реда с бутони, хикса и отстоянията между клетките. Така резултатът не зависи от
+    // това дали името в момента се вижда и няма премигване при гранична ширина. Скриването е клас
+    // върху лентата (.board-name-no-room в style.css), за да не се бие с inline display:block,
+    // който се слага при отваряне на бележката.
+    let boardNameMeasureCtx = null;
+    const fitBoardName = () => {
+        if (!headerBar) return;
+        const nameEl = headerBar.querySelector(':scope > .nw-modal-board-name');
+        const buttonsEl = headerBar.querySelector(':scope > .modal-header-buttons');
+        const closeEl = headerBar.querySelector(':scope > .modal-close');
+        if (!nameEl || !buttonsEl || !closeEl) return;
+        const text = nameEl.textContent || '';
+        if (!text) {
+            headerBar.classList.remove('board-name-no-room');
+            return;
+        }
+        const barCs = getComputedStyle(headerBar);
+        const innerW = headerBar.clientWidth
+            - (parseFloat(barCs.paddingLeft) || 0) - (parseFloat(barCs.paddingRight) || 0);
+        if (innerW <= 0) return;
+        // scrollWidth на реда с бутони е естествената му ширина и когато е свит и се скролва,
+        // и когато се побира цял.
+        const gapsW = 2 * (parseFloat(barCs.columnGap) || 0);
+        const availableW = innerW - buttonsEl.scrollWidth - closeEl.offsetWidth - gapsW;
+        const nameCs = getComputedStyle(nameEl);
+        if (!boardNameMeasureCtx) {
+            boardNameMeasureCtx = document.createElement('canvas').getContext('2d');
+        }
+        let neededW = Infinity;
+        if (boardNameMeasureCtx) {
+            boardNameMeasureCtx.font = nameCs.font
+                || `${nameCs.fontStyle} ${nameCs.fontVariant} ${nameCs.fontWeight} ${nameCs.fontSize} ${nameCs.fontFamily}`;
+            const letterSpacing = parseFloat(nameCs.letterSpacing) || 0;
+            neededW = Math.ceil(boardNameMeasureCtx.measureText(text).width
+                + letterSpacing * Math.max(0, text.length - 1)
+                + (parseFloat(nameCs.paddingLeft) || 0) + (parseFloat(nameCs.paddingRight) || 0)
+                + (parseFloat(nameCs.borderLeftWidth) || 0) + (parseFloat(nameCs.borderRightWidth) || 0));
+        }
+        const noRoom = neededW > availableW;
+        if (headerBar.classList.contains('board-name-no-room') !== noRoom) {
+            headerBar.classList.toggle('board-name-no-room', noRoom);
+        }
+    };
+    // Текстът на името и видимите бутони се сменят след свързването на прозореца (отваряне на
+    // бележка, режим Редактиране, промо бележка), без лентата да променя размера си — затова
+    // меренето се повтаря и при промяна вътре в лентата, не само при ResizeObserver.
+    if (headerBar && typeof MutationObserver === 'function') {
+        const boardNameMO = new MutationObserver(fitBoardName);
+        boardNameMO.observe(headerBar, {
+            childList: true, subtree: true, characterData: true,
+            attributes: true, attributeFilter: ['style', 'class']
+        });
+        win.boardNameMO = boardNameMO;
+    }
+    fitBoardName();
+    // Хиксът е в отделна клетка и винаги се вижда; редът с останалите бутони се плъзга
+    // хоризонтално, когато няма място (собственик, 26.12.2026). С пръст това е естественият
+    // скрол на реда (touch-action: pan-x в style.css, без видим скролбар); тук се добавят
+    // колелцето на мишката (вертикално въртене мести реда настрани) и влачене с мишка.
+    const headerButtonsEl = headerBar ? headerBar.querySelector(':scope > .modal-header-buttons') : null;
+    if (headerButtonsEl) {
+        const headerButtonsOverflow = () => headerButtonsEl.scrollWidth > headerButtonsEl.clientWidth + 1;
+        headerButtonsEl.addEventListener('wheel', (e) => {
+            if (!headerButtonsOverflow()) return;
+            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            if (!delta) return;
+            e.preventDefault();
+            headerButtonsEl.scrollLeft += delta;
+        }, { passive: false });
+        let btnDrag = null;
+        let btnDragged = false;
+        headerButtonsEl.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0 || !headerButtonsOverflow()) return;
+            btnDrag = { x: e.clientX, scrollLeft: headerButtonsEl.scrollLeft };
+            btnDragged = false;
+        });
+        headerButtonsEl.addEventListener('pointermove', (e) => {
+            if (!btnDrag) return;
+            const dx = e.clientX - btnDrag.x;
+            if (!btnDragged && Math.abs(dx) < 5) return;
+            btnDragged = true;
+            headerButtonsEl.scrollLeft = btnDrag.scrollLeft - dx;
+        });
+        const endBtnDrag = () => { btnDrag = null; };
+        headerButtonsEl.addEventListener('pointerup', endBtnDrag);
+        headerButtonsEl.addEventListener('pointercancel', endBtnDrag);
+        // Влаченето не е натискане: кликът след него не стига до бутона под мишката.
+        headerButtonsEl.addEventListener('click', (e) => {
+            if (!btnDragged) return;
+            btnDragged = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+    }
     measureHeader();
     // Първото мерене може да хване лентата преди шрифтовете и редовете да са се наместили (тогава тя
     // е по-ниска, отколкото ще остане). Затова се мери пак в следващия кадър, когато оформлението е
