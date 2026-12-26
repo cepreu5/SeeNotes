@@ -25669,6 +25669,28 @@ function nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, t
     return { formatString: merged.map(f => JSON.stringify(f)).join('|'), allDerived };
 }
 
+// Тялото за показване след '|': интервалите и ПЪРВИЯТ нов ред след чертата са само
+// форматиране на разделителя (заглавие| + нов ред + текст = текстът започва веднага).
+// Всеки следващ празен ред е сложен умишлено от потребителя и се запазва: заглавие| +
+// нов ред + празен ред + текст показва празен ред между заглавието и текста. lead е
+// колко знака са изрязани от началото, за да се смъкнат границите на форматите точно.
+function nmPipeBodyForDisplay(afterPipe) {
+    const src = String(afterPipe || '');
+    const separator = /^[ \t]*(?:\r?\n)?/.exec(src)[0];
+    let lead = separator.length;
+    let body = src.slice(lead);
+    // Интервали пред първия текст на реда са форматиране; ако редът е празен, те са
+    // част от умишления празен ред и остават.
+    if (!/^[ \t]*\r?\n/.test(body)) {
+        const spaces = /^[ \t]+/.exec(body);
+        if (spaces) {
+            lead += spaces[0].length;
+            body = body.slice(spaces[0].length);
+        }
+    }
+    return { text: body.replace(/\s+$/, ''), lead };
+}
+
 /**
  * Унифицирана функция за форматиране и рендиране на съдържанието на бележка.
  * Използва се напълно еднакво както в модала за преглед, така и на картичките в борда.
@@ -25685,11 +25707,12 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
     const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(rawContent) : rawContent.indexOf('|');
     const noTitleSplit = !!(opts && opts.noTitleSplit);
     if (pipeIndex !== -1 && !noTitleSplit) {
-        // Тялото е откъсът след чертата без интервалите пред него — същият откъс, който картата
+        // Тялото е откъсът след чертата без форматирането на разделителя (интервали и първия
+        // нов ред), но с умишлените празни редове след него — същият откъс, който картата
         // показва, за да съвпадат координатите на форматите в двата изгледа.
-        const rawBodyFull = rawContent.substring(pipeIndex + 1);
-        const leadWs = rawBodyFull.length - rawBodyFull.replace(/^\s+/, '').length;
-        const rawBody = rawBodyFull.slice(leadWs);
+        const pipeBody = nmPipeBodyForDisplay(rawContent.substring(pipeIndex + 1));
+        const leadWs = pipeBody.lead;
+        const rawBody = pipeBody.text;
         // Границите са спрямо текста преди чертата: смъкват се с изрязаното заглавие и интервала
         // след чертата (b5.77, картата показва същото изрязано тяло, за да съвпадат координатите).
         // Заглавието взима и форматите си от text_span, ако '|' е сложена на ръка и те не са
@@ -28903,11 +28926,14 @@ async function createNoteElement(noteContent) {
             displayContent = fileContent;
         } else if (pipeIndex !== -1) {
             noteTitle = fileContent.substring(0, pipeIndex).trim();
-            displayContent = fileContent.substring(pipeIndex + 1).trim();
-            // Колко текст е изрязан пред показаното тяло: заглавието и интервала след чертата. Толкова
-            // се смъкват и границите на форматите, защото те сочат текста преди чертата (b5.77).
-            const afterPipe = fileContent.substring(pipeIndex + 1);
-            pipeBodyStart = pipeIndex + (afterPipe.length - afterPipe.replace(/^\s+/, '').length) + 1;
+            // Само форматирането на разделителя се маха (интервали и първият нов ред след
+            // чертата); умишлен празен ред след него остава и на картата.
+            const pipeBody = nmPipeBodyForDisplay(fileContent.substring(pipeIndex + 1));
+            displayContent = pipeBody.text;
+            // Колко текст е изрязан пред показаното тяло: заглавието и форматирането на
+            // разделителя след чертата. Толкова се смъкват и границите на форматите, защото
+            // те сочат текста преди чертата (b5.77).
+            pipeBodyStart = pipeIndex + pipeBody.lead + 1;
             isPipeBodyContent = true;
             pipeTitleRaw = fileContent.substring(0, pipeIndex);
             const mergedTitle = nmMergedTitleFormatString(titleSpan, textSpan, pipeIndex, pipeTitleRaw);
@@ -29296,7 +29322,11 @@ async function createNoteElement(noteContent) {
         // Тялото след разделителя '|' е самостоятелно: черта в него не дели нищо повече (b5.76).
         contentEl.innerHTML = getFormattedNoteHtml(contentForPreview, formatSource, titleFormatSource, isForModal, noteListMeasureEl, isPipeBodyContent ? { noTitleSplit: true } : undefined);
         hydrateInlineImages(contentEl); // вградените картинки (type=8) влизат в рамките си
-        setNoteCheckboxSource(contentEl, rawOffset !== -1 ? rawOffset : null, rawOffset + String(contentForPreview || '').length);
+        // При тяло след '|' началото му е известно точно (pipeBodyStart); търсенето на
+        // показаното тяло в целия текст може да намери по-ранно съвпадение, особено когато
+        // тялото започва с умишлен празен ред.
+        const sourceStart = isPipeBodyContent && pipeBodyStart > 0 ? pipeBodyStart : (rawOffset !== -1 ? rawOffset : null);
+        setNoteCheckboxSource(contentEl, sourceStart, sourceStart === null ? String(contentForPreview || '').length : sourceStart + String(contentForPreview || '').length);
     };
     if (isHiddenNote) {
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
