@@ -774,5 +774,6 @@
   "noteLinkFilterPlaceholder": "Filter by title…",
   "noteLinkListEmpty": "No notes with a title.",
   "noteLinkListNoMatch": "No match.",
-  "noteLinkOpen": "Open the note"
+  "noteLinkOpen": "Open the note",
+  "kbNoScheme": "No keyboard scheme loaded"
 }

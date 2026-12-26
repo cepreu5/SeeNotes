@@ -774,5 +774,6 @@
   "noteLinkFilterPlaceholder": "Филтриране по заглавие…",
   "noteLinkListEmpty": "Няма бележки със заглавие.",
   "noteLinkListNoMatch": "Няма съвпадение.",
-  "noteLinkOpen": "Отвори бележката"
+  "noteLinkOpen": "Отвори бележката",
+  "kbNoScheme": "Няма заредена схема"
 }
