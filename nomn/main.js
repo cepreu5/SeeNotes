@@ -5517,10 +5517,237 @@ async function deleteImageFileFromImages(name, driveIds, report) {
 }
 
 /**
+ * Ползва ли се файлът още от някого, след като записите на триещата се бележка вече са махнати
+ * от mediaData: друг media запис със същото име или същия Drive id, вградена снимка (type=8) в
+ * която и да е бележка в allNotesData — включително кошчето (status=1): бележка в кошчето се
+ * възстановява и снимката ѝ трябва да я чака, файлът пада чак при окончателното ѝ триене — или
+ * фон на борд. Сергей (26.12.2026): файл-картинка се трие само когато не участва в нито един
+ * media запис; копията вече имат собствени файлове, но стари копия сочат файла на оригинала
+ * по име и не бива да го губят при триене на оригинала.
+ * @param {string} name - Голото име на файла.
+ * @param {string[]} driveIds - Drive id-тата, които щяха да се трият.
+ * @param {object} [excludeNote] - Бележката, от която файлът се маха в момента (нейната
+ *   вградена снимка още стои в текста и не бива да брои за ползвател).
+ * @returns {boolean} true, ако файлът трябва да остане.
+ */
+function mediaFileStillUsed(name, driveIds, excludeNote) {
+    const bare = (typeof inlineImageName === 'function' ? inlineImageName(name) : String(name || '')).toLowerCase();
+    const ids = new Set((driveIds || []).map(id => String(id || '').trim()).filter(Boolean));
+    for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
+        if (!m) continue;
+        if (bare && typeof inlineImageName === 'function'
+            && inlineImageName(m.path).toLowerCase() === bare) return true;
+        if (m.pathGD && ids.has(String(m.pathGD))) return true;
+    }
+    for (const n of (Array.isArray(allNotesData) ? allNotesData : [])) {
+        if (!n) continue;
+        if (excludeNote && ((excludeNote.gdid && String(n.gdid || '') === String(excludeNote.gdid))
+            || (excludeNote.id !== undefined && excludeNote.id !== null && String(n.id) === String(excludeNote.id)
+                && !(excludeNote.gdid && n.gdid && String(n.gdid) !== String(excludeNote.gdid))))) continue;
+        for (const used of noteInlineImageNames(n)) {
+            if (bare && used.toLowerCase() === bare) return true;
+        }
+    }
+    for (const b of (Array.isArray(boardsData) ? boardsData : [])) {
+        if (!b || !b.backpath) continue;
+        const back = String(b.backpath);
+        if (ids.has(back)) return true;
+        if (bare && typeof inlineImageName === 'function'
+            && inlineImageName(back).toLowerCase() === bare) return true;
+    }
+    return false;
+}
+
+/**
+ * Собствени media файлове за копие на бележка (Сергей, 26.12.2026): досега копието сочеше
+ * същия файл по име (type=8 paramstring) и го показваше, защото файлът съществува в Drive;
+ * изтриването на оригинала отнасяше и картинката на копието. Сега за всяка вградена снимка и
+ * прикачен файл на оригинала се прави собствен файл със собствено име (Drive копие през
+ * copyGDriveFile и/или локално копие в папката на типа), paramstring/imgbase се пренасочват
+ * към новото име, а media записът на копието се създава по същия път като при прикачване
+ * (чакаща плочка + linkPendingAttachmentInBackground, щом копието получи gdid при запис).
+ * Ако някой файл не се копира, връща false и вече копираните се почистват: копието не сочи
+ * мълчаливо чужд файл и не губи снимка без предупреждение — извикващият спира копирането.
+ * @param {object} noteCopy - Копието (с вече дадено ново числово id).
+ * @param {object} original - Оригиналната бележка.
+ * @returns {Promise<boolean>} true, ако всички файлове са копирани (или няма файлове).
+ */
+async function duplicateNoteMediaFiles(noteCopy, original) {
+    if (!noteCopy || !original) return true;
+    // Какво се копира: записите на оригинала (типове 1..4) + вградените снимки от текста,
+    // които може да нямат собствен запис (стари бележки). Едно име+тип = един файл.
+    const items = new Map();
+    const addItem = (rawName, type, record) => {
+        const name = typeof inlineImageName === 'function' ? inlineImageName(rawName) : String(rawName || '').trim();
+        const t = [1, 2, 3, 4].includes(Number(type)) ? Number(type) : 1;
+        if (!name) return;
+        const key = t + '|' + name.toLowerCase();
+        const existing = items.get(key);
+        if (existing) {
+            if (!existing.record && record) existing.record = record;
+            return;
+        }
+        items.set(key, { oldName: name, type: t, record: record || null });
+    };
+    for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
+        if (m && mediaEntryBelongsToNote(m, original.gdid, original.id)) addItem(m.path, m.type, m);
+    }
+    for (const name of noteInlineImageNames(original)) {
+        const own = (Array.isArray(mediaData) ? mediaData : []).find(m => m
+            && mediaEntryBelongsToNote(m, original.gdid, original.id)
+            && typeof inlineImageName === 'function'
+            && inlineImageName(m.path).toLowerCase() === name.toLowerCase());
+        addItem(name, 1, own || null);
+    }
+    if (!items.size) return true;
+
+    const driveMode = typeof useGoogleDb !== 'undefined' && useGoogleDb;
+    let mainFolderId = null;
+    if (driveMode && !isOffline && typeof getFolderID === 'function') {
+        try { mainFolderId = await getFolderID(); } catch (e) { mainFolderId = null; }
+    }
+    const localWanted = localStorage.getItem('updateLocalFolder') === 'true'
+        || (typeof useLocalFolder !== 'undefined' && useLocalFolder);
+    let localHandle = null;
+    if (localWanted) {
+        localHandle = (typeof dirHandle !== 'undefined' && dirHandle) ? dirHandle : null;
+        if (!localHandle && typeof getDirectoryHandle === 'function'
+            && localStorage.getItem('useLocalDb') === 'true') {
+            try { localHandle = await getDirectoryHandle(); } catch (e) { localHandle = null; }
+        }
+    }
+
+    const renamed = new Map(); // старо име с малки букви -> ново име
+    const jobs = []; // готови копия: { newName, folderName, type, copiedId }
+    const cleanupCopied = async () => {
+        for (const job of jobs) {
+            if (job.copiedId && typeof deleteGDriveFileWithRetry === 'function') {
+                try { await deleteGDriveFileWithRetry(job.copiedId); } catch (e) { /* почистване при провал */ }
+            }
+            if (job.localCopied && localHandle) {
+                try {
+                    const fh = await localHandle.getDirectoryHandle(job.folderName, { create: false });
+                    await fh.removeEntry(job.newName);
+                } catch (e) { /* почистване при провал */ }
+            }
+        }
+    };
+
+    for (const item of items.values()) {
+        const folderName = (typeof ATTACHMENT_TYPE_FOLDERS !== 'undefined' && ATTACHMENT_TYPE_FOLDERS[item.type])
+            || mediaFolderFromPath(item.record && item.record.path) || 'Images';
+        const newName = nmUniqueAttachmentName(item.oldName);
+        // Източникът в Drive: id-то от записа на оригинала; вградена снимка без запис се
+        // разрешава по същия път, по който се показва (resolveInlineImageFile).
+        let sourceId = item.record && looksLikeDriveFileId(item.record.pathGD) ? String(item.record.pathGD) : '';
+        if (!sourceId && driveMode && !isOffline && typeof resolveInlineImageFile === 'function') {
+            try {
+                const resolved = await resolveInlineImageFile(item.oldName, { gdid: original.gdid, id: original.id });
+                if (resolved && resolved.status === 'ok' && resolved.fileId) sourceId = String(resolved.fileId);
+            } catch (e) { sourceId = ''; }
+        }
+        let copiedId = null;
+        if (sourceId && driveMode && !isOffline && mainFolderId && typeof copyGDriveFile === 'function') {
+            let targetFolderId = (typeof folderIds !== 'undefined' && folderIds[folderName])
+                || localStorage.getItem(`gdrive_folder_id_${folderName}`);
+            if (!targetFolderId && typeof createNewGDriveFolder === 'function') {
+                targetFolderId = await createNewGDriveFolder(folderName, mainFolderId);
+                if (targetFolderId) {
+                    folderIds[folderName] = targetFolderId;
+                    localStorage.setItem(`gdrive_folder_id_${folderName}`, targetFolderId);
+                }
+            }
+            if (targetFolderId) copiedId = await copyGDriveFile(sourceId, targetFolderId, newName);
+        }
+        // Локалното огледало: собствен файл и там, когато папката се поддържа.
+        let localCopied = false;
+        if (localHandle) {
+            try {
+                const fh = await localHandle.getDirectoryHandle(folderName, { create: false });
+                const srcFile = await (await fh.getFileHandle(item.oldName, { create: false })).getFile();
+                const writable = await (await fh.getFileHandle(newName, { create: true })).createWritable();
+                try { await writable.write(srcFile); } finally { await writable.close(); }
+                localCopied = true;
+            } catch (e) {
+                if (!(e && e.name === 'NotFoundError')) {
+                    console.warn(`[Copy] Локалното копие на ${item.oldName} не стана:`, e);
+                }
+            }
+        }
+        // В Drive режим копието трябва да има собствен файл в Drive; само локално копие не
+        // стига, защото записът в media.txt ще сочи файл, който го няма там.
+        const ok = driveMode ? !!copiedId : localCopied;
+        if (!ok) {
+            console.warn(`[Copy] Файлът ${item.oldName} не се копира за копието на бележката.`);
+            jobs.push({ newName, folderName, type: item.type, copiedId, localCopied });
+            await cleanupCopied();
+            return false;
+        }
+        renamed.set(item.oldName.toLowerCase(), newName);
+        jobs.push({ newName, folderName, type: item.type, copiedId, localCopied });
+    }
+
+    // Пренасочване на копието към новите имена: форматите type=8, imgbase и стария HTML маркер.
+    const renameParam = (paramstring) => {
+        const raw = String(paramstring || '');
+        const bare = typeof inlineImageName === 'function' ? inlineImageName(raw) : raw.trim();
+        const next = renamed.get(bare.toLowerCase());
+        if (!next) return paramstring;
+        const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+        return slash >= 0 ? raw.slice(0, slash + 1) + next : next;
+    };
+    for (const field of ['text_span', 'title_span', 'title_text_span']) {
+        const raw = noteCopy[field];
+        if (typeof raw !== 'string' || !raw) continue;
+        noteCopy[field] = raw.split('|').map(chunk => {
+            if (!chunk) return chunk;
+            let format = null;
+            try { format = JSON.parse(chunk); } catch (e) { return chunk; }
+            if (format && +format.type === 8) {
+                format.paramstring = renameParam(format.paramstring);
+                return JSON.stringify(format);
+            }
+            return chunk;
+        }).join('|');
+    }
+    if (noteCopy.uiState && typeof noteCopy.uiState === 'object' && !Array.isArray(noteCopy.uiState)
+        && noteCopy.uiState.imgbase && typeof noteCopy.uiState.imgbase === 'object') {
+        const imgbase = {};
+        for (const [name, base] of Object.entries(noteCopy.uiState.imgbase)) {
+            imgbase[renamed.get(String(name).toLowerCase()) || name] = base;
+        }
+        noteCopy.uiState = { ...noteCopy.uiState, imgbase };
+    }
+    if (typeof noteCopy.notetxt === 'string' && noteCopy.notetxt.includes('data-nm-file=')) {
+        noteCopy.notetxt = noteCopy.notetxt.replace(/data-nm-file="([^"]+)"/g,
+            (whole, name) => `data-nm-file="${renamed.get(String(name).toLowerCase()) || name}"`);
+    }
+
+    // Media записите на копието: чакаща плочка веднага, записът в media.txt — щом копието
+    // получи gdid при запис (същият път като при прикачване на нов файл).
+    for (const job of jobs) {
+        const pendingEntry = {
+            path: job.newName,
+            pathGD: job.copiedId || '',
+            type: job.type,
+            description: '',
+            _pending: true,
+            _blobUrl: ''
+        };
+        addPendingAttachment(noteCopy.id, pendingEntry);
+        linkPendingAttachmentInBackground(noteCopy.id, { name: job.newName }, job.folderName,
+            job.copiedId || '', pendingEntry, mainFolderId, job.newName, job.type)
+            .catch(e => console.error(`[Copy] Свързването на ${job.newName} се провали:`, e));
+    }
+    return true;
+}
+
+/**
  * Трие прикачените файлове на ОКОНЧАТЕЛНО изтрита бележка: всички записи в media.txt, които сочат
- * към нея, и файловете им - Drive копията по собственото им id и локалния Images/<име> винаги.
- * Без проверки дали друга бележка или фон на борд ползва същото име и без търсене по име в Drive:
- * собственикът изрично поиска само това. Вика се СЛЕД като бележката е махната от allNotesData, затова
+ * към нея, и файловете им - Drive копията по собственото им id и локалния Images/<име>.
+ * Файл се трие само ако вече не го ползва никой друг media запис/бележка (mediaFileStillUsed,
+ * Сергей 26.12.2026): старо копие, което сочи файла на оригинала по име, не го губи.
+ * По име в Drive не се търси. Вика се СЛЕД като бележката е махната от allNotesData, затова
  * текстът ѝ (за вградените снимки) идва подаден в opts.note. Не хвърля: провал тук не бива да превръща успешно
  * изтрита бележка в „не е изтрита".
  * @returns {Promise<{records:number, files:number}>} - за логване.
@@ -5576,8 +5803,13 @@ async function deleteNoteAttachmentFiles(noteGdid, noteId, opts = {}) {
         report.records++;
     }
 
-    // 3. Самите файлове в Images: Drive копията по id, локалният файл винаги.
+    // 3. Самите файлове в Images: Drive копията по id и локалният файл — но само ако файлът
+    //    вече не участва в нито един друг media запис и не го ползва друга бележка (вкл. кошче).
     for (const entry of files.values()) {
+        if (mediaFileStillUsed(entry.name, entry.driveIds, note)) {
+            console.log(`[Trash] ${entry.name} остава: ползва се от друг запис/бележка.`);
+            continue;
+        }
         await deleteImageFileFromImages(entry.name, entry.driveIds, report);
     }
     return report;
@@ -5640,6 +5872,9 @@ async function orphanMediaLocalCleanup(payload = {}) {
         }
         if (imagesHandle) {
             for (const name of imageNames) {
+                // Проверка и тук: файл, който още участва в media запис или вградена снимка
+                // на бележка (вкл. кошчето), не се трие, каквото и да е подал set.html.
+                if (mediaFileStillUsed(name, [], null)) continue;
                 try {
                     await imagesHandle.removeEntry(name);
                     row(`${INLINE_IMAGE_FOLDER}/${name}`, 'file', true, '');
@@ -17400,6 +17635,23 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             noteCopy.datemod = Date.now();
             noteCopy.isNewNote = true; // Mark as new for save logic
 
+            // Собствени media файлове за копието (Сергей, 26.12.2026): снимките и прикачените
+            // файлове се копират с нови имена, преди копието да се отвори. Ако някой файл не
+            // се копира, копирането спира с предупреждение и оригиналът остава отворен —
+            // копие, което сочи чужд файл по име, губи картинката при триене на оригинала.
+            noteDuplicateBtn.style.pointerEvents = 'none';
+            let mediaCopied = false;
+            try {
+                mediaCopied = await duplicateNoteMediaFiles(noteCopy, currentNoteObj);
+            } catch (e) {
+                console.warn('[Copy] Копирането на media файловете се провали:', e);
+            }
+            noteDuplicateBtn.style.pointerEvents = 'auto';
+            if (!mediaCopied) {
+                showToast(_('copyNoteMediaFailed'), 6000);
+                return;
+            }
+
             // Close original modal
             contentModal.classList.remove('visible');
 
@@ -27754,22 +28006,31 @@ async function nmDeleteNoteAttachment(tile, attachment) {
     }
 
     // 4. Самият файл: Drive копията по id-тата от записите (без повторения) и локалното копие в
-    //    папката на типа. Файл, който вече го няма, не е грешка.
-    if (updateGDriveNow) {
-        for (const fileId of driveIds) {
-            try { await deleteGDriveFileWithRetry(fileId); } catch (e) {
-                console.warn(`[Attach] ${fileName} (${fileId}) остана в Drive:`, e);
+    //    папката на типа. Файл, който вече го няма, не е грешка. Но файл, който още участва в
+    //    друг media запис или го ползва друга бележка (старо копие по име, бележка в кошчето),
+    //    НЕ се трие (Сергей, 26.12.2026) — маха се само записът на тази бележка.
+    const stillUsed = fileName
+        ? mediaFileStillUsed(fileName, [...driveIds], { gdid: noteGdid, id: noteId })
+        : false;
+    if (stillUsed) {
+        console.log(`[Attach] ${fileName} остава: ползва се от друг запис/бележка.`);
+    } else {
+        if (updateGDriveNow) {
+            for (const fileId of driveIds) {
+                try { await deleteGDriveFileWithRetry(fileId); } catch (e) {
+                    console.warn(`[Attach] ${fileName} (${fileId}) остана в Drive:`, e);
+                }
             }
         }
-    }
-    if (fileName) {
-        try { await nmDeleteLocalAttachmentCopy(fileName, type); } catch (e) {
-            console.warn(`[Attach] ${fileName} остана в локалната папка:`, e);
+        if (fileName) {
+            try { await nmDeleteLocalAttachmentCopy(fileName, type); } catch (e) {
+                console.warn(`[Attach] ${fileName} остана в локалната папка:`, e);
+            }
         }
-    }
-    // Кешовете на вградените снимки: иначе изтрит файл се показва до края на сесията.
-    try { forgetInlineImageCaches(fileName, [...driveIds]); } catch (e) {
-        console.warn('[Attach] Кешът на снимките не се изчисти:', e);
+        // Кешовете на вградените снимки: иначе изтрит файл се показва до края на сесията.
+        try { forgetInlineImageCaches(fileName, [...driveIds]); } catch (e) {
+            console.warn('[Attach] Кешът на снимките не се изчисти:', e);
+        }
     }
 
     // 5. Вградената снимка в текста: рамката ѝ не бива да остава празна.
@@ -32800,7 +33061,7 @@ async function attachFilesToModal(files, preferredNames) {
  * @param {string} folderId - Папката с данните, в която живее media.txt.
  * @param {string} [attachName] - Името, с което файлът е качен в Drive; то влиза и в media.txt.
  */
-async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, imageGdid, pendingEntry, folderId, attachName) {
+async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, imageGdid, pendingEntry, folderId, attachName, mediaTypeOverride) {
     // Записът в media.txt носи същото име като файла в Drive - по него текстът търси картинката.
     const fileName = attachName || (file && file.name) || '';
     // Маха се веднъж, дори когато пътят мине и през успеха, и през finally - иначе лентата се
@@ -32836,7 +33097,8 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
         }
 
         const maxMediaId = mediaData.reduce((max, m) => Math.max(max, +(m.id || 0)), 0);
-        const mediaTypeNum = fileType === 'Images' ? 1 : (fileType === 'Sound' ? 2 : (fileType === 'Video' ? 4 : 5));
+        const mediaTypeNum = [1, 2, 3, 4].includes(Number(mediaTypeOverride)) ? Number(mediaTypeOverride)
+            : (fileType === 'Images' ? 1 : (fileType === 'Sound' ? 2 : (fileType === 'Video' ? 4 : 5)));
         const mediaEntry = {
             datemod: Date.now(),
             description: '',
@@ -32848,10 +33110,15 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
             type: mediaTypeNum
         };
 
-        const mediaFileGdid = await createGDriveFile(folderId, 'media.txt', JSON.stringify(mediaEntry));
-        if (mediaFileGdid) {
-            mediaEntry.gdid = mediaFileGdid;
-            await updateGDriveFile(mediaFileGdid, JSON.stringify(mediaEntry));
+        // Без Drive файл (копие само в локалната папка) записът живее локално: памет + IndexedDB.
+        const mediaFileGdid = (folderId && imageGdid)
+            ? await createGDriveFile(folderId, 'media.txt', JSON.stringify(mediaEntry))
+            : null;
+        if (mediaFileGdid || !imageGdid) {
+            if (mediaFileGdid) {
+                mediaEntry.gdid = mediaFileGdid;
+                await updateGDriveFile(mediaFileGdid, JSON.stringify(mediaEntry));
+            }
             mediaData.push(mediaEntry);
             if (useIndexedDb) {
                 await bulkPutDB(MEDIA_STORE_NAME, [mediaEntry], true);
@@ -39988,7 +40255,11 @@ async function removeStarterBoardForArchiveLoad(folderId, boardsInStore = []) {
  */
 async function cleanupOrphanedImages() {
     if (isOffline || isLoadCancelled) return;
-    const mediaPaths = new Set(mediaData.map(m => m.path));
+    const mediaPaths = new Set(mediaData.map(m => String(m.path || '').toLowerCase()));
+    // Вградените снимки без media запис също пазят файла си, както и бележките в кошчето.
+    for (const n of (Array.isArray(allNotesData) ? allNotesData : [])) {
+        for (const name of noteInlineImageNames(n)) mediaPaths.add(name.toLowerCase());
+    }
     const mediaGdidPaths = new Set(mediaData.map(m => m.pathGD).filter(id => !!id));
     console.log(`[Cleanup] Starting orphaned images check. Known media files: ${mediaPaths.size}`);
     // --- ЛОКАЛНА ПАПКА ---
@@ -39998,7 +40269,7 @@ async function cleanupOrphanedImages() {
             if (imagesHandle) {
                 let deletedCount = 0;
                 for await (const entry of imagesHandle.values()) {
-                    if (entry.kind === 'file' && !mediaPaths.has(entry.name)) {
+                    if (entry.kind === 'file' && !mediaPaths.has(entry.name.toLowerCase())) {
                         if (entry.name.startsWith('.') || entry.name === 'media.txt') continue;
                         console.log(`[Cleanup-Local] Deleting orphaned file: ${entry.name}`);
                         await imagesHandle.removeEntry(entry.name);
@@ -40022,7 +40293,7 @@ async function cleanupOrphanedImages() {
                     const files = result.files || [];
                     let deletedCount = 0;
                     for (const file of files) {
-                        if (!mediaPaths.has(file.name) && !mediaGdidPaths.has(file.id)) {
+                        if (!mediaPaths.has(String(file.name || '').toLowerCase()) && !mediaGdidPaths.has(file.id)) {
                             console.log(`[Cleanup-GDrive] Deleting orphaned file: ${file.name} (${file.id})`);
                             if (typeof deleteGDriveFile === 'function') await deleteGDriveFile(file.id);
                             deletedCount++;
