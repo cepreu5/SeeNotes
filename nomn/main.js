@@ -12619,43 +12619,22 @@ function updateModalUiStateSaveUI() {
 function updateModalFooterDateVisibility(footerToolbar) {
     const footerDate = footerToolbar?.querySelector('.modal-note-footer');
     if (!footerDate) return;
-    const visibleButtons = Array.from(footerToolbar.children).filter((child) => {
-        return child !== footerDate && !child.classList.contains('modal-search-bar') && !child.hidden && getComputedStyle(child).display !== 'none';
+    // Датата се показва задължително (Сергей, 2026-12-26). Скрива се само ако на
+    // екрана реално се отчете презастъпване с бутон — припокриване на кутиите в
+    // действителното оформление, не по предварителна сметка на ширини: сметката
+    // беше твърде предпазлива и криеше датата, макар видимо да има място за нея.
+    footerDate.hidden = false;
+    const dateRect = footerDate.getBoundingClientRect();
+    if (dateRect.width <= 0 || dateRect.height <= 0) return;
+    const overlapsButton = Array.from(footerToolbar.children).some((child) => {
+        if (child === footerDate || child.classList.contains('modal-search-bar') || child.hidden) return false;
+        if (getComputedStyle(child).display === 'none') return false;
+        const r = child.getBoundingClientRect();
+        return r.width > 0 && r.height > 0
+            && Math.min(dateRect.right, r.right) - Math.max(dateRect.left, r.left) > 0.5
+            && Math.min(dateRect.bottom, r.bottom) - Math.max(dateRect.top, r.top) > 0.5;
     });
-    const toolbarStyle = getComputedStyle(footerToolbar);
-    const gap = Number.parseFloat(toolbarStyle.columnGap) || 0;
-    const horizontalPadding = (Number.parseFloat(toolbarStyle.paddingLeft) || 0) + (Number.parseFloat(toolbarStyle.paddingRight) || 0);
-    const availableWidth = Math.max(0, footerToolbar.clientWidth - horizontalPadding);
-    // Точни ширини: offsetWidth включва рамката на бутона; margin-ите се добавят, ако ги има.
-    const buttonsWidth = visibleButtons.reduce((total, button) => {
-        const style = getComputedStyle(button);
-        const margins = (Number.parseFloat(style.marginLeft) || 0) + (Number.parseFloat(style.marginRight) || 0);
-        return total + (button.offsetWidth || 40) + margins;
-    }, 0);
-    // Датата се мери наново всеки път, и когато е скрита (временно се показва в същия
-    // кадър, без рисуване): запомнената ширина остаряваше при смяна на съдържанието ѝ,
-    // а scrollWidth надхвърля реалната ширина, когато текстът е отрязан от max-width.
-    // Изключение: при същата ширина и същите бутони, при които датата вече е скрита
-    // заради пренасяне, не се мери отново, за да не трепти лентата.
-    const wrapKey = availableWidth + '|' + buttonsWidth + '|' + visibleButtons.length;
-    if (footerDate.hidden && footerDate.dataset.wrapKey === wrapKey) return;
-    if (footerDate.hidden) footerDate.hidden = false;
-    const dateWidth = footerDate.offsetWidth || 0;
-    const items = visibleButtons.length + (dateWidth > 0 ? 1 : 0);
-    const requiredWidth = dateWidth + buttonsWidth + (gap * Math.max(0, items - 1));
-    let hideDate = requiredWidth > availableWidth;
-    // Проверка по реалното оформление: ако бутоните въпреки сметката са на два реда,
-    // датата се крие. Ширината, при която това е станало, се помни, за да не се
-    // показва/крие датата на всяка проверка при същата ширина.
-    if (!hideDate && visibleButtons.length > 1) {
-        const tops = visibleButtons.map((button) => button.offsetTop);
-        if (Math.max(...tops) - Math.min(...tops) > 1) {
-            footerDate.dataset.wrapKey = wrapKey;
-            hideDate = true;
-        }
-    }
-    if (!hideDate) delete footerDate.dataset.wrapKey;
-    footerDate.hidden = hideDate;
+    footerDate.hidden = overlapsButton;
 }
 
 // Центриране на стрелката « / » спрямо бутоните (собственик, 26.12.2026: „центрирай ги
