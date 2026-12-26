@@ -4411,6 +4411,15 @@ body.selection-locked .note.active-selection-note .note-content {
     z-index: 2;
 }
 
+/* Глифът « / » стои в горната част на реда си; вътрешният span се измества от
+   centerScrollArrowGlyph в main.js, така че мастиленият център на знака да съвпадне
+   с центъра на бутоните (собственик, 26.12.2026). */
+.scroll-arrow-glyph {
+    display: block;
+    line-height: 1;
+    pointer-events: none;
+}
+
 .modal-header-scroll-arrow.visible {
     display: flex;
 }

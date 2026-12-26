@@ -12643,6 +12643,46 @@ function updateModalFooterDateVisibility(footerToolbar) {
 // побира, няма нито избледняване, нито стрелка. Тулбарът се пресъздава при всяко
 // рисуване на бележката, затова знакът се закача тук, където тулбарът се наблюдава
 // и за датата — старите стрелки в кутията се махат, за да не остават от предишен тулбар.
+
+// Центриране на стрелката « / » спрямо бутоните (собственик, 26.12.2026: „центрирай ги
+// вертикално спрямо другите бутони и на трите места“). Две неща местят знака от центъра:
+// лентата може да има асиметричен padding (долният тулбар 5px отгоре, 10px отдолу), затова
+// центърът се мери от реален бутон, не от лентата; и глифът « / » стои в горната част на
+// реда си (мастилото му е около x-height, над центъра на line box-а), затова вътрешният
+// span се измества надолу с толкова, колкото мастиленият му център е над центъра на реда —
+// измерено с canvas по действителния шрифт, не гадано число.
+function scrollArrowButtonCenterY(strip, parent, btnSelector) {
+    try {
+        const btn = btnSelector ? strip.querySelector(btnSelector) : strip.firstElementChild;
+        if (btn && parent) {
+            const br = btn.getBoundingClientRect();
+            const pr = parent.getBoundingClientRect();
+            if (br.height > 0) return (br.top + br.height / 2) - pr.top;
+        }
+    } catch (e) { /* пада към центъра на лентата */ }
+    return strip.offsetTop + strip.offsetHeight / 2;
+}
+
+function centerScrollArrowGlyph(arrow) {
+    try {
+        const span = arrow.firstElementChild;
+        if (!span) return;
+        const cs = getComputedStyle(arrow);
+        const canvas = centerScrollArrowGlyph._canvas || (centerScrollArrowGlyph._canvas = document.createElement('canvas'));
+        const ctx = canvas.getContext('2d');
+        ctx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+        const m = ctx.measureText(span.textContent);
+        const fontSize = parseFloat(cs.fontSize) || 34;
+        const fAsc = m.fontBoundingBoxAscent, fDesc = m.fontBoundingBoxDescent;
+        if (!(fAsc > 0) || m.actualBoundingBoxAscent === undefined) return;
+        // line-height: 1 — редът е fontSize висок, baseline-ът е на half-leading + fAsc отгоре.
+        const baselineFromTop = (fontSize - (fAsc + fDesc)) / 2 + fAsc;
+        const inkCenterFromTop = baselineFromTop - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+        const shift = fontSize / 2 - inkCenterFromTop;
+        if (isFinite(shift)) span.style.transform = 'translateY(' + shift.toFixed(1) + 'px)';
+    } catch (e) { /* знакът остава както е, центрирането не спира нищо */ }
+}
+
 function attachFooterScrollHint(footerToolbar) {
   try {
     if (!footerToolbar || footerToolbar._footerScrollHint) return;
@@ -12653,7 +12693,7 @@ function attachFooterScrollHint(footerToolbar) {
         const arrow = document.createElement('button');
         arrow.type = 'button';
         arrow.className = 'modal-footer-scroll-arrow ' + (dir < 0 ? 'ftr-arrow-left' : 'ftr-arrow-right');
-        arrow.textContent = glyph;
+        arrow.innerHTML = '<span class="scroll-arrow-glyph">' + glyph + '</span>';
         arrow.setAttribute('aria-hidden', 'true');
         arrow.tabIndex = -1;
         arrow.addEventListener('click', (e) => {
@@ -12662,6 +12702,7 @@ function attachFooterScrollHint(footerToolbar) {
             footerToolbar.scrollBy({ left: dir * Math.max(80, footerToolbar.clientWidth * 0.7), behavior: 'smooth' });
         });
         box.appendChild(arrow);
+        centerScrollArrowGlyph(arrow);
         return arrow;
     };
     const arrowLeft = makeArrow('«', -1);
@@ -12683,7 +12724,7 @@ function attachFooterScrollHint(footerToolbar) {
         if (canLeft || canRight) {
             box.style.setProperty('--ftr-btn-left', footerToolbar.offsetLeft + 'px');
             box.style.setProperty('--ftr-btn-right', (footerToolbar.offsetLeft + footerToolbar.offsetWidth) + 'px');
-            box.style.setProperty('--ftr-btn-cy', (footerToolbar.offsetTop + footerToolbar.offsetHeight / 2) + 'px');
+            box.style.setProperty('--ftr-btn-cy', scrollArrowButtonCenterY(footerToolbar, box, '.modal-footer-btn') + 'px');
         }
       } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
     };
@@ -15268,7 +15309,7 @@ function wireNoteWindow(win) {
         if (canLeft || canRight) {
             headerBar.style.setProperty('--hdr-btn-left', headerButtonsEl.offsetLeft + 'px');
             headerBar.style.setProperty('--hdr-btn-right', (headerButtonsEl.offsetLeft + headerButtonsEl.offsetWidth) + 'px');
-            headerBar.style.setProperty('--hdr-btn-cy', (headerButtonsEl.offsetTop + headerButtonsEl.offsetHeight / 2) + 'px');
+            headerBar.style.setProperty('--hdr-btn-cy', scrollArrowButtonCenterY(headerButtonsEl, headerBar, 'button') + 'px');
         }
       } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
     };
@@ -15277,7 +15318,7 @@ function wireNoteWindow(win) {
             const arrow = document.createElement('button');
             arrow.type = 'button';
             arrow.className = 'modal-header-scroll-arrow ' + (dir < 0 ? 'hdr-arrow-left' : 'hdr-arrow-right');
-            arrow.textContent = glyph;
+            arrow.innerHTML = '<span class="scroll-arrow-glyph">' + glyph + '</span>';
             arrow.setAttribute('aria-hidden', 'true');
             arrow.tabIndex = -1;
             arrow.addEventListener('click', (e) => {
@@ -15286,6 +15327,7 @@ function wireNoteWindow(win) {
                 headerButtonsEl.scrollBy({ left: dir * Math.max(80, headerButtonsEl.clientWidth * 0.7), behavior: 'smooth' });
             });
             headerBar.appendChild(arrow);
+            centerScrollArrowGlyph(arrow);
             return arrow;
         };
         headerArrowLeft = makeHeaderArrow('«', -1);
@@ -34984,7 +35026,7 @@ function attachModalEditScrollHint(toolbar, headerToolbar) {
         const arrow = document.createElement('button');
         arrow.type = 'button';
         arrow.className = 'modal-edit-scroll-arrow ' + (dir < 0 ? 'edit-arrow-left' : 'edit-arrow-right');
-        arrow.textContent = glyph;
+        arrow.innerHTML = '<span class="scroll-arrow-glyph">' + glyph + '</span>';
         arrow.setAttribute('aria-hidden', 'true');
         arrow.tabIndex = -1;
         // Like the strip's own buttons: pressing the arrow must not take the caret away.
@@ -34995,6 +35037,7 @@ function attachModalEditScrollHint(toolbar, headerToolbar) {
             toolbar.scrollBy({ left: dir * Math.max(80, toolbar.clientWidth * 0.7), behavior: 'smooth' });
         });
         headerToolbar.appendChild(arrow);
+        centerScrollArrowGlyph(arrow);
         return arrow;
     };
     const arrowLeft = makeArrow('«', -1);
@@ -35017,11 +35060,7 @@ function attachModalEditScrollHint(toolbar, headerToolbar) {
             headerToolbar.style.setProperty('--edit-btn-left', toolbar.offsetLeft + 'px');
             headerToolbar.style.setProperty('--edit-btn-right', (toolbar.offsetLeft + toolbar.offsetWidth) + 'px');
             // Centre on the buttons, not on the strip: the strip carries padding below them.
-            const firstBtn = toolbar.firstElementChild;
-            const cy = firstBtn
-                ? firstBtn.offsetTop + firstBtn.offsetHeight / 2
-                : toolbar.offsetTop + toolbar.offsetHeight / 2;
-            headerToolbar.style.setProperty('--edit-btn-cy', cy + 'px');
+            headerToolbar.style.setProperty('--edit-btn-cy', scrollArrowButtonCenterY(toolbar, headerToolbar, 'button') + 'px');
         }
       } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
     };
