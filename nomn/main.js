@@ -14965,6 +14965,7 @@ function setNoteKeyboardDock(win, on) {
         win.kbInsetSeen = false;
         win.kbVisibleLast = 0;
     }
+    updateTempKbDebug(el); // TEMP-KB-DEBUG
 }
 
 // Колко високо е мястото, което се вижда над клавиатурата. visualViewport знае точния отговор, докато
@@ -15013,6 +15014,49 @@ function applyNoteKeyboardGeometry(el) {
     const top = vv ? Math.round(vv.offsetTop || 0) : 0;
     el.style.setProperty('--nw-kb-top', top + 'px');
     el.style.setProperty('--nw-kb-visible', noteKeyboardVisibleHeight() + 'px');
+    updateTempKbDebug(el); // TEMP-KB-DEBUG
+}
+
+// TEMP-KB-DEBUG (b5.166, временно измерване за дупката над клавиатурата, собственик, 26.12.2026):
+// малък ред най-горе на екрана с измерените стойности при вдигната бележка, за скрийншот от
+// телефона. Маха се заедно с извикванията updateTempKbDebug и стила .temp-kb-debug в style.css.
+let tempKbDebugTimer = 0;
+function updateTempKbDebug(el) {
+    let dbg = document.querySelector('.temp-kb-debug');
+    if (!el || !el.classList.contains('note-window-kb-top')) {
+        if (dbg) dbg.remove();
+        return;
+    }
+    if (!dbg) {
+        dbg = document.createElement('div');
+        dbg.className = 'temp-kb-debug';
+        document.body.appendChild(dbg);
+    }
+    const render = () => {
+        if (!el.classList.contains('note-window-kb-top')) { dbg.remove(); return; }
+        const vv = window.visualViewport;
+        const box = el.querySelector('.modal-content-box');
+        const r = box ? box.getBoundingClientRect() : { height: 0, top: 0, bottom: 0 };
+        const body = el.querySelector('.nw-modal-body');
+        const vvH = vv ? Math.round(vv.height) : -1;
+        const vvTop = vv ? Math.round(vv.offsetTop || 0) : -1;
+        const gap = vv ? Math.round((vv.offsetTop + vv.height) - (r.bottom + window.scrollY)) : -1;
+        dbg.textContent =
+            'vvH=' + vvH + ' vvTop=' + vvTop + ' innerH=' + window.innerHeight +
+            ' varVis=' + (el.style.getPropertyValue('--nw-kb-visible') || '-') +
+            ' varTop=' + (el.style.getPropertyValue('--nw-kb-top') || '-') +
+            ' boxH=' + Math.round(r.height) + ' boxTop=' + Math.round(r.top) +
+            ' boxBot=' + Math.round(r.bottom) + ' gap=' + gap +
+            ' exp=' + (body ? body.dataset.isExpanded : '?') +
+            ' bar=' + (document.body.classList.contains('open-notes-bar-visible') ? 1 : 0) +
+            ' fullH=' + noteKeyboardFullHeight +
+            ' dpr=' + window.devicePixelRatio + ' scrH=' + screen.height +
+            ' scrollY=' + Math.round(window.scrollY);
+    };
+    requestAnimationFrame(render);
+    // И след анимацията на клавиатурата, ако финалният размер дойде без събитие.
+    clearTimeout(tempKbDebugTimer);
+    tempKbDebugTimer = setTimeout(render, 500);
 }
 
 function noteKeyboardTrackFullHeight() {
@@ -15046,6 +15090,7 @@ function applyNoteKeyboardVisibleHeight(el) {
     const held = box ? Math.round(box.getBoundingClientRect().height) : 0;
     if (held > 0) el.style.setProperty('--nw-kb-visible', held + 'px');
     else el.style.removeProperty('--nw-kb-visible');
+    updateTempKbDebug(el); // TEMP-KB-DEBUG
 }
 
 function noteKeyboardFocusInside(el) {

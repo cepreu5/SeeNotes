@@ -5728,6 +5728,23 @@ body.selection-locked .note.active-selection-note .note-content {
     max-width: 100% !important;
 }
 
+/* TEMP-KB-DEBUG (b5.166): временно измерване за дупката над клавиатурата - ред с числа най-горе
+   на екрана при вдигната бележка, за скрийншот. Маха се заедно с updateTempKbDebug в main.js. */
+.temp-kb-debug {
+    position: fixed;
+    top: 2px;
+    left: 2px;
+    right: 2px;
+    z-index: 2147483647;
+    padding: 4px 6px;
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    font: 11px/1.5 monospace;
+    white-space: normal;
+    word-break: break-all;
+    pointer-events: none;
+}
+
 /* The quiet trace after a background sync took the new text in, and the question when it could not. */
 .note-window-sync-trace {
     position: absolute;
