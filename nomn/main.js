@@ -5522,8 +5522,8 @@ async function deleteImageFileFromImages(name, driveIds, report) {
  * която и да е бележка в allNotesData — включително кошчето (status=1): бележка в кошчето се
  * възстановява и снимката ѝ трябва да я чака, файлът пада чак при окончателното ѝ триене — или
  * фон на борд. Сергей (26.12.2026): файл-картинка се трие само когато не участва в нито един
- * media запис; копията вече имат собствени файлове, но стари копия сочат файла на оригинала
- * по име и не бива да го губят при триене на оригинала.
+ * media запис; копието има собствен media запис, който сочи същия файл като оригинала
+ * (без физическо копие на снимката), и не бива да го губи при триене на оригинала.
  * @param {string} name - Голото име на файла.
  * @param {string[]} driveIds - Drive id-тата, които щяха да се трият.
  * @param {object} [excludeNote] - Бележката, от която файлът се маха в момента (нейната
@@ -5559,23 +5559,22 @@ function mediaFileStillUsed(name, driveIds, excludeNote) {
 }
 
 /**
- * Собствени media файлове за копие на бележка (Сергей, 26.12.2026): досега копието сочеше
- * същия файл по име (type=8 paramstring) и го показваше, защото файлът съществува в Drive;
- * изтриването на оригинала отнасяше и картинката на копието. Сега за всяка вградена снимка и
- * прикачен файл на оригинала се прави собствен файл със собствено име (Drive копие през
- * copyGDriveFile и/или локално копие в папката на типа), paramstring/imgbase се пренасочват
- * към новото име, а media записът на копието се създава по същия път като при прикачване
- * (чакаща плочка + linkPendingAttachmentInBackground, щом копието получи gdid при запис).
- * Ако някой файл не се копира, връща false и вече копираните се почистват: копието не сочи
- * мълчаливо чужд файл и не губи снимка без предупреждение — извикващият спира копирането.
+ * Собствени media записи за копие на бележка (Сергей, 26.12.2026): физическо копие на
+ * снимката/файла НЕ се прави — Х копия на една и съща снимка не е ефективно. Копието
+ * получава собствен media запис, който сочи същия файл (същото име и Drive id) като
+ * оригинала; paramstring/imgbase остават с оригиналното име. Файлът се трие едва когато
+ * нито един media запис/бележка вече не сочи към него (mediaFileStillUsed) — точно затова
+ * проверката при триене е смислена. Media записът на копието се създава по същия път като
+ * при прикачване (чакаща плочка + linkPendingAttachmentInBackground, щом копието получи
+ * gdid при запис). Нищо тук не спира копирането: няма файл за копиране, значи няма и
+ * неуспешно копиране в Drive.
  * @param {object} noteCopy - Копието (с вече дадено ново числово id).
  * @param {object} original - Оригиналната бележка.
- * @returns {Promise<boolean>} true, ако всички файлове са копирани (или няма файлове).
  */
 async function duplicateNoteMediaFiles(noteCopy, original) {
-    if (!noteCopy || !original) return true;
-    // Какво се копира: записите на оригинала (типове 1..4) + вградените снимки от текста,
-    // които може да нямат собствен запис (стари бележки). Едно име+тип = един файл.
+    if (!noteCopy || !original) return;
+    // Какво се споделя: записите на оригинала (типове 1..4) + вградените снимки от текста,
+    // които може да нямат собствен запис (стари бележки). Едно име+тип = един запис.
     const items = new Map();
     const addItem = (rawName, type, record) => {
         const name = typeof inlineImageName === 'function' ? inlineImageName(rawName) : String(rawName || '').trim();
@@ -5587,7 +5586,7 @@ async function duplicateNoteMediaFiles(noteCopy, original) {
             if (!existing.record && record) existing.record = record;
             return;
         }
-        items.set(key, { oldName: name, type: t, record: record || null });
+        items.set(key, { name, type: t, record: record || null });
     };
     for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
         if (m && mediaEntryBelongsToNote(m, original.gdid, original.id)) addItem(m.path, m.type, m);
@@ -5599,147 +5598,42 @@ async function duplicateNoteMediaFiles(noteCopy, original) {
             && inlineImageName(m.path).toLowerCase() === name.toLowerCase());
         addItem(name, 1, own || null);
     }
-    if (!items.size) return true;
+    if (!items.size) return;
 
     const driveMode = typeof useGoogleDb !== 'undefined' && useGoogleDb;
     let mainFolderId = null;
     if (driveMode && !isOffline && typeof getFolderID === 'function') {
         try { mainFolderId = await getFolderID(); } catch (e) { mainFolderId = null; }
     }
-    const localWanted = localStorage.getItem('updateLocalFolder') === 'true'
-        || (typeof useLocalFolder !== 'undefined' && useLocalFolder);
-    let localHandle = null;
-    if (localWanted) {
-        localHandle = (typeof dirHandle !== 'undefined' && dirHandle) ? dirHandle : null;
-        if (!localHandle && typeof getDirectoryHandle === 'function'
-            && localStorage.getItem('useLocalDb') === 'true') {
-            try { localHandle = await getDirectoryHandle(); } catch (e) { localHandle = null; }
-        }
-    }
-
-    const renamed = new Map(); // старо име с малки букви -> ново име
-    const jobs = []; // готови копия: { newName, folderName, type, copiedId }
-    const cleanupCopied = async () => {
-        for (const job of jobs) {
-            if (job.copiedId && typeof deleteGDriveFileWithRetry === 'function') {
-                try { await deleteGDriveFileWithRetry(job.copiedId); } catch (e) { /* почистване при провал */ }
-            }
-            if (job.localCopied && localHandle) {
-                try {
-                    const fh = await localHandle.getDirectoryHandle(job.folderName, { create: false });
-                    await fh.removeEntry(job.newName);
-                } catch (e) { /* почистване при провал */ }
-            }
-        }
-    };
 
     for (const item of items.values()) {
         const folderName = (typeof ATTACHMENT_TYPE_FOLDERS !== 'undefined' && ATTACHMENT_TYPE_FOLDERS[item.type])
             || mediaFolderFromPath(item.record && item.record.path) || 'Images';
-        const newName = nmUniqueAttachmentName(item.oldName);
-        // Източникът в Drive: id-то от записа на оригинала; вградена снимка без запис се
-        // разрешава по същия път, по който се показва (resolveInlineImageFile).
+        // Същият файл като на оригинала: Drive id-то идва от записа му; вградена снимка без
+        // запис се разрешава по същия път, по който се показва (resolveInlineImageFile), за
+        // да сочи и новият запис същия Drive файл. Ако не се разреши (офлайн/липсва), записът
+        // пак се създава по име — снимката се показва по име, а проверката при триене пази
+        // файла и по име, и през type=8 в текста на копието.
         let sourceId = item.record && looksLikeDriveFileId(item.record.pathGD) ? String(item.record.pathGD) : '';
         if (!sourceId && driveMode && !isOffline && typeof resolveInlineImageFile === 'function') {
             try {
-                const resolved = await resolveInlineImageFile(item.oldName, { gdid: original.gdid, id: original.id });
+                const resolved = await resolveInlineImageFile(item.name, { gdid: original.gdid, id: original.id });
                 if (resolved && resolved.status === 'ok' && resolved.fileId) sourceId = String(resolved.fileId);
             } catch (e) { sourceId = ''; }
         }
-        let copiedId = null;
-        if (sourceId && driveMode && !isOffline && mainFolderId && typeof copyGDriveFile === 'function') {
-            let targetFolderId = (typeof folderIds !== 'undefined' && folderIds[folderName])
-                || localStorage.getItem(`gdrive_folder_id_${folderName}`);
-            if (!targetFolderId && typeof createNewGDriveFolder === 'function') {
-                targetFolderId = await createNewGDriveFolder(folderName, mainFolderId);
-                if (targetFolderId) {
-                    folderIds[folderName] = targetFolderId;
-                    localStorage.setItem(`gdrive_folder_id_${folderName}`, targetFolderId);
-                }
-            }
-            if (targetFolderId) copiedId = await copyGDriveFile(sourceId, targetFolderId, newName);
-        }
-        // Локалното огледало: собствен файл и там, когато папката се поддържа.
-        let localCopied = false;
-        if (localHandle) {
-            try {
-                const fh = await localHandle.getDirectoryHandle(folderName, { create: false });
-                const srcFile = await (await fh.getFileHandle(item.oldName, { create: false })).getFile();
-                const writable = await (await fh.getFileHandle(newName, { create: true })).createWritable();
-                try { await writable.write(srcFile); } finally { await writable.close(); }
-                localCopied = true;
-            } catch (e) {
-                if (!(e && e.name === 'NotFoundError')) {
-                    console.warn(`[Copy] Локалното копие на ${item.oldName} не стана:`, e);
-                }
-            }
-        }
-        // В Drive режим копието трябва да има собствен файл в Drive; само локално копие не
-        // стига, защото записът в media.txt ще сочи файл, който го няма там.
-        const ok = driveMode ? !!copiedId : localCopied;
-        if (!ok) {
-            console.warn(`[Copy] Файлът ${item.oldName} не се копира за копието на бележката.`);
-            jobs.push({ newName, folderName, type: item.type, copiedId, localCopied });
-            await cleanupCopied();
-            return false;
-        }
-        renamed.set(item.oldName.toLowerCase(), newName);
-        jobs.push({ newName, folderName, type: item.type, copiedId, localCopied });
-    }
-
-    // Пренасочване на копието към новите имена: форматите type=8, imgbase и стария HTML маркер.
-    const renameParam = (paramstring) => {
-        const raw = String(paramstring || '');
-        const bare = typeof inlineImageName === 'function' ? inlineImageName(raw) : raw.trim();
-        const next = renamed.get(bare.toLowerCase());
-        if (!next) return paramstring;
-        const slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
-        return slash >= 0 ? raw.slice(0, slash + 1) + next : next;
-    };
-    for (const field of ['text_span', 'title_span', 'title_text_span']) {
-        const raw = noteCopy[field];
-        if (typeof raw !== 'string' || !raw) continue;
-        noteCopy[field] = raw.split('|').map(chunk => {
-            if (!chunk) return chunk;
-            let format = null;
-            try { format = JSON.parse(chunk); } catch (e) { return chunk; }
-            if (format && +format.type === 8) {
-                format.paramstring = renameParam(format.paramstring);
-                return JSON.stringify(format);
-            }
-            return chunk;
-        }).join('|');
-    }
-    if (noteCopy.uiState && typeof noteCopy.uiState === 'object' && !Array.isArray(noteCopy.uiState)
-        && noteCopy.uiState.imgbase && typeof noteCopy.uiState.imgbase === 'object') {
-        const imgbase = {};
-        for (const [name, base] of Object.entries(noteCopy.uiState.imgbase)) {
-            imgbase[renamed.get(String(name).toLowerCase()) || name] = base;
-        }
-        noteCopy.uiState = { ...noteCopy.uiState, imgbase };
-    }
-    if (typeof noteCopy.notetxt === 'string' && noteCopy.notetxt.includes('data-nm-file=')) {
-        noteCopy.notetxt = noteCopy.notetxt.replace(/data-nm-file="([^"]+)"/g,
-            (whole, name) => `data-nm-file="${renamed.get(String(name).toLowerCase()) || name}"`);
-    }
-
-    // Media записите на копието: чакаща плочка веднага, записът в media.txt — щом копието
-    // получи gdid при запис (същият път като при прикачване на нов файл).
-    for (const job of jobs) {
         const pendingEntry = {
-            path: job.newName,
-            pathGD: job.copiedId || '',
-            type: job.type,
-            description: '',
+            path: item.name,
+            pathGD: sourceId,
+            type: item.type,
+            description: (item.record && item.record.description) || '',
             _pending: true,
             _blobUrl: ''
         };
         addPendingAttachment(noteCopy.id, pendingEntry);
-        linkPendingAttachmentInBackground(noteCopy.id, { name: job.newName }, job.folderName,
-            job.copiedId || '', pendingEntry, mainFolderId, job.newName, job.type)
-            .catch(e => console.error(`[Copy] Свързването на ${job.newName} се провали:`, e));
+        linkPendingAttachmentInBackground(noteCopy.id, { name: item.name }, folderName,
+            sourceId, pendingEntry, mainFolderId, item.name, item.type)
+            .catch(e => console.error(`[Copy] Свързването на ${item.name} се провали:`, e));
     }
-    return true;
 }
 
 /**
@@ -17635,21 +17529,13 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             noteCopy.datemod = Date.now();
             noteCopy.isNewNote = true; // Mark as new for save logic
 
-            // Собствени media файлове за копието (Сергей, 26.12.2026): снимките и прикачените
-            // файлове се копират с нови имена, преди копието да се отвори. Ако някой файл не
-            // се копира, копирането спира с предупреждение и оригиналът остава отворен —
-            // копие, което сочи чужд файл по име, губи картинката при триене на оригинала.
-            noteDuplicateBtn.style.pointerEvents = 'none';
-            let mediaCopied = false;
+            // Собствени media записи за копието (Сергей, 26.12.2026): без физическо копие
+            // на снимките/файловете — записът на копието сочи същия файл като оригинала,
+            // а файлът се трие едва когато никой запис вече не сочи към него.
             try {
-                mediaCopied = await duplicateNoteMediaFiles(noteCopy, currentNoteObj);
+                await duplicateNoteMediaFiles(noteCopy, currentNoteObj);
             } catch (e) {
-                console.warn('[Copy] Копирането на media файловете се провали:', e);
-            }
-            noteDuplicateBtn.style.pointerEvents = 'auto';
-            if (!mediaCopied) {
-                showToast(_('copyNoteMediaFailed'), 6000);
-                return;
+                console.warn('[Copy] Създаването на media записите на копието се провали:', e);
             }
 
             // Close original modal
