@@ -72,7 +72,10 @@ function renderVersionLabels() {
         if (!label) {
             label = document.createElement('span');
             label.className = 'app-version-label';
-            settingsTitle.appendChild(label);
+            // Версията стои преди бутончето „Обнови“ на същия ред.
+            const updateBtn = settingsTitle.querySelector('#version-update-btn');
+            if (updateBtn) settingsTitle.insertBefore(label, updateBtn);
+            else settingsTitle.appendChild(label);
         }
         label.textContent = version || '';
         settingsTitle.style.display = version ? '' : 'none';
@@ -30073,6 +30076,59 @@ async function handleWaitingWorker(worker) {
     }
     if (!applyWaitingWorker(worker)) showUpdateNotification(worker);
 }
+
+// Ръчно обновяване от Настройки (бутончето „Обнови“ на реда с версията):
+// същият механизъм като банера — чакащ нов worker се пуска със SKIP_WAITING,
+// а controllerchange презарежда страницата. Ако нов няма, казваме, че е актуална.
+async function manualVersionUpdate(btn) {
+    const restore = () => {
+        btn.disabled = false;
+        btn.textContent = typeof _ === 'function' ? _('updateVersionBtn') : 'Update';
+    };
+    btn.disabled = true;
+    btn.textContent = typeof _ === 'function' ? _('checkingForUpdate') : 'Checking for updates…';
+    try {
+        if (!('serviceWorker' in navigator)) throw new Error('no service worker');
+        const registration = await navigator.serviceWorker.getRegistration()
+            || await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+        const activate = (worker) => {
+            localStorage.removeItem('app_version_seen');
+            worker.postMessage({ type: 'SKIP_WAITING' });
+            // controllerchange презарежда; ако няма controller, презареждаме сами.
+            if (!navigator.serviceWorker.controller) setTimeout(() => window.location.reload(), 500);
+        };
+        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
+            activate(registration.waiting);
+            return;
+        }
+        await registration.update();
+        // Инсталирането може да продължи след update() — изчакваме чакащ worker.
+        for (let i = 0; i < 40 && !registration.waiting; i++) {
+            if (!registration.installing) break;
+            await new Promise(r => setTimeout(r, 250));
+        }
+        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
+            activate(registration.waiting);
+            return;
+        }
+        showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date');
+        restore();
+    } catch (e) {
+        console.warn('[SW] Ръчната проверка за обновяване не успя:', e);
+        showToast(typeof _ === 'function' ? _('updateCheckFailed') : 'Update check failed');
+        restore();
+    }
+}
+
+function initVersionUpdateButton() {
+    const btn = document.getElementById('version-update-btn');
+    if (!btn || btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    // stopPropagation: редът с версията в debug режим отваря share панела при докосване.
+    btn.addEventListener('click', (e) => { e.stopPropagation(); manualVersionUpdate(btn); });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initVersionUpdateButton);
+else initVersionUpdateButton();
 
 // --- Service Worker Registration ---
 if ('serviceWorker' in navigator) {
