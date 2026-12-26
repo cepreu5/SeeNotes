@@ -22944,6 +22944,7 @@ async function loadSettingsFromGDrive(silent = false) {
                 }
             });
             applySingleNoteModeSetting();
+            applyShowDatemodSetting();
             // One-click links решава как се рисуват котвите на борда. Ако профилът е променил тази
             // настройка, вече нарисуваните карти са от старата стойност (бордът се рисува преди
             // профила при старт) - затова се пре-рисуват, вместо да се обновява само менюто.
@@ -23758,6 +23759,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     setupFontSizeInput(modalFontSizeInput, 'modalFontSize', 16, (val) => modalBody.style.fontSize = `${val}px`);
     // Date
     showDatemodCheckbox.checked = localStorage.getItem('showDatemod') !== 'false'; // Default to true
+    document.body.classList.toggle('hide-datemod', !showDatemodCheckbox.checked);
     showDatemodCheckbox.addEventListener('change', () => {
         const isChecked = showDatemodCheckbox.checked;
         localStorage.setItem('showDatemod', isChecked);
@@ -30372,6 +30374,39 @@ async function waitingWorkerIsNewBuild(worker) {
     return waitingVersion !== activeVersion;
 }
 
+// Версията на сървъра: sw.js с уникален параметър и no-store, за да не отговори
+// HTTP кешът на браузъра (на лаптоп с дълго отворен таб проверката през
+// registration.update() може да върне „няма нов“, макар на сървъра да има).
+async function serverSwCacheName() {
+    try {
+        const res = await fetch('sw.js?cxcheck=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return null;
+        const m = /CACHE_NAME\s*=\s*'([^']*)'/.exec(await res.text());
+        return m ? m[1] : null;
+    } catch (e) { return null; }
+}
+
+// Чака чакащ worker до timeoutMs. Не се отказваме веднага, ако installing още е
+// null: update() може да се върне, преди браузърът да е сложил installing.
+async function waitForWaitingWorker(registration, timeoutMs) {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+        if (registration.waiting) return registration.waiting;
+        await new Promise(r => setTimeout(r, 250));
+    }
+    return registration.waiting || null;
+}
+
+// Настройката „Покажи дата на промяна/календар“: класът на body се прилага от
+// localStorage. Вика се и след зареждане на профила от Drive — иначе класът
+// остава от стойността при старта, а чекбоксът показва профилната, и датата на
+// картите е скрита, макар настройката да е включена.
+function applyShowDatemodSetting() {
+    document.body.classList.toggle('hide-datemod', localStorage.getItem('showDatemod') === 'false');
+    const cb = document.getElementById('show-datemod-checkbox');
+    if (cb) cb.checked = localStorage.getItem('showDatemod') !== 'false';
+}
+
 // Банерът за обновяване: на топ ниво, защото го вика handleWaitingWorker (вътре в load
 // handler-а не се виждаше от нея - ReferenceError: showUpdateNotification is not defined).
 // Function to show update notification as a persistent floating bar
@@ -30472,8 +30507,10 @@ async function manualVersionUpdate(btn) {
     btn.textContent = typeof _ === 'function' ? _('checkingForUpdate') : 'Checking for updates…';
     try {
         if (!('serviceWorker' in navigator)) throw new Error('no service worker');
-        const registration = await navigator.serviceWorker.getRegistration()
-            || await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+        // register() наново, не getRegistration(): така updateViaCache: 'none'
+        // със сигурност важи за регистрацията (стара регистрация отпреди тази
+        // опция пази своята и update() чете sw.js от HTTP кеша на браузъра).
+        let registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
         const activate = (worker) => {
             localStorage.removeItem('app_version_seen');
             worker.postMessage({ type: 'SKIP_WAITING' });
@@ -30485,14 +30522,34 @@ async function manualVersionUpdate(btn) {
             return;
         }
         await registration.update();
-        // Инсталирането може да продължи след update() — изчакваме чакащ worker.
-        for (let i = 0; i < 40 && !registration.waiting; i++) {
-            if (!registration.installing) break;
-            await new Promise(r => setTimeout(r, 250));
-        }
-        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
-            activate(registration.waiting);
+        let waiting = await waitForWaitingWorker(registration, 10000);
+        if (waiting && await waitingWorkerIsNewBuild(waiting)) {
+            activate(waiting);
             return;
+        }
+        // Браузърът казва „няма нов“, но сверяваме със сървъра: ако там версията
+        // е друга, регистрацията се прави с уникален адрес на скрипта — това
+        // гарантирано инсталира новия worker без hard refresh. При следващо
+        // зареждане register('sw.js') връща чистия адрес, а същата версия не
+        // показва банер (waitingWorkerIsNewBuild).
+        const serverVersion = await serverSwCacheName();
+        const activeVersion = navigator.serviceWorker.controller
+            ? await askServiceWorkerCacheName(navigator.serviceWorker.controller) : null;
+        if (serverVersion && activeVersion && serverVersion !== activeVersion) {
+            registration = await navigator.serviceWorker.register(
+                'sw.js?cxv=' + encodeURIComponent(serverVersion), { updateViaCache: 'none' });
+            waiting = await waitForWaitingWorker(registration, 10000);
+            if (waiting) {
+                activate(waiting);
+                return;
+            }
+            // Новият worker е станал активен направо (няма controller за стария):
+            // презареждането взима новата версия от неговия кеш.
+            if (registration.active && registration.active !== navigator.serviceWorker.controller) {
+                localStorage.removeItem('app_version_seen');
+                reloadForNewVersion();
+                return;
+            }
         }
         showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
         restore();
