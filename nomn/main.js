@@ -33827,12 +33827,18 @@ function showDictList(field, pos) {
             pick.addEventListener('click', () => {
                 overlay.classList.remove('show');
                 field.focus();
-                if (field.value.slice(pos, pos + 2) === '!!') noteEditReplace(field, pos, pos + 2, cxDictionary[code]);
+                if (field.value.slice(pos, pos + 2) === '!!') {
+                    const phrase = cxDictionary[code];
+                    const after = field.value[pos + 2] || '';
+                    if (after === ' ') noteEditReplace(field, pos, pos + 2, phrase, pos + phrase.length + 1);
+                    else if (/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(after)) noteEditReplace(field, pos, pos + 2, phrase);
+                    else noteEditReplace(field, pos, pos + 2, phrase + ' ');
+                }
             });
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'cx-dict-del';
-            del.textContent = '×';
+            del.innerHTML = emptyTrashIconSvg;
             del.title = _('dictDelete');
             del.addEventListener('click', async () => {
                 if (!cxDictHasConnection()) { showToast(_('dictSaveFailed'), 6000); return; }
@@ -33876,7 +33882,16 @@ function applyDictInput(field, caret) {
     if (inv && cxDictionaryLoaded) {
         const phrase = cxDictionary[inv[2].toLowerCase()];
         if (phrase !== undefined) {
-            noteEditReplace(field, from + inv.index + inv[1].length, caret - 1, phrase);
+            const start = from + inv.index + inv[1].length;
+            const after = text[caret] || '';
+            // След фразата остава интервал и курсорът е след него; препинателният знак
+            // се пази залепен за фразата, интервалът идва след него, без дублиране.
+            let replacement = phrase + ch;
+            let caretAfter = start + replacement.length;
+            if (ch === ' ' && after === ' ') { replacement = phrase; caretAfter = start + phrase.length + 1; }
+            else if (!/\s/.test(ch) && after === ' ') caretAfter++;
+            else if (!/\s/.test(ch) && !/\s/.test(after)) { replacement += ' '; caretAfter++; }
+            noteEditReplace(field, start, caret, replacement, caretAfter);
             return true;
         }
     }
