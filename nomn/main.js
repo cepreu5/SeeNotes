@@ -17066,6 +17066,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     modalContentBox.classList.remove('has-edit-toolbar');
     const oldEditToolbar = modalContentBox.querySelector('.modal-edit-toolbar');
     if (oldEditToolbar) oldEditToolbar.remove();
+    removeModalEditScrollArrows(modalContentBox);
     const oldToolbar = modalContentBox.querySelector('.modal-footer-toolbar');
     if (oldToolbar) {
         oldToolbar._footerDateResizeObserver?.disconnect();
@@ -34959,11 +34960,83 @@ function initNoteEditUndo(modalBodyElem) {
     updateNoteEditUndoUI(body);
 }
 
-// The strip scrolls sideways, so it needs to say it continues: the right edge fades while there is
-// more to the right. Re-measured when the strip resizes (rotation, a window widening).
+// The strip scrolls sideways, so it needs to say it continues: the edge fades while there is
+// more that way, and a double arrow (« / ») stands flush at the very end of the strip
+// (собственик, 26.12.2026: „сложи стрелки и на втория ред“) — the same sign as the header
+// button row and the footer toolbar, plain glyph, no backing or frame. The arrow is
+// clickable and scrolls the strip; at the end, and when everything fits, there is neither
+// fade nor arrow. Re-measured on scroll and when the strip resizes (rotation, widening).
 function updateModalEditToolbarOverflow(toolbar) {
     if (!toolbar) return;
     toolbar.classList.toggle('is-scrollable', toolbar.scrollWidth > toolbar.clientWidth + 1);
+    toolbar._editScrollHint?.();
+}
+
+function removeModalEditScrollArrows(box) {
+    box?.querySelectorAll('.modal-edit-scroll-arrow').forEach(a => a.remove());
+}
+
+function attachModalEditScrollHint(toolbar, headerToolbar) {
+  try {
+    if (!toolbar || !headerToolbar || toolbar._editScrollHint) return;
+    removeModalEditScrollArrows(headerToolbar);
+    const makeArrow = (glyph, dir) => {
+        const arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'modal-edit-scroll-arrow ' + (dir < 0 ? 'edit-arrow-left' : 'edit-arrow-right');
+        arrow.textContent = glyph;
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.tabIndex = -1;
+        // Like the strip's own buttons: pressing the arrow must not take the caret away.
+        arrow.addEventListener('mousedown', (e) => e.preventDefault());
+        arrow.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toolbar.scrollBy({ left: dir * Math.max(80, toolbar.clientWidth * 0.7), behavior: 'smooth' });
+        });
+        headerToolbar.appendChild(arrow);
+        return arrow;
+    };
+    const arrowLeft = makeArrow('«', -1);
+    const arrowRight = makeArrow('»', 1);
+    const update = () => {
+      try {
+        if (!toolbar.isConnected) {
+            arrowLeft.classList.remove('visible');
+            arrowRight.classList.remove('visible');
+            return;
+        }
+        const maxScroll = toolbar.scrollWidth - toolbar.clientWidth;
+        const canLeft = toolbar.clientWidth > 0 && toolbar.scrollLeft > 1;
+        const canRight = toolbar.clientWidth > 0 && toolbar.scrollLeft < maxScroll - 1;
+        toolbar.classList.toggle('hdr-fade-left', canLeft);
+        toolbar.classList.toggle('hdr-fade-right', canRight);
+        arrowLeft.classList.toggle('visible', canLeft);
+        arrowRight.classList.toggle('visible', canRight);
+        if (canLeft || canRight) {
+            headerToolbar.style.setProperty('--edit-btn-left', toolbar.offsetLeft + 'px');
+            headerToolbar.style.setProperty('--edit-btn-right', (toolbar.offsetLeft + toolbar.offsetWidth) + 'px');
+            // Centre on the buttons, not on the strip: the strip carries padding below them.
+            const firstBtn = toolbar.firstElementChild;
+            const cy = firstBtn
+                ? firstBtn.offsetTop + firstBtn.offsetHeight / 2
+                : toolbar.offsetTop + toolbar.offsetHeight / 2;
+            headerToolbar.style.setProperty('--edit-btn-cy', cy + 'px');
+        }
+      } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
+    };
+    toolbar.addEventListener('scroll', update, { passive: true });
+    toolbar.addEventListener('wheel', (e) => {
+        if (toolbar.scrollWidth <= toolbar.clientWidth + 1) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!delta) return;
+        e.preventDefault();
+        toolbar.scrollLeft += delta;
+    }, { passive: false });
+    toolbar._editScrollHint = update;
+    update();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(update);
+  } catch (e) { /* знакът за скрол никога не трябва да спира зареждането */ }
 }
 
 function observeModalEditToolbarOverflow(toolbar) {
@@ -35192,7 +35265,8 @@ function createModalEditToolbar(modalContentBox) {
     updateTableAlignButtonState();
     updateNoteStickyButtons();
     modalContentBox.classList.add('has-edit-toolbar');
-    // The strip is one row and scrolls: it fades at its right edge while there is more to the right.
+    // The strip is one row and scrolls: fade + double arrow at the very end while there is more.
+    attachModalEditScrollHint(toolbar, headerToolbar);
     observeModalEditToolbarOverflow(toolbar);
     // Глифовете „↑"/„↓" се връщат на „←"/„→" при ПЪРВОТО преместване на каретата - независимо дали е
     // в рамките на реда, на друг ред или в началото/края на текста (собственикът, 25.10.2026).
@@ -36837,6 +36911,7 @@ function disableNoteEditing(modalBodyElem) {
     const modalBox = modalBodyElem.closest('.modal-content-box');
     restoreModalHeaderListButtons();
     modalBox?.querySelector('.modal-edit-toolbar')?.remove();
+    removeModalEditScrollArrows(modalBox);
     modalBox?.classList.remove('has-edit-toolbar');
     delete modalBodyElem.dataset.draftText;
     delete modalBodyElem.dataset.draftTitle;

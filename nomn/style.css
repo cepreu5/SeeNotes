@@ -4390,7 +4390,9 @@ body.selection-locked .note.active-selection-note .note-content {
     position: absolute;
     top: var(--hdr-btn-cy, 26px);
     transform: translateY(-50%);
-    width: 30px;
+    /* Width is the glyph itself: a fixed wider box centred the glyph a few px inside
+       the strip edge, so the arrow never stood quite at the end (собственик, 26.12.2026). */
+    width: max-content;
     height: 36px;
     padding: 0;
     border: none;
@@ -4414,13 +4416,14 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 /* В самия край на скролиращата лента: лявата стрелка започва точно от левия ръб на реда,
-   дясната свършва точно на десния му ръб, без отстъп навътре. */
+   дясната свършва точно на десния му ръб (translate -100%), без отстъп навътре. */
 .modal-header-scroll-arrow.hdr-arrow-left {
     left: var(--hdr-btn-left, 0);
 }
 
 .modal-header-scroll-arrow.hdr-arrow-right {
-    left: calc(var(--hdr-btn-right, 100%) - 30px);
+    left: var(--hdr-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 /* Close: its own cell in row 1, so it is fully visible and clickable at every width, while the
@@ -4484,7 +4487,9 @@ body.selection-locked .note.active-selection-note .note-content {
     position: absolute;
     top: var(--ftr-btn-cy, 0);
     transform: translateY(-50%);
-    width: 30px;
+    /* Width is the glyph itself: a fixed wider box centred the glyph a few px inside
+       the strip edge, so the arrow never stood quite at the end (собственик, 26.12.2026). */
+    width: max-content;
     height: 36px;
     padding: 0;
     border: none;
@@ -4512,7 +4517,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .modal-footer-scroll-arrow.ftr-arrow-right {
-    left: calc(var(--ftr-btn-right, 100%) - 30px);
+    left: var(--ftr-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 /* Base styles for individual toolbar components to ensure consistency */
@@ -4595,6 +4601,8 @@ body.selection-locked .note.active-selection-note .note-content {
     scrollbar-width: none;
     -ms-overflow-style: none;
     -webkit-overflow-scrolling: touch;
+    /* Плъзгане с пръст настрани скролва реда, както в хедъра. */
+    touch-action: pan-x;
 }
 
 /* Лентата с инструменти за форматиране НЕ се маркира (b2.81): глифовете в нея са текстови знаци
@@ -4620,6 +4628,61 @@ body.selection-locked .note.active-selection-note .note-content {
 .modal-edit-toolbar.is-scrollable {
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* Същият знак като в хедъра и долния тулбар (собственик, 26.12.2026: „сложи стрелки и на
+   втория ред“): избледняване в края + двойна стрелка « / » само като знак, без подложка и
+   рамка, плътно в самия край на лентата. Класовете и позицията се слагат от
+   attachModalEditScrollHint в main.js при скрол, отваряне и resize. */
+.modal-edit-toolbar.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+}
+
+.modal-edit-toolbar.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
+    mask-image: linear-gradient(to right, transparent, #000 38px);
+}
+
+.modal-edit-toolbar.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+}
+
+.modal-edit-scroll-arrow {
+    position: absolute;
+    top: var(--edit-btn-cy, 0);
+    transform: translateY(-50%);
+    width: max-content;
+    height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: #111;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 2;
+}
+
+.modal-edit-scroll-arrow.visible {
+    display: flex;
+}
+
+.modal-edit-scroll-arrow.edit-arrow-left {
+    left: var(--edit-btn-left, 0);
+}
+
+.modal-edit-scroll-arrow.edit-arrow-right {
+    left: var(--edit-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 .modal-edit-toolbar-btn {
