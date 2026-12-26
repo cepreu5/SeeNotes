@@ -6814,8 +6814,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 :is(#modal-body, .nw-modal-body).nm-edit-with-strip>.nm-attach-strip {
     flex: 0 0 auto;
-    margin-top: 6px;
-    padding: 6px 0 2px;
+    margin-top: 4px;
+    padding: 4px 0 0;
     border-top: 1px solid rgba(0, 0, 0, .12);
 }
 

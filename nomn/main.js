@@ -32763,11 +32763,16 @@ function buildNoteAttachmentStrip(host, noteId, noteGdid, opts) {
     const attachments = (noteId || noteGdid) ? noteAttachmentItems(noteId, noteGdid) : [];
     host.classList.toggle('nm-edit-with-strip', editMode && attachments.length > 0);
     if (!attachments.length) return null;
-    const separator = document.createElement('hr');
-    separator.className = 'nm-attach-sep';
-    separator.style.marginTop = '10px';
-    separator.style.marginBottom = '10px';
-    host.appendChild(separator);
+    // В режим Редактиране лентата си има собствена горна линия и отстъпи (style.css
+    // .nm-edit-with-strip > .nm-attach-strip), затова отделен разделител там само добавя
+    // празно пространство около плочките (b5.207). В режим четене разделителят остава.
+    if (!editMode) {
+        const separator = document.createElement('hr');
+        separator.className = 'nm-attach-sep';
+        separator.style.marginTop = '10px';
+        separator.style.marginBottom = '10px';
+        host.appendChild(separator);
+    }
     // Футърът е лента от плочки като в оригиналното приложение: снимките се виждат самите те,
     // другите файлове носят иконата на типа си, лентата се плъзга настрана, когато не се
     // събират. Имената не стоят под плочките (излизат при задържане), както в оригинала.
@@ -33157,7 +33162,7 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     // колкото му трябва, а тялото запълва останалото до долната лента.
     const wrapper = document.createElement('div');
     wrapper.className = 'nm-note-editor';
-    wrapper.style.cssText = 'position:relative; width:100%; height:100%; flex:1 1 auto; min-height:0; display: flex; flex-direction: column;';
+    wrapper.style.cssText = 'position:relative; width:100%; flex:1 1 auto; min-height:0; display: flex; flex-direction: column;';
 
     let titleEditorTextarea = null;
     // Заглавието расте с редовете си: височината се мери по съдържанието, вместо твърди 60px.
