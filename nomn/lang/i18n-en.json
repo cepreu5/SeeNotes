@@ -335,6 +335,7 @@
   "boardDeletedSuccess": "Board '{boardName}' deleted.",
   "moveNote": "Move to board",
   "copyNoteMessage": "Note duplicated. You are now editing the copy.",
+  "copyNoteMediaFailed": "Copying stopped: the note's pictures/files could not be copied. Check the connection and try again.",
   "noteMovedSuccess": "Note moved to '{boardName}'.",
   "deleteButton": "-",
   "saveSettingsLabel": "Save",
