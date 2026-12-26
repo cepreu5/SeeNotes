@@ -24654,7 +24654,7 @@ function parseAllMarkdownTables(text) {
                 while (padded.length < columnCount) padded.push('');
                 return padded;
             });
-            const isBorderless = headerRow[0] === '%%' || (headerRow[0] === '' && headerRow.length > 1);
+            const isBorderless = headerRow[0] === '' && headerRow.length > 1;
             // Подравняване по колони от реда-разделител (същото правило като getMarkdownTableEdits):
             // ':' отпред - ляво, ':' отзад - дясно, двете - център; без двоеточие - null.
             const alignments = Array.from({ length: columnCount }, (_, c) => {
@@ -28090,6 +28090,14 @@ function formatText(text, formatString, isForModal = false, listIndentMeasureEl 
                     }
                 case 7: // strike-through
                     formattedSegment = `<s>${formattedSegment}</s>`;
+                    break;
+                case 9: // връзка към бележка: paramstring е ключът на destination (g:<gdid> / i:<id>)
+                    {
+                        const active = cxNoteLinkActive(format.paramstring);
+                        formattedSegment = `<span class="cx-note-link${active ? '' : ' is-missing'}"` +
+                            (active ? ` data-note-link="${escapeAttr(format.paramstring)}" title="${escapeAttr(_('noteLinkOpen'))}"` : '') +
+                            `>${formattedSegment}</span>`;
+                    }
                     break;
                 default:
                     break;
@@ -33447,6 +33455,7 @@ function renderNoteEditBackdrop(backdrop, text, formats) {
                     break;
                 // Снимката в текста не е текст: маркерът носи сам вида си, друг стил не му трябва.
                 case 8: image = images.find(img => img.fmt === f) || null; break;
+                case 9: classes.add('cx-note-link'); if (!cxNoteLinkActive(f.paramstring)) classes.add('is-missing'); break;
                 default: classes.add('nmd-other'); break;
             }
         });
@@ -33709,6 +33718,9 @@ function handleEditInput(textarea, backdrop) {
             }
             if (P <= f.start) { f.start += L; f.end += L; }
             else if (P < f.end) { f.end += L; }
+            // Връзка (type 9): писането на букви/цифри точно в края ѝ е собственият текст на
+            // връзката и я удължава; интервалът след нея не влиза в нея.
+            else if (f.type === 9 && P === f.end && /^[\p{L}\p{N}]+$/u.test(inserted)) { f.end += L; }
         });
         // Sticky mode: what is typed now gets the switched-on formats.
         noteStickyFormats.forEach(type => { formats = addNoteFormatRange(formats, P, P + L, type); });
@@ -33962,6 +33974,221 @@ function applyDictInput(field, caret) {
     return false;
 }
 
+
+// --- Връзки между бележки (%%) ---
+// Пишеш %% и се отваря списък само с бележките с истинско заглавие (отделено с | от текста);
+// докато пишеш след %%, списъкът се филтрира. Изборът вмъква заглавието на destination
+// маркирано: оставяш го или пишеш свой текст отгоре. Връзката се пази като формат type 9
+// върху текста ѝ, paramstring е ключът на destination (g:<gdid>, иначе i:<id>) - оцелява
+// запис/синхронизация като другите диапазони и не зависи от минификацията. Ако destination
+// е изтрита или загуби заглавието си, текстът остава, но връзката е неактивна.
+// Обратни връзки - на втори етап.
+let cxNoteLinkField = null;
+let cxNoteLinkPos = -1;
+let cxNoteLinkQueryLen = 0;
+let cxNoteLinkItems = [];
+let cxNoteLinkSel = 0;
+
+function cxNoteRealTitle(note) {
+    if (!note) return '';
+    let raw = String(note.notetxt !== undefined ? note.notetxt : (note.text || ''));
+    if (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(raw)) raw = nmEncLockedTitleOnly(raw);
+    const pipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(raw) : raw.indexOf('|');
+    if (pipe === -1) return '';
+    return raw.substring(0, pipe).replace(/\s+/g, ' ').trim();
+}
+function cxNoteLinkKey(note) {
+    if (note && note.gdid) return 'g:' + String(note.gdid).replace(/\|/g, '');
+    if (note && note.id !== undefined && note.id !== null) return 'i:' + String(note.id);
+    return '';
+}
+function cxFindNoteByLinkKey(key) {
+    const k = String(key || '');
+    if (!Array.isArray(allNotesData)) return null;
+    if (k.startsWith('g:')) return allNotesData.find(n => n && n.gdid && String(n.gdid) === k.slice(2)) || null;
+    if (k.startsWith('i:')) return allNotesData.find(n => n && n.id !== undefined && String(n.id) === k.slice(2)) || null;
+    return null;
+}
+function cxNoteLinkActive(key) {
+    const note = cxFindNoteByLinkKey(key);
+    return !!note && note.status !== 1 && !!cxNoteRealTitle(note);
+}
+function cxNoteLinkCandidates(field) {
+    const ctx = getNoteEditContext(field);
+    const curGdid = ctx && ctx.modalBody ? ctx.modalBody.dataset.gdid : '';
+    const curId = ctx && ctx.modalBody ? ctx.modalBody.dataset.id : '';
+    const items = [];
+    (allNotesData || []).forEach(note => {
+        if (!note || note.status === 1) return;
+        if (typeof noteValidityExpired === 'function' && noteValidityExpired(note)) return;
+        if ((curGdid && note.gdid && String(note.gdid) === String(curGdid)) ||
+            (curId && note.id !== undefined && String(note.id) === String(curId))) return;
+        const title = cxNoteRealTitle(note);
+        if (!title) return;
+        const board = (boardsData || []).find(b => b && (String(b.gdid) === String(note.boardid) || String(b.id) === String(note.boardid)));
+        items.push({ note, title, boardTitle: board ? String(board.title || '') : '' });
+    });
+    items.sort((a, b) => a.title.localeCompare(b.title));
+    const counts = {};
+    items.forEach(it => { counts[it.title] = (counts[it.title] || 0) + 1; });
+    items.forEach(it => { it.label = counts[it.title] > 1 && it.boardTitle ? it.title + ' — ' + it.boardTitle : it.title; });
+    return items;
+}
+
+// Затваряне без избор: %% и написаното след него се махат от текста.
+function closeNoteLinkList(remove) {
+    const overlay = document.getElementById('cx-link-overlay');
+    if (overlay) overlay.classList.remove('show');
+    const field = cxNoteLinkField, pos = cxNoteLinkPos, qlen = cxNoteLinkQueryLen;
+    cxNoteLinkField = null;
+    cxNoteLinkPos = -1;
+    cxNoteLinkQueryLen = 0;
+    cxNoteLinkItems = [];
+    if (remove && field && field.isConnected && field.value.slice(pos, pos + 2) === '%%') {
+        field.focus();
+        noteEditReplace(field, pos, pos + 2 + qlen, '');
+    }
+}
+
+function pickNoteLink(item) {
+    const field = cxNoteLinkField, pos = cxNoteLinkPos, qlen = cxNoteLinkQueryLen;
+    closeNoteLinkList(false);
+    if (!field || !field.isConnected || field.value.slice(pos, pos + 2) !== '%%') return;
+    const title = item.title;
+    const after = field.value[pos + 2 + qlen] || '';
+    const suffix = (!after || !/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(after)) ? ' ' : '';
+    field.focus();
+    noteEditReplace(field, pos, pos + 2 + qlen, title + suffix, pos + title.length);
+    const ctx = getNoteEditContext(field);
+    if (ctx) {
+        const S = ctx.off + pos, E = S + title.length;
+        let formats = readNoteEditFormats(ctx.modalBody, ctx.key);
+        formats = removeNoteFormatRange(formats, S, E, f => f.type === 9);
+        formats.push({ start: S, end: E, type: 9, paramint: 0, paramfloat: 0, paramstring: cxNoteLinkKey(item.note) });
+        writeNoteEditFormats(ctx.modalBody, ctx.key, formats);
+        refreshNoteEditBackdrops(ctx);
+    }
+    // Заглавието остава маркирано: оставяш го или пишеш свой текст отгоре.
+    field.focus();
+    field.setSelectionRange(pos, pos + title.length);
+}
+
+function renderNoteLinkList() {
+    const overlay = document.getElementById('cx-link-overlay');
+    if (!overlay || !cxNoteLinkField) return;
+    const field = cxNoteLinkField;
+    const query = field.value.slice(cxNoteLinkPos + 2, cxNoteLinkPos + 2 + cxNoteLinkQueryLen).toLowerCase();
+    overlay.querySelector('.cx-link-query').textContent = query ? '%%' + query : '';
+    const all = cxNoteLinkCandidates(field);
+    cxNoteLinkItems = query ? all.filter(it => it.title.toLowerCase().includes(query)) : all;
+    if (cxNoteLinkSel >= cxNoteLinkItems.length) cxNoteLinkSel = Math.max(0, cxNoteLinkItems.length - 1);
+    const list = overlay.querySelector('.cx-dict-list');
+    list.innerHTML = '';
+    if (!cxNoteLinkItems.length) {
+        const empty = document.createElement('div');
+        empty.className = 'cx-dict-empty';
+        empty.textContent = _(all.length ? 'noteLinkListNoMatch' : 'noteLinkListEmpty');
+        list.appendChild(empty);
+        return;
+    }
+    cxNoteLinkItems.forEach((item, i) => {
+        const row = document.createElement('div');
+        row.className = 'cx-dict-row';
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'cx-dict-pick' + (i === cxNoteLinkSel ? ' is-selected' : '');
+        pick.textContent = item.label;
+        pick.title = item.label;
+        pick.addEventListener('mousedown', (e) => e.preventDefault());
+        pick.addEventListener('click', () => pickNoteLink(item));
+        row.appendChild(pick);
+        list.appendChild(row);
+    });
+    const sel = list.querySelector('.cx-dict-pick.is-selected');
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
+
+function showNoteLinkList(field, pos) {
+    cxNoteLinkField = field;
+    cxNoteLinkPos = pos;
+    cxNoteLinkQueryLen = 0;
+    cxNoteLinkSel = 0;
+    let overlay = document.getElementById('cx-link-overlay');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'cx-link-overlay';
+        overlay.className = 'cx-dict-overlay';
+        overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
+            '<span class="cx-link-query"></span>' +
+            '<button type="button" class="cx-dict-close">×</button></div><div class="cx-dict-list"></div></div>';
+        document.body.appendChild(overlay);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeNoteLinkList(true); });
+        overlay.querySelector('.cx-dict-close').addEventListener('click', () => closeNoteLinkList(true));
+    }
+    overlay.querySelector('.cx-dict-title').textContent = _('noteLinkListTitle');
+    overlay.querySelector('.cx-dict-close').title = _('closeButton');
+    overlay.classList.add('show');
+    renderNoteLinkList();
+    field.focus();
+}
+
+// %% отваря списъка; докато списъкът е отворен, писането след %% го филтрира.
+function applyNoteLinkInput(field, caret) {
+    if (cxNoteLinkField === field && cxNoteLinkPos >= 0) {
+        if (field.value.slice(cxNoteLinkPos, cxNoteLinkPos + 2) !== '%%' || caret < cxNoteLinkPos + 2) {
+            closeNoteLinkList(false);
+            return false;
+        }
+        cxNoteLinkQueryLen = caret - (cxNoteLinkPos + 2);
+        cxNoteLinkSel = 0;
+        renderNoteLinkList();
+        return true;
+    }
+    const text = field.value;
+    if (text[caret - 1] === '%' && text[caret - 2] === '%' && !/[\p{L}\p{N}%]/u.test(text[caret - 3] || '')) {
+        showNoteLinkList(field, caret - 2);
+        return true;
+    }
+    return false;
+}
+
+// Изтриването също филтрира; Enter избира, стрелките местят избора, Escape затваря.
+document.addEventListener('input', (e) => {
+    if (noteMdApplying || !cxNoteLinkField || e.target !== cxNoteLinkField) return;
+    if (e.inputType && e.inputType.startsWith('delete')) {
+        const field = cxNoteLinkField;
+        if (field.value.slice(cxNoteLinkPos, cxNoteLinkPos + 2) !== '%%') { closeNoteLinkList(false); return; }
+        cxNoteLinkQueryLen = Math.max(0, field.selectionStart - (cxNoteLinkPos + 2));
+        cxNoteLinkSel = 0;
+        renderNoteLinkList();
+    }
+});
+document.addEventListener('keydown', (e) => {
+    if (!cxNoteLinkField || e.target !== cxNoteLinkField) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeNoteLinkList(true); }
+    else if (e.key === 'Enter') {
+        const item = cxNoteLinkItems[cxNoteLinkSel];
+        if (item) { e.preventDefault(); pickNoteLink(item); }
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        cxNoteLinkSel = Math.max(0, Math.min(cxNoteLinkItems.length - 1, cxNoteLinkSel + d));
+        renderNoteLinkList();
+    }
+}, true);
+
+// Клик върху връзка в прегледа/картата отваря destination бележката.
+window.addEventListener('click', (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('.cx-note-link[data-note-link]') : null;
+    if (!link) return;
+    const note = cxFindNoteByLinkKey(link.dataset.noteLink);
+    if (!note || !cxNoteLinkActive(link.dataset.noteLink)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    openNoteByData(note);
+}, true);
+
 // --- Markdown input in the editor ---
 // A closed pair (**, *, _, ~~, -- and "# " at a line start) disappears as soon as its closing
 // marker is typed and the text between gets the format (-- clears it). "+ " / "- " at a line start
@@ -34110,6 +34337,7 @@ function runNoteMdInputRules(field) {
     const caret = field.selectionStart;
     const ch = field.value[caret - 1];
     if (!ch) return;
+    if (applyNoteLinkInput(field, caret)) return;
     if (applyDictInput(field, caret)) return;
     if (ch === '\n') { applyNoteMdListEnter(field, caret); return; }
     const keepsFormats = noteEditKeepsFormats(field);
@@ -34457,10 +34685,8 @@ function getMarkdownTableEdits(text, table, mode) {
                 + (openEnd && short ? missingCells(row) : ''));
             return;
         }
-        // The borderless-table marker is written tight, as |%%|, in the compact form.
-        const isBorderlessMarker = row === table.rows[0] && c === 0 && cell.value === '%%';
-        let lead = isBorderlessMarker ? '' : ' ';
-        let trail = cell.value && !isBorderlessMarker ? ' ' : '';
+        let lead = ' ';
+        let trail = cell.value ? ' ' : '';
         if (mode === 'aligned') {
             const gap = widths[c] - len(cell.value);
             let before = 0;
@@ -37270,7 +37496,7 @@ function postEdit(text, formats, maskedLinks = []) {
         const restored = restoreLinkMarkers(cleanText, cleanFormats, maskedLinks);
         const seenFormats = new Set();
         const keptFormats = restored.formats.filter(f => {
-            if ([1, 2, 3, 6, 7].includes(f.type) && !(f.end > f.start)) return false;
+            if ([1, 2, 3, 6, 7, 9].includes(f.type) && !(f.end > f.start)) return false;
             const k = JSON.stringify(f);
             if (seenFormats.has(k)) return false;
             seenFormats.add(k);
@@ -37434,7 +37660,7 @@ function postEdit(text, formats, maskedLinks = []) {
     // Empty or repeated ranges of the editor formats are dropped (the old markers never made them).
     const seenFormats = new Set();
     currentFormats = currentFormats.filter(f => {
-        if ([1, 2, 3, 6, 7].includes(f.type) && !(f.end > f.start)) return false;
+        if ([1, 2, 3, 6, 7, 9].includes(f.type) && !(f.end > f.start)) return false;
         const k = JSON.stringify(f);
         if (seenFormats.has(k)) return false;
         seenFormats.add(k);

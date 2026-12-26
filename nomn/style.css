@@ -7373,3 +7373,8 @@ header.title-hidden>div:first-child {
 }
 .cx-dict-pick:hover { background: #f2f2f2; }
 .cx-dict-empty { padding: 10px 6px; color: #666; }
+/* Връзки между бележки (%%): списъкът ползва стиловете на речника */
+.cx-link-query { color: #666; margin-left: auto; margin-right: 8px; }
+.cx-dict-pick.is-selected { background: #e8f0fe; }
+.cx-note-link { color: #1a56db; text-decoration: underline; cursor: pointer; }
+.cx-note-link.is-missing { color: inherit; text-decoration: underline dotted #999; cursor: default; }
