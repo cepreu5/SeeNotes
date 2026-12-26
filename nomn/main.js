@@ -32897,19 +32897,42 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
         noteStickyColors = { 4: null, 5: null };
         noteStickyNoteKey = stickyKey;
     }
+    // Разпределението е изцяло с flex, без проценти (b5.201): тялото на модала расте с flex
+    // в кутията на бележката, а процентна височина вътре в такъв flex елемент не се разрешава
+    // спрямо порасналата височина - обвивката и полето на тялото се свиваха до съдържанието си
+    // и останалото място в модала стоеше празно (бележка със заглавие: малка textarea и големи
+    // празни пространства под заглавието и под тялото). Затова: обвивката взима останалото от
+    // тялото на модала (то става колона през .nm-note-editor в style.css), заглавието заема
+    // колкото му трябва, а тялото запълва останалото до долната лента.
     const wrapper = document.createElement('div');
-    wrapper.style.cssText = 'position:relative; width:100%; height:100%; display: flex; flex-direction: column;';
+    wrapper.className = 'nm-note-editor';
+    wrapper.style.cssText = 'position:relative; width:100%; height:100%; flex:1 1 auto; min-height:0; display: flex; flex-direction: column;';
 
-    const createEditor = (id, value, height = '100%', isTitle = false) => {
+    let titleEditorTextarea = null;
+    // Заглавието расте с редовете си: височината се мери по съдържанието, вместо твърди 60px.
+    const fitTitleEditor = () => {
+        if (!titleEditorTextarea) return;
+        titleEditorTextarea.style.height = 'auto';
+        titleEditorTextarea.style.height = titleEditorTextarea.scrollHeight + 'px';
+    };
+
+    const createEditor = (id, value, isTitle = false) => {
         const container = document.createElement('div');
-        container.style.cssText = `position:relative; width:100%; height:${height}; overflow:hidden; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};`;
+        container.style.cssText = `position:relative; width:100%; display:flex; flex-direction:column; overflow:hidden; min-height:0; flex:${isTitle ? '0 0 auto' : '1 1 auto'}; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};`;
 
         const textarea = document.createElement('textarea');
         textarea.id = id;
         textarea.value = value;
+        if (isTitle) {
+            textarea.rows = 1;
+            titleEditorTextarea = textarea;
+        }
         Object.assign(textarea.style, {
             width: '100%',
-            height: '100%',
+            height: 'auto',
+            flex: isTitle ? '0 0 auto' : '1 1 auto',
+            minHeight: '0',
+            maxHeight: isTitle ? '40vh' : 'none',
             border: 'none',
             outline: 'none',
             background: 'transparent',
@@ -32965,8 +32988,8 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
 
     // Полетата са две и за нова бележка, когато катинарчето поиска заглавие (b5.56, dataset.forceTitle).
     if ((isHiddenNote || titleText !== "" || modalBodyElem.dataset.forceTitle === 'true') && bodyText !== null) {
-        const titleEditor = createEditor('note-edit-title-textarea', titleText, '60px', true);
-        const bodyEditor = createEditor('note-edit-textarea', bodyText, 'calc(100% - 60px)');
+        const titleEditor = createEditor('note-edit-title-textarea', titleText, true);
+        const bodyEditor = createEditor('note-edit-textarea', bodyText);
 
         wrapper.appendChild(titleEditor.container);
         wrapper.appendChild(bodyEditor.container);
@@ -32977,24 +33000,13 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     delete modalBodyElem.dataset.forceTitle;
 
     modalBodyElem.appendChild(wrapper);
+    fitTitleEditor();
 
     // План 10: лентата с прикачените файлове остава и в режим Редактиране - застава под кутията за
-    // редактиране, там където е и в режим четене, за да са снимките под ръка. Тялото става колона
-    // (класът nm-edit-with-strip), за да не изяде лентата височината на редактора.
-    const editStrip = buildNoteAttachmentStrip(modalBodyElem, noteId, noteGdid, { editMode: true });
-    if (editStrip) {
-        // Лентата остава отдолу, колкото е висока, а редакторът взима останалото. Кутиите на
-        // редактора се раздават с flex, а не с height:100% / calc(100% - 60px): при auto височина
-        // на обвивката тези проценти не водят до нищо и титлата с тялото се събират в една ивица.
-        wrapper.style.height = 'auto';
-        wrapper.style.flex = '1 1 auto';
-        wrapper.style.minHeight = '0';
-        const boxes = Array.from(wrapper.children);
-        boxes.forEach(box => { box.style.height = 'auto'; box.style.minHeight = '0'; });
-        if (boxes.length > 1) boxes[0].style.flex = '0 0 60px'; // редът на заглавието
-        const last = boxes[boxes.length - 1];
-        if (last) last.style.flex = '1 1 auto';
-    }
+    // редактиране, там където е и в режим четене, за да са снимките под ръка. Тялото на модала е
+    // колона (класът nm-edit-with-strip), лентата взима колкото ѝ трябва, а редакторът (flex:1,
+    // min-height:0) се свива до останалото - без специално преразпределение на кутиите му.
+    buildNoteAttachmentStrip(modalBodyElem, noteId, noteGdid, { editMode: true });
     // Файл, пейстнат или пуснат с мишката върху редактора, влиза само в лентата (без type=8).
     bindNoteEditFileDrop(modalBodyElem);
 
@@ -33036,7 +33048,16 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     if (typeof ResizeObserver === 'function') {
         [[bodyTextarea, bodyBackdrop], [titleTextarea, titleBackdrop]].forEach(([ta, bd]) => {
             if (!ta || !bd) return;
-            new ResizeObserver(() => { if (ta.isConnected) syncNoteEditBackdropBox(ta, bd); }).observe(ta);
+            new ResizeObserver(() => {
+                if (!ta.isConnected) return;
+                syncNoteEditBackdropBox(ta, bd);
+                // По-тясно/широко поле пренася заглавието на друг брой редове - височината му
+                // се мери наново само при промяна на ширината, не при собственото му растене.
+                if (ta === titleEditorTextarea && ta.clientWidth !== ta._fitTitleWidth) {
+                    ta._fitTitleWidth = ta.clientWidth;
+                    fitTitleEditor();
+                }
+            }).observe(ta);
         });
     }
     if (titleTextarea && titleBackdrop) {
@@ -33833,6 +33854,12 @@ function handleEditInput(textarea, backdrop) {
 
     renderNoteEditBackdrop(backdrop, text, formats);
     syncNoteEditBackdropBox(textarea, backdrop);
+    // Полето на заглавието заема колкото му трябва (b5.201): височината следва редовете му при
+    // всяка промяна на текста - писане, undo, програмна замяна - а тялото взима останалото.
+    if (isTitle) {
+        textarea.style.height = 'auto';
+        textarea.style.height = textarea.scrollHeight + 'px';
+    }
 }
 
 // --- Речник (!код) ---
