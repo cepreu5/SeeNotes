@@ -17131,8 +17131,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         // Generate from data directly (fresh)
         const dateSpan = document.createElement('span');
         dateSpan.className = 'note-header-date';
-        const timeSpan = document.createElement('span');
-        timeSpan.className = 'note-header-time';
 
         let isAutomatedTimer = false;
         if (currentNoteObj.timer) {
@@ -17146,8 +17144,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (showCalIcon) dateSpan.innerHTML = `<span class="header-icon">${calendarIconSvg}</span> ${dateText}`;
                 else dateSpan.textContent = dateText;
             }
-            const timeText = formatTime(currentNoteObj.timer);
-            if (timeText) timeSpan.innerHTML = `<span class="header-icon">${clockIconSvg}</span> ${timeText}`;
         } else if (currentNoteObj.calendarDate) {
             const dateText = formatDate(currentNoteObj.calendarDate);
             if (dateText) dateSpan.innerHTML = `<span class="header-icon">${calendarIconSvg}</span> ${dateText}`;
@@ -17157,22 +17153,21 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             if (dateText) {
                 dateSpan.textContent = dateText;
                 // dateSpan.classList.add('datemod-header-date'); // Optional styling match
-                const timeText = formatTime(currentNoteObj.datemod);
-                if (timeText) timeSpan.textContent = timeText;
             }
         }
 
         if (dateSpan.innerHTML || dateSpan.textContent) {
             const tempContainer = document.createElement('div');
             tempContainer.appendChild(dateSpan);
-            tempContainer.appendChild(timeSpan);
             footerHtml = tempContainer.innerHTML;
         }
     } else if (noteElement) {
         // Fallback to DOM if object not found (rare)
         const noteHeaderInfo = noteElement.querySelector('.note-header-info');
         if (noteHeaderInfo && noteHeaderInfo.innerText.trim() !== '') {
-            footerHtml = noteHeaderInfo.innerHTML;
+            const clone = noteHeaderInfo.cloneNode(true);
+            clone.querySelectorAll('.note-header-time').forEach(el => el.remove());
+            footerHtml = clone.innerHTML;
         }
     }
 
