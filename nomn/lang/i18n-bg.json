@@ -335,7 +335,6 @@
   "boardDeletedSuccess": "Бордът '{boardName}' е изтрит.",
   "moveNote": "Премести в борд",
   "copyNoteMessage": "Бележката е копирана. В момента редактирате копието.",
-  "copyNoteMediaFailed": "Копирането спря: снимките/файловете на бележката не се копираха. Провери връзката и опитай пак.",
   "noteMovedSuccess": "Бележката е преместена в '{boardName}'.",
   "deleteButton": "-",
   "saveSettingsLabel": "Запис",
