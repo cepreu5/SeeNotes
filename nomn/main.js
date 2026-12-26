@@ -12619,6 +12619,12 @@ function updateModalUiStateSaveUI() {
 function updateModalFooterDateVisibility(footerToolbar) {
     const footerDate = footerToolbar?.querySelector('.modal-note-footer');
     if (!footerDate) return;
+    // При отворено търсене полето заема мястото на датата: иначе дата + поле + бутони
+    // не се побират и лентата се реже/скролира с отрязано поле.
+    if (footerToolbar.querySelector('.modal-search-bar')) {
+        footerDate.hidden = true;
+        return;
+    }
     const visibleButtons = Array.from(footerToolbar.children).filter((child) => {
         return child !== footerDate && !child.classList.contains('modal-search-bar') && !child.hidden && getComputedStyle(child).display !== 'none';
     });
@@ -12692,8 +12698,9 @@ function ensureTtsFooterButton(footerToolbar, spOn) {
     if (!footerToolbar) return null;
     let btn = footerToolbar.querySelector(':scope > .nw-tts-btn');
     if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
+        // Div като останалите бутони в лентата, не <button>: браузърните стилове на
+        // button (padding, рамка, шрифт) го правеха различен и редът се режеше.
+        btn = document.createElement('div');
         btn.dataset.mwid = 'tts-modal-btn';
         btn.className = 'modal-footer-btn nw-tts-btn';
         btn.setAttribute('data-key-title', 'ttsReadAloudTooltip');

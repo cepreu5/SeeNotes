@@ -4566,18 +4566,13 @@ body.selection-locked .note.active-selection-note .note-content {
     color: black;
 }
 
-/* Говорителчето е обикновен бутон в реда от икони вдясно (най-ляво в него):
-   без собствени margin-и — датата пази margin-right:auto, както преди. */
-.modal-footer-toolbar > .nw-tts-btn {
-    padding: 0;
-}
-
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
-    /* В едноредовия скролиращ тулбар търсенето се свива до минимум, вместо да избутва
-       всички бутони извън видимата част. */
+    /* В едноредовия скролиращ тулбар търсенето се свива до наличното място, вместо да
+       избутва бутоните извън видимата част и полето да се реже (с говорителчето в
+       лентата минимум от 140px вече не се побира на телефон). */
     flex: 1 1 auto;
-    min-width: 140px;
+    min-width: 0;
     background-color: transparent;
     border: none;
     border-bottom: 1px solid rgba(0, 0, 0, 0.1);
