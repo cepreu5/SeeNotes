@@ -4,7 +4,13 @@
 <head>
     <title>CX Notes</title>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <!-- interactive-widget=resizes-content (b5.168): при отворена клавиатура layout viewport-ът
+         се свива до горния ѝ край. Без него (resizes-visual по подразбиране) layout-ът остава
+         цял, а visualViewport се свива с цялата височина на прозореца на клавиатурата, вкл.
+         системната навигационна лента, която вече е извън страницата - visualViewport.height
+         излиза по-малка от реално видимата площ и между бележката и клавиатурата остава дупка
+         (измерено на телефона: vvH=467 при реална видима площ ~520, innerH=680). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <script>
         // Демо режимът (?demo=1 или запазен флаг) трябва да е известен още преди първия
         // външен ресурс на страницата - иначе widget-ът на Ko-fi тръгва към външен адрес.
