@@ -34232,7 +34232,40 @@ function cxNoteRealTitle(note) {
     if (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(raw)) raw = nmEncLockedTitleOnly(raw);
     const pipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(raw) : raw.indexOf('|');
     if (pipe === -1) return '';
-    return raw.substring(0, pipe).replace(/\s+/g, ' ').trim();
+    const titleRaw = raw.substring(0, pipe);
+    // Маркерът на снимка в заглавието (type 8, обикновено '*') не е част от заглавието:
+    // без изрязването му списъкът показва „* Авто кир./en“, а когато чертата е сложена
+    // веднага след снимката, заглавието е само „*“ и търсенето по думите не го намира.
+    // Форматите на заглавието се взимат слети (title_span + заглавната част на text_span),
+    // както при рендирането на картата (nmMergedTitleFormatString, Beta 5.199).
+    const merged = (typeof nmMergedTitleFormatString === 'function')
+        ? nmMergedTitleFormatString(note.title_span, note.text_span, pipe, titleRaw).formatString
+        : note.title_span;
+    const imageRanges = (typeof nmParseFormats === 'function' ? nmParseFormats(merged) : [])
+        .filter(f => Number(f.type) === 8);
+    const clean = (text, offset, ranges) => {
+        let out = '';
+        for (let i = 0; i < text.length; i++) {
+            const at = offset + i;
+            if (ranges.some(r => at >= Number(r.start) && at < Number(r.end))) continue;
+            out += text[i];
+        }
+        return out.replace(/\{#L\d+#\}/g, '').replace(/\s+/g, ' ').trim();
+    };
+    const title = clean(titleRaw, 0, imageRanges);
+    if (title) return title;
+    // Заглавие само от снимка: за четимо име в списъка се взима първият непразен ред
+    // на тялото (обикновено продължението на същия ред след чертата).
+    const body = raw.substring(pipe + 1);
+    const bodyImages = (typeof nmParseFormats === 'function' ? nmParseFormats(note.text_span) : [])
+        .filter(f => Number(f.type) === 8);
+    let offset = pipe + 1;
+    for (const line of body.split('\n')) {
+        const cleaned = clean(line, offset, bodyImages);
+        if (cleaned) return cleaned;
+        offset += line.length + 1;
+    }
+    return '';
 }
 function cxNoteLinkKey(note) {
     if (note && note.gdid) return 'g:' + String(note.gdid).replace(/\|/g, '');
@@ -34330,9 +34363,16 @@ function renderNoteLinkList() {
     if (!overlay || !cxNoteLinkField) return;
     const field = cxNoteLinkField;
     const filter = overlay.querySelector('.cx-link-filter');
-    const query = (filter ? filter.value : '').toLowerCase();
+    const query = (filter ? filter.value : '').toLowerCase().replace(/\s+/g, ' ').trim();
     const all = cxNoteLinkCandidates(field);
-    cxNoteLinkItems = query ? all.filter(it => it.title.toLowerCase().includes(query)) : all;
+    // Търси се по думи в заглавието и борда: „авто en“ намира „Авто кир./en“.
+    const queryWords = query ? query.split(' ') : [];
+    cxNoteLinkItems = queryWords.length
+        ? all.filter(it => {
+            const haystack = (it.title + ' ' + (it.boardTitle || '')).toLowerCase();
+            return queryWords.every(w => haystack.includes(w));
+        })
+        : all;
     if (cxNoteLinkSel >= cxNoteLinkItems.length) cxNoteLinkSel = Math.max(0, cxNoteLinkItems.length - 1);
     const list = overlay.querySelector('.cx-dict-list');
     list.innerHTML = '';
