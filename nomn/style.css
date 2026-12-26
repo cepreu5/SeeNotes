@@ -108,6 +108,24 @@ body:has(.note-window.visible:not(.note-window-hidden)) #scrollTopBtn {
     display: none !important;
 }
 
+/* Докато бележка е вдигната при отворена клавиатура (b5.170, собственик, 26.12.2026:
+   „Разпъването е добре, но защо качва и лентата"): от b5.168 layout viewport-ът се свива до
+   горния край на клавиатурата, значи всичко закачено за долния ръб се качва над нея и закрива
+   долната част на бележката. Лентата на отворените бележки и останалите долни елементи се
+   скриват за това време, както (+) и бутонът за скрол при отворена бележка; щом клавиатурата
+   се затвори и класът note-window-kb-top падне, всичко се връща. Toast съобщенията остават
+   видими - те са кратки и трябва да се четат и докато се пише. */
+body:has(.note-window-kb-top) #open-notes-bar,
+body:has(.note-window-kb-top) .floatingchat-container-wrap,
+body:has(.note-window-kb-top) .floatingchat-container-wrap-mobi,
+body:has(.note-window-kb-top) .floating-chat-kofi-popup-iframe,
+body:has(.note-window-kb-top) .floating-chat-kofi-popup-iframe-mobi,
+body:has(.note-window-kb-top) #kb-loading-panel,
+body:has(.note-window-kb-top) .board-filter-popup,
+body:has(.note-window-kb-top) #selection-bar {
+    display: none !important;
+}
+
 /* The Assistant button is static now; keep it off the login page as before. */
 body:has(#login-page:not([hidden])) #kb-fab {
     display: none !important;
