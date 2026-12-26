@@ -25462,6 +25462,45 @@ function nmRaiseFormatsBy(formatString, offset) {
     return out.join(hasTrailingPipe ? '|' : '\n') + (hasTrailingPipe ? '|' : '');
 }
 
+// Форматите на ЗАГЛАВИЕТО, които още стоят в text_span. Когато '|' се сложи на ръка в бележка
+// без заглавие, записът не се пренарежда: снимката (type=8), връзката (type=9) и останалите
+// формати на първия ред остават в text_span в координати на целия текст, а title_span е празен.
+// Рендерът на заглавието гледаше само title_span, затова на борда и в прегледа се виждаше
+// маркерът '*' вместо картинката. Тук заглавната част на text_span се вади и се слива с
+// title_span (той е водещ при еднакъв диапазон и тип - в него е по-новата стойност).
+// Координатите се приемат за текстови (преди чертата), когато има формат и след чертата.
+// Ако всички формати са преди чертата, записът може да е стар, тяло-относителен (b5.77):
+// тогава се вади само снимка, чийто маркер наистина стои в заглавието.
+function nmDerivedTitleFormats(formatString, pipeIndex, titleText) {
+    const formats = nmParseFormats(formatString);
+    if (!formats.length || !(pipeIndex > 0)) return { derived: [], allDerived: false };
+    const hasBeyondPipe = formats.some(f => Number(f.end) > pipeIndex);
+    const derived = [];
+    for (const f of formats) {
+        const start = Math.max(0, Number(f.start));
+        const end = Math.min(pipeIndex, Number(f.end));
+        if (!(start < pipeIndex) || end <= start) continue;
+        if (!hasBeyondPipe && !(Number(f.type) === 8 && /\S/.test(String(titleText || '').slice(start, end)))) continue;
+        derived.push({ ...f, start, end });
+    }
+    const allDerived = !hasBeyondPipe && derived.length === formats.length;
+    return { derived, allDerived };
+}
+
+function nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, titleText) {
+    const { derived, allDerived } = nmDerivedTitleFormats(formatString, pipeIndex, titleText);
+    if (!derived.length) return { formatString: titleFormatString, allDerived: false };
+    const merged = nmParseFormats(titleFormatString);
+    const seen = new Set(merged.map(f => `${Number(f.start)}:${Number(f.end)}:${Number(f.type)}`));
+    for (const f of derived) {
+        const key = `${f.start}:${f.end}:${Number(f.type)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(f);
+    }
+    return { formatString: merged.map(f => JSON.stringify(f)).join('|'), allDerived };
+}
+
 /**
  * Унифицирана функция за форматиране и рендиране на съдържанието на бележка.
  * Използва се напълно еднакво както в модала за преглед, така и на картичките в борда.
@@ -25485,7 +25524,13 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
         const rawBody = rawBodyFull.slice(leadWs);
         // Границите са спрямо текста преди чертата: смъкват се с изрязаното заглавие и интервала
         // след чертата (b5.77, картата показва същото изрязано тяло, за да съвпадат координатите).
-        if (formatString) {
+        // Заглавието взима и форматите си от text_span, ако '|' е сложена на ръка и те не са
+        // пренесени в title_span (снимка type=8, връзка type=9 и др. на първия ред).
+        const mergedTitle = nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, rawContent.substring(0, pipeIndex));
+        titleFormatString = mergedTitle.formatString;
+        if (mergedTitle.allDerived) {
+            formatString = null;
+        } else if (formatString) {
             formatString = nmShiftFormatsToBody(formatString, pipeIndex + leadWs + 1, rawBody.length);
         }
         const titleStripped = stripLinkMarkersForDisplay(rawContent.substring(0, pipeIndex), titleFormatString);
@@ -28548,6 +28593,11 @@ async function createNoteElement(noteContent) {
     // строи заглавието, за да остане снимката НА РЕДА на заглавието (23.10.2026, трети доклад на
     // собственика). Когато редът няма снимка, остава null и заглавието е само текст, както досега.
     let titleLineParts = null;
+    // Формати на заглавие преди '|' (title_span + заглавната част на text_span, когато чертата
+    // е сложена на ръка) и дали всички формати са заглавни - тогава тялото няма свои формати.
+    let pipeTitleFormatSource = null;
+    let pipeTitleRaw = '';
+    let pipeAllFormatsInTitle = false;
     // Заглавие се взима само от ред БЕЗ вградена снимка (type=8): редът със снимка остава в тялото,
     // за да се вижда картинката на картата. Затова редът се избира по офсетите си, а не по знака на
     // маркера в текста.
@@ -28646,6 +28696,12 @@ async function createNoteElement(noteContent) {
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
         const previewContent = pipeIndex !== -1 ? fileContent.substring(0, pipeIndex) : '';
         noteTitle = previewContent.split('\n')[0].trim();
+        if (pipeIndex !== -1) {
+            pipeTitleRaw = previewContent.split('\n')[0];
+            const mergedTitle = nmMergedTitleFormatString(titleSpan, textSpan, pipeIndex, previewContent);
+            pipeTitleFormatSource = mergedTitle.formatString;
+            pipeAllFormatsInTitle = mergedTitle.allDerived;
+        }
     } else {
         const markdownTable = parseMarkdownTable(fileContent);
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
@@ -28663,6 +28719,10 @@ async function createNoteElement(noteContent) {
             const afterPipe = fileContent.substring(pipeIndex + 1);
             pipeBodyStart = pipeIndex + (afterPipe.length - afterPipe.replace(/^\s+/, '').length) + 1;
             isPipeBodyContent = true;
+            pipeTitleRaw = fileContent.substring(0, pipeIndex);
+            const mergedTitle = nmMergedTitleFormatString(titleSpan, textSpan, pipeIndex, pipeTitleRaw);
+            pipeTitleFormatSource = mergedTitle.formatString;
+            pipeAllFormatsInTitle = mergedTitle.allDerived;
         } else if (isType1Note) {
             const titleLine = titleLineFor(fileContent);
             previewTitleSourceText = titleLine ? titleLine.text : '';
@@ -28695,9 +28755,16 @@ async function createNoteElement(noteContent) {
     const titleWrapper = document.createElement('div');
     titleWrapper.className = 'note-title-wrapper';
     const titleEl = document.createElement('h3');
-    // For hidden notes with title_span, apply formatting to the title
-    if (isHiddenNote && titleSpan && titleSpan.trim() !== '') {
-        const strippedTitle = stripLinkMarkersForDisplay(noteTitle, titleSpan);
+    // Заглавие преди '|': форматите му (title_span и заглавната част на text_span) се рендират
+    // като в тялото - снимката type=8 става рамка, връзката type=9 остава връзка. Координатите
+    // са спрямо неизрязаното заглавие, затова се смъкват с водещите интервали на показаното.
+    const pipeTitleFormats = pipeTitleFormatSource ? nmParseFormats(pipeTitleFormatSource) : [];
+    if (pipeTitleFormats.length && (isHiddenNote || pipeTitleFormats.some(f => Number(f.type) === 8 || Number(f.type) === 9))) {
+        const leadWs = pipeTitleRaw.length - pipeTitleRaw.trimStart().length;
+        const clipped = pipeTitleFormats
+            .map(f => ({ ...f, start: Math.max(0, Number(f.start) - leadWs), end: Math.min(noteTitle.length, Number(f.end) - leadWs) }))
+            .filter(f => f.end > f.start);
+        const strippedTitle = stripLinkMarkersForDisplay(noteTitle, clipped.map(f => JSON.stringify(f)).join('|'));
         titleEl.innerHTML = formatText(strippedTitle.text, strippedTitle.formatString, false);
     } else if (titleLineParts && titleLineParts.length) {
         // Редът-заглавие носи снимка: думите и снимката се строят в реда на текста, за да стои
@@ -28707,7 +28774,7 @@ async function createNoteElement(noteContent) {
         titleEl.textContent = noteTitle.replace(LINK_MARKER_REGEX, '');
     }
     titleEl.className = 'note-title-truncated';
-    if (titleLineParts && titleLineParts.length) {
+    if ((titleLineParts && titleLineParts.length) || pipeTitleFormats.some(f => Number(f.type) === 8)) {
         // Снимката е с размера, с който е създадена (23.10.2026, четвърти доклад), значи широка
         // снимка след думите не се побира на един ред. Класът пуска реда да се пренесе - иначе
         // nowrap реже снимката в края на заглавието и тя се вижда наполовина. Слага се СЛЕД
@@ -29028,7 +29095,9 @@ async function createNoteElement(noteContent) {
         // Бележка със заглавие преди '|': заглавието е изрязано от тялото, значи всички граници на
         // форматите се смъкват с изрязаното (b5.77). Без изключение: записът пази координати на
         // текста преди чертата.
-        if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeBodyStart > 0) {
+        if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeAllFormatsInTitle) {
+            formatSource = null;
+        } else if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeBodyStart > 0) {
             const bodyLen = String(contentForPreview || '').length;
             formatSource = nmShiftFormatsToBody(formatSource, pipeBodyStart, bodyLen);
         }
@@ -32783,7 +32852,13 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
             // Границите в записа сочат текста преди чертата, а полето показва тялото без заглавието
             // и без чертата — значи се смъкват с дължината на заглавието (b5.77). Иначе bold стои
             // на друга дума още в Редактиране и записът затвърждава грешното място.
-            if (currentBodyFormats.length) {
+            // Форматите на заглавието, останали в text_span ('|' сложена на ръка), минават в
+            // полето на заглавието - иначе смъкването към тялото ги изхвърля и записът ги губи.
+            const mergedTitle = nmMergedTitleFormatString(stringifyFormatsArray(currentTitleFormats), stringifyFormatsArray(currentBodyFormats), pipeIdx, titleText);
+            if (mergedTitle.formatString) currentTitleFormats = parseFormatsString(mergedTitle.formatString);
+            if (mergedTitle.allDerived) {
+                currentBodyFormats = [];
+            } else if (currentBodyFormats.length) {
                 const shifted = nmShiftFormatsToBody(stringifyFormatsArray(currentBodyFormats), pipeIdx + 1, bodyText.length);
                 currentBodyFormats = parseFormatsString(shifted);
             }
