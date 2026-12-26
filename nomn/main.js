@@ -33978,7 +33978,7 @@ function applyDictInput(field, caret) {
 
 // --- Връзки между бележки (%%) ---
 // Пишеш %% и се отваря списък само с бележките с истинско заглавие (отделено с | от текста);
-// докато пишеш след %%, списъкът се филтрира. Изборът вмъква заглавието на destination
+// филтрира се от полето в модала (без заглавие, полето е на целия ред с placeholder). Изборът вмъква заглавието на destination
 // маркирано: оставяш го или пишеш свой текст отгоре. Връзката се пази като формат type 9
 // върху текста ѝ, paramstring е ключът на destination (g:<gdid>, иначе i:<id>) - оцелява
 // запис/синхронизация като другите диапазони и не зависи от минификацията. Ако destination
@@ -34078,8 +34078,8 @@ function renderNoteLinkList() {
     const overlay = document.getElementById('cx-link-overlay');
     if (!overlay || !cxNoteLinkField) return;
     const field = cxNoteLinkField;
-    const query = field.value.slice(cxNoteLinkPos + 2, cxNoteLinkPos + 2 + cxNoteLinkQueryLen).toLowerCase();
-    overlay.querySelector('.cx-link-query').textContent = query ? '%%' + query : '';
+    const filter = overlay.querySelector('.cx-link-filter');
+    const query = (filter ? filter.value : '').toLowerCase();
     const all = cxNoteLinkCandidates(field);
     cxNoteLinkItems = query ? all.filter(it => it.title.toLowerCase().includes(query)) : all;
     if (cxNoteLinkSel >= cxNoteLinkItems.length) cxNoteLinkSel = Math.max(0, cxNoteLinkItems.length - 1);
@@ -34119,18 +34119,24 @@ function showNoteLinkList(field, pos) {
         overlay = document.createElement('div');
         overlay.id = 'cx-link-overlay';
         overlay.className = 'cx-dict-overlay';
-        overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
-            '<span class="cx-link-query"></span>' +
+        overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head cx-link-head">' +
+            '<input type="text" class="cx-link-filter" autocomplete="off">' +
             '<button type="button" class="cx-dict-close">×</button></div><div class="cx-dict-list"></div></div>';
         document.body.appendChild(overlay);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeNoteLinkList(true); });
         overlay.querySelector('.cx-dict-close').addEventListener('click', () => closeNoteLinkList(true));
+        overlay.querySelector('.cx-link-filter').addEventListener('input', () => {
+            cxNoteLinkSel = 0;
+            renderNoteLinkList();
+        });
     }
-    overlay.querySelector('.cx-dict-title').textContent = _('noteLinkListTitle');
+    const filter = overlay.querySelector('.cx-link-filter');
+    filter.value = '';
+    filter.placeholder = _('noteLinkFilterPlaceholder');
     overlay.querySelector('.cx-dict-close').title = _('closeButton');
     overlay.classList.add('show');
     renderNoteLinkList();
-    field.focus();
+    filter.focus();
 }
 
 // %% отваря списъка; докато списъкът е отворен, писането след %% го филтрира.
@@ -34165,7 +34171,9 @@ document.addEventListener('input', (e) => {
     }
 });
 document.addEventListener('keydown', (e) => {
-    if (!cxNoteLinkField || e.target !== cxNoteLinkField) return;
+    if (!cxNoteLinkField) return;
+    const filter = document.querySelector('#cx-link-overlay .cx-link-filter');
+    if (e.target !== cxNoteLinkField && e.target !== filter) return;
     if (e.key === 'Escape') { e.preventDefault(); closeNoteLinkList(true); }
     else if (e.key === 'Enter') {
         const item = cxNoteLinkItems[cxNoteLinkSel];

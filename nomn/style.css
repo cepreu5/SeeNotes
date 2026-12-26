@@ -7403,8 +7403,24 @@ header.title-hidden>div:first-child {
 }
 .cx-dict-pick:hover { background: #f2f2f2; }
 .cx-dict-empty { padding: 10px 6px; color: #666; }
-/* Връзки между бележки (%%): списъкът ползва стиловете на речника */
-.cx-link-query { color: #666; margin-left: auto; margin-right: 8px; }
+/* Връзки между бележки (%%): списъкът ползва стиловете на речника, без заглавие -
+   полето за филтриране заема целия ред */
+.cx-link-head { gap: 4px; }
+.cx-link-head .cx-dict-close { flex: none; }
+.cx-link-filter {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    font-size: 1em;
+    color: inherit;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    outline: none;
+}
+.cx-link-filter:focus { border-color: #999; }
 .cx-dict-pick.is-selected { background: #e8f0fe; }
 .cx-note-link { color: #1a56db; text-decoration: underline; cursor: pointer; }
 .cx-note-link.is-missing { color: inherit; text-decoration: underline dotted #999; cursor: default; }
