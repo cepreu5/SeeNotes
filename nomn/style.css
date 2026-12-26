@@ -92,8 +92,12 @@ body.open-notes-bar-visible .toast-notification {
    И САМО за прозореца, който наистина е разпънат (:has() по data-is-expanded на тялото му). Без това
    ограничение правилото хващаше всички отворени бележки: при две отворени и една разпъната втората
    ставаше 784 висока (100% от целия екран), излизаше под екрана и текстът ѝ се показваше под
-   полупрозрачната лента. Точно това видя собственикът: „текста на долната се появява под лентата“. */
-body.open-notes-bar-visible.modal-note-expanded .note-window .modal-content-box:has(> .nw-modal-body[data-is-expanded="true"]) {
+   полупрозрачната лента. Точно това видя собственикът: „текста на долната се появява под лентата“.
+   НЕ важи за вдигната при клавиатура бележка (b5.165, собственик: „виж да не се стреми да остава
+   място за лентата“): докато се пише, лентата е зад клавиатурата и резервът за нея оставяше
+   празна дупка между бележката и клавиатурата. Тогава височината е цялата видима площ
+   (правилото note-window-kb-top по-долу). */
+body.open-notes-bar-visible.modal-note-expanded .note-window:not(.note-window-kb-top) .modal-content-box:has(> .nw-modal-body[data-is-expanded="true"]) {
     height: calc(100% - var(--open-notes-bar-h) - 8px) !important;
 }
 
@@ -5708,6 +5712,10 @@ body.selection-locked .note.active-selection-note .note-content {
        е точно горният край на клавиатурата, без сметки и без отстъп отдолу. */
     top: var(--nw-kb-top, 0) !important;
     height: var(--nw-kb-visible, 55vh) !important;
+    /* min-height със същата стойност (b5.165): никое друго правило да не скъсява вдигнатата
+       бележка под видимата площ - напр. резервът за лентата на отворените бележки при
+       разпъната бележка оставяше дупка над клавиатурата. */
+    min-height: var(--nw-kb-visible, 55vh) !important;
     max-height: var(--nw-kb-visible, 55vh) !important;
 }
 

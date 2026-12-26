@@ -14944,6 +14944,17 @@ function setNoteKeyboardDock(win, on) {
     if (on && !noteKeyboardDockApplies()) on = false;
     if (on) applyNoteKeyboardVisibleHeight(el);
     el.classList.toggle('note-window-kb-top', !!on);
+    // Клавиатурата се отваря с анимация и финалният размер на видимата площ може да дойде без
+    // resize събитие, което да го донесе (b5.165): геометрията се преизмерва още веднъж след
+    // анимацията, за да не остане бележката на задържаната си височина с дупка над клавиатурата.
+    if (on) {
+        clearTimeout(win.kbGeometryTimer);
+        win.kbGeometryTimer = setTimeout(() => {
+            if (el.classList.contains('note-window-kb-top') && noteKeyboardFocusInside(el)) {
+                applyNoteKeyboardGeometry(el);
+            }
+        }, 450);
+    }
     // Ширината е отделен клас: Настройки -> „Разпъване при редактиране" маха само нея.
     el.classList.toggle('note-window-kb-wide', !!on && isExpandOnEditEnabled());
     // Таванът на височината се сменя заедно с класа: слагането на класа при вече измерена стойност
