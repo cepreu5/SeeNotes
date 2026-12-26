@@ -15181,9 +15181,10 @@ function wireNoteWindow(win) {
     const headerBar = box.querySelector('.modal-header-toolbar');
     const headerButtonsEl = headerBar ? headerBar.querySelector(':scope > .modal-header-buttons') : null;
     // Знак, че редът с бутони продължава извън видимата част (собственик, 26.12.2026):
-    // краят избледнява (маска в style.css) и върху избледняването стои малка стрелка.
-    // Стрелката е кликаема и скролва реда — знакът е и действие; широка е 20px само в
-    // избледнелия край, където бутонът под нея така или иначе е полускрит. Състоянието се
+    // краят избледнява (маска в style.css), а в самия край на скролиращата лента стои
+    // двойна стрелка (« / »), голяма и контрастна, за да се забелязва. Стрелката е
+    // кликаема и скролва реда — знакът е и действие; стои само в избледнелия край,
+    // където бутонът под нея така или иначе е полускрит. Състоянието се
     // обновява само при скрол на реда, отваряне/пре-рендер (през fitBoardName) и resize на
     // лентата (measureHeader) — без наблюдатели на мутации и без работа за неотваряни бележки.
     let headerArrowLeft = null;
@@ -15221,8 +15222,8 @@ function wireNoteWindow(win) {
             headerBar.appendChild(arrow);
             return arrow;
         };
-        headerArrowLeft = makeHeaderArrow('‹', -1);
-        headerArrowRight = makeHeaderArrow('›', 1);
+        headerArrowLeft = makeHeaderArrow('«', -1);
+        headerArrowRight = makeHeaderArrow('»', 1);
         headerButtonsEl.addEventListener('scroll', updateHeaderScrollHint, { passive: true });
     }
     // Мери се до ВИДИМАТА линия под лентата, не до ръба на кутията на лентата: лентата има долен
