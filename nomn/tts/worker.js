@@ -8,7 +8,8 @@
 // ново четене не увисва), ударения парче по парче (дълга бележка не чака в
 // началото), моделът за ударения се зарежда успоредно с TTS модела, само q8
 // моделът (fp16 sound е 32,5 MB, над GitHub web лимита), CRLF нормализация
-// на vocab текста (Windows checkout; иначе BigInt(undefined) локално).
+// на vocab текста (Windows checkout; иначе BigInt(undefined) локално),
+// общ брояч за прогреса при зареждане (двата модела върху една лента).
 import * as ort from "./vendor-bgmtts3-fast/vendor/ort-1.20.1/ort.wasm.min.mjs";
 import { Lexicon } from "./vendor-bgmtts3-fast/js/g2p/lexicon.js";
 import { createG2P, parseMultiLex } from "./vendor-bgmtts3-fast/js/g2p/text.js";
@@ -83,6 +84,26 @@ const tagVoice = t => {
 };
 const post = (m, tr) => self.postMessage(m, tr || []);
 const status = (text, frac) => post({type: "status", text, frac});
+// Общ брояч за прогреса: TTS моделът и моделът за ударения се зареждат
+// успоредно и преди всеки пращаше собствен процент върху същата лента в
+// панела — лентата се движеше напред-назад. Сега двата пишат само
+// изтеглените си байтове тук, а процентът към панела е един: сборът,
+// делен на общия размер (TTS 33 439 251 + ударения 18 430 612 =
+// 51 869 863 байта), и никога не се връща назад. STRESS_BYTES е очакваният
+// размер на „small“ от stress/models.json — нужен е, преди файлът да е
+// прочетен, за да не скочи знаменателят по средата; после се уточнява от
+// models.json. При нова версия на модела се проверява заедно с размерите
+// в MODELS.
+const STRESS_BYTES = 18430612;
+let prog = null;
+const progStart = (ttsTotal, stressTotal) => { prog = {ttsGot: 0, ttsTotal, stressGot: 0, stressTotal, shown: 0}; };
+const progStatus = text => {
+  if (!prog) { status(text); return; }
+  const total = prog.ttsTotal + prog.stressTotal;
+  const frac = total ? Math.min(0.99, (prog.ttsGot + prog.stressGot) / total) : 0;
+  prog.shown = Math.max(prog.shown, frac);
+  status(text, prog.shown);
+};
 const ROOT = new URL("./vendor-bgmtts3-fast/", import.meta.url), G2PV = "20261210c"; // заменяемата папка; всички пътища по-долу са спрямо нея
 const MV = "1797604108", mv = u => u + (u.includes("?") ? "&" : "?") + "v=" + MV;
 
@@ -110,10 +131,12 @@ const sec = t0 => ((performance.now() - t0) / 1e3).toFixed(1).replace(".", ",");
 const HOP = 256;
 async function loadTTS(name, t0 = performance.now(), deferReady = false) { // deferReady при init (успоредни ударения)
   const key = MODELS[name] ? name : "bgmtts3fq", files = MODELS[key], total = files.reduce((a, f) => a + f[1], 0), got = files.map(() => 0);
+  if (!deferReady) progStart(total, 0); // самостоятелно зареждане: броячът е само за TTS модела
   const bytes = await Promise.all(files.map(([u], i) => fetchBytes(mv(u), g => {
-    got[i] = g; status("Тегля модела…", Math.min(0.95, 0.95 * got.reduce((a, x) => a + x, 0) / total));
+    got[i] = g; if (prog) prog.ttsGot = got.reduce((a, x) => a + x, 0); progStatus("Тегля модела…");
   })));
-  status("Подготвям модела…", 0.96);
+  if (prog) prog.ttsGot = total;
+  progStatus("Подготвям модела…");
   for (const s of [textSess, soundSess]) try { s && await s.release(); } catch {}
   textSess = await ort.InferenceSession.create(bytes[0]);
   soundSess = await ort.InferenceSession.create(bytes[1]);
@@ -133,19 +156,22 @@ function ensureStress() {
   stressP = (async () => {
     const t0 = performance.now(), name = stressModel;
     const m = (await fetch(new URL("stress/models.json", ROOT), {cache: "no-cache"}).then(r => r.json()))[name];
+    if (!prog) progStart(0, m.bytes); else prog.stressTotal = m.bytes;
     const v = m.sha256.slice(0, 12), got = new Array(m.parts).fill(0), parts = new Array(m.parts);
     for (let i = 0; i < m.parts; i += 4)
       await Promise.all([...Array(Math.min(4, m.parts - i)).keys()].map(async k => {
         parts[i + k] = await cachedBytes(new URL(`stress/${name}.onnx.part${String(i + k).padStart(2, "0")}?v=${v}`, ROOT).href, g => {
-          got[i + k] = g; status(`Тегля модела за ударения (${name}, ${Math.round(m.bytes / 1e6)} MB)…`, Math.min(0.99, got.reduce((a, x) => a + x, 0) / m.bytes));
+          got[i + k] = g; if (prog) prog.stressGot = got.reduce((a, x) => a + x, 0);
+          progStatus(`Тегля модела за ударения (${name}, ${Math.round(m.bytes / 1e6)} MB)…`);
         });
       }));
     const vocab = cleanVocab(new TextDecoder().decode(await fetchBytes(new URL("stress/vocab.txt", ROOT).href)));
-    status("Подготвям модела за ударения…", 1);
+    if (prog) prog.stressGot = m.bytes;
+    progStatus("Подготвям модела за ударения…");
     const all = concat(parts); parts.length = 0;
     stressSess = await ort.InferenceSession.create(all);
     stress = createStress({vocabText: vocab, lex, g2p, names: null});
-    status(`Моделът за ударения е готов (${sec(t0)} s)`, 1);
+    progStatus(`Моделът за ударения е готов (${sec(t0)} s)`);
     try {
       // не трием кеша на стария двигател за сравнение (същият модел за ударения)
       const c = await caches.open(CACHE);
@@ -352,7 +378,7 @@ async function init({threads, model, tts}) {
   // модела и ready се праща чак когато и двата са готови. Преди ready
   // идваше веднага след TTS модела, а ударенията се зареждаха на заден
   // план и първото четене ги чакаше вътре в „Подготвям…“.
-  const stressReady = ensureStress().catch(() => {});
+  const stressReady = (progStart((MODELS[tts] || MODELS.bgmtts3fq).reduce((a, f) => a + f[1], 0), STRESS_BYTES), ensureStress().catch(() => {}));
   const key = await loadTTS(tts, t0, true);
   await stressReady;
   post({type: "ready", secs: sec(t0), voices: VOICES, model: key, defaults: DEFAULTS});
