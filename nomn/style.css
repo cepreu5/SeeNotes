@@ -4181,7 +4181,16 @@ body.selection-locked .note.active-selection-note .note-content {
     text-overflow: ellipsis;
     max-width: 160px;
     /* Limit width */
-    flex-shrink: 0;
+    /* Датата е извън потока, вляво на реда с бутоните: не заема място от тях и
+       не може да избута бутон на долен ред. Показва се задължително и се скрива
+       само при реално припокриване с бутон (main.js, Сергей 2026-12-26).
+       Центърът ѝ е на 30px от долния край на лентата = 10px padding + половината
+       от 40px бутон. */
+    position: absolute;
+    left: 0;
+    bottom: 30px;
+    transform: translateY(50%);
+    margin-right: 0;
 }
 
 .modal-note-footer[hidden] {
@@ -4456,12 +4465,16 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Reduced top padding to make footer smaller */
     display: flex;
     gap: 10px;
+    /* Пренасянето е само за търсенето на собствен ред отгоре (flex-basis: 100%).
+       Бутоните са с flex-basis: 0, затова никога не падат на долен ред: при тясно
+       място се свиват равномерно на същия ред, без скролиране и без отрязване
+       (Сергей, 2026-12-26: „Махни възможността за пренасяне на бутон на долния
+       ред“). Датата е абсолютна вляво и не участва в реда. */
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     pointer-events: auto;
     z-index: 10001;
-    flex-wrap: wrap;
     border-top: 1px solid rgba(0, 0, 0, 0.05);
     /* Slight separation */
 }
@@ -4488,8 +4501,12 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .modal-footer-btn {
-    width: 40px;
-    height: 40px;
+    /* flex-basis: 0 + max-width: бутонът е 40px, когато има място, и се свива
+       равномерно с останалите, когато няма — никога не се пренася на долен ред. */
+    flex: 1 1 0;
+    max-width: 40px;
+    min-width: 0;
+    aspect-ratio: 1 / 1;
     background-color: darkorange;
     border-radius: 50%;
     display: flex;
@@ -4498,12 +4515,18 @@ body.selection-locked .note.active-selection-note .note-content {
     box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23);
     cursor: pointer;
     border: 1px solid #911e1e;
-    flex-shrink: 0;
     color: black;
+}
+
+.modal-footer-btn svg {
+    max-width: 70%;
+    height: auto;
 }
 
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
+    /* Собствен ред отгоре: единственото нещо в лентата, което се пренася. */
+    flex: 0 0 100%;
     width: 100%;
     background-color: transparent;
     border: none;
@@ -5084,8 +5107,11 @@ body.selection-locked .note.active-selection-note .note-content {
     }
 
     .modal-footer-btn {
-        width: 32px;
-        height: 32px;
+        max-width: 32px;
+    }
+
+    .modal-note-footer {
+        bottom: 26px;
     }
 
     .modal-footer-toolbar .modal-search-bar {
