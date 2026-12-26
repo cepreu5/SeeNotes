@@ -60,10 +60,6 @@ body.open-notes-bar-visible .board-filter-popup {
     bottom: calc(20px + var(--open-notes-bar-h) + 8px);
 }
 
-body.open-notes-bar-visible #scrollTopBtn {
-    bottom: calc(20px + var(--open-notes-bar-h) + 8px);
-}
-
 body.open-notes-bar-visible #selection-bar {
     bottom: calc(0px + var(--open-notes-bar-h) + 8px);
 }
@@ -77,7 +73,10 @@ body.open-notes-bar-visible .toast-notification {
    а лентата се показва само при отворена бележка - значи двете никога не са на екрана заедно.
    Бутонът „+“ също не се вдига (b5.157, собственик, 25.12.2026): при отворена бележка той се
    скрива (правилото по-долу), значи преместването му нагоре е останало от времето, когато не се
-   скриваше. Позицията му не се променя - само се скрива и се показва. */
+   скриваше. Позицията му не се променя - само се скрива и се показва.
+   Бутонът за скрол до началото също не се вдига (b5.160, собственик, 26.12.2026): при отворена
+   бележка и той се скрива (правилото по-долу), значи и неговото преместване нагоре е излишно.
+   Позицията му не се променя - само се скрива и се показва. */
 
 /* Разпънатата бележка (b2.75; поправено в b3.40). Собственикът (24.10.2026): „extended mode на
    бележката трябва да се съобразява с наличието на лента, защото бутоните на бележката се скриват
@@ -93,13 +92,37 @@ body.open-notes-bar-visible .toast-notification {
    И САМО за прозореца, който наистина е разпънат (:has() по data-is-expanded на тялото му). Без това
    ограничение правилото хващаше всички отворени бележки: при две отворени и една разпъната втората
    ставаше 784 висока (100% от целия екран), излизаше под екрана и текстът ѝ се показваше под
-   полупрозрачната лента. Точно това видя собственикът: „текста на долната се появява под лентата“. */
-body.open-notes-bar-visible.modal-note-expanded .note-window .modal-content-box:has(> .nw-modal-body[data-is-expanded="true"]) {
+   полупрозрачната лента. Точно това видя собственикът: „текста на долната се появява под лентата“.
+   НЕ важи за вдигната при клавиатура бележка (b5.165, собственик: „виж да не се стреми да остава
+   място за лентата“): докато се пише, лентата е зад клавиатурата и резервът за нея оставяше
+   празна дупка между бележката и клавиатурата. Тогава височината е цялата видима площ
+   (правилото note-window-kb-top по-долу). */
+body.open-notes-bar-visible.modal-note-expanded .note-window:not(.note-window-kb-top) .modal-content-box:has(> .nw-modal-body[data-is-expanded="true"]) {
     height: calc(100% - var(--open-notes-bar-h) - 8px) !important;
 }
 
-/* Скритите бележки не са на екрана: бутонът за нова бележка остава достъпен. */
-body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab {
+/* Скритите бележки не са на екрана: бутоните за нова бележка и за скрол до началото остават
+   достъпни. При видима отворена бележка и двата се скриват, без да променят позицията си. */
+body:has(.note-window.visible:not(.note-window-hidden)) #add-note-fab,
+body:has(.note-window.visible:not(.note-window-hidden)) #scrollTopBtn {
+    display: none !important;
+}
+
+/* Докато бележка е вдигната при отворена клавиатура (b5.170, собственик, 26.12.2026:
+   „Разпъването е добре, но защо качва и лентата"): от b5.168 layout viewport-ът се свива до
+   горния край на клавиатурата, значи всичко закачено за долния ръб се качва над нея и закрива
+   долната част на бележката. Лентата на отворените бележки и останалите долни елементи се
+   скриват за това време, както (+) и бутонът за скрол при отворена бележка; щом клавиатурата
+   се затвори и класът note-window-kb-top падне, всичко се връща. Toast съобщенията остават
+   видими - те са кратки и трябва да се четат и докато се пише. */
+body:has(.note-window-kb-top) #open-notes-bar,
+body:has(.note-window-kb-top) .floatingchat-container-wrap,
+body:has(.note-window-kb-top) .floatingchat-container-wrap-mobi,
+body:has(.note-window-kb-top) .floating-chat-kofi-popup-iframe,
+body:has(.note-window-kb-top) .floating-chat-kofi-popup-iframe-mobi,
+body:has(.note-window-kb-top) #kb-loading-panel,
+body:has(.note-window-kb-top) .board-filter-popup,
+body:has(.note-window-kb-top) #selection-bar {
     display: none !important;
 }
 
@@ -2224,8 +2247,10 @@ code {
 .popup-menu-btn-floating {
     display: flex;
     position: fixed;
-    top: 60px;
-    right: 10px;
+    /* b5.161, собственик, 26.12.2026: подразбиращо се вертикално в средата, в десния край на 5px.
+       23px е половината от височината (46px), така центърът на бутона е в средата на екрана. */
+    top: calc(50% - 23px);
+    right: 5px;
     z-index: 9998;
     border: none;
     outline: none;
@@ -3295,6 +3320,25 @@ code {
     cursor: default;
 }
 
+/* Тънко бутонче за ръчно обновяване на реда с версията — не разпъва реда. */
+.version-update-btn {
+    font-size: 0.72em;
+    line-height: 1.3;
+    padding: 1px 8px;
+    margin-left: 8px;
+    vertical-align: middle;
+    border: 1px solid #999;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.35);
+    color: #555;
+    cursor: pointer;
+}
+
+.version-update-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
 #settings-modal .modal-content-box.set-modal {
     background: linear-gradient(135deg, #858585, #E4E4E4);
     border-radius: 3px;
@@ -4312,10 +4356,83 @@ body.selection-locked .note.active-selection-note .note-content {
     scrollbar-width: none;
     -ms-overflow-style: none;
     -webkit-overflow-scrolling: touch;
+    /* Плъзгане с пръст настрани скролва реда; вертикалното движение остава за страницата. */
+    touch-action: pan-x;
 }
 
 .modal-header-buttons::-webkit-scrollbar {
     display: none;
+}
+
+/* Знак, че редът продължава извън видимата част (собственик, 26.12.2026): краят избледнява
+   чрез маска, а в самия край на скролиращата лента стои двойна стрелка (« / ») — само знакът,
+   без подложка и рамка (с подложка изглеждаше като кръпка, собственик 26.12.2026), голям и
+   удебелен с лек светъл ореол, за да се забелязва върху всякакъв цвят бележка.
+   Класовете и позицията на стрелките се слагат от updateHeaderScrollHint в main.js при
+   скрол, отваряне и resize. Когато всички бутони се побират или се стигне до края, няма
+   нито избледняване, нито стрелка. */
+.modal-header-buttons.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+}
+
+.modal-header-buttons.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
+    mask-image: linear-gradient(to right, transparent, #000 38px);
+}
+
+.modal-header-buttons.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+}
+
+.modal-header-scroll-arrow {
+    position: absolute;
+    top: var(--hdr-btn-cy, 26px);
+    transform: translateY(-50%);
+    /* Width is the glyph itself: a fixed wider box centred the glyph a few px inside
+       the strip edge, so the arrow never stood quite at the end (собственик, 26.12.2026). */
+    width: max-content;
+    height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: #111;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 2;
+}
+
+/* Глифът « / » стои в горната част на реда си; вътрешният span се измества от
+   centerScrollArrowGlyph в main.js, така че мастиленият център на знака да съвпадне
+   с центъра на бутоните (собственик, 26.12.2026). */
+.scroll-arrow-glyph {
+    display: block;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.modal-header-scroll-arrow.visible {
+    display: flex;
+}
+
+/* В самия край на скролиращата лента: лявата стрелка започва точно от левия ръб на реда,
+   дясната свършва точно на десния му ръб (translate -100%), без отстъп навътре. */
+.modal-header-scroll-arrow.hdr-arrow-left {
+    left: var(--hdr-btn-left, 0);
+}
+
+.modal-header-scroll-arrow.hdr-arrow-right {
+    left: var(--hdr-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 /* Close: its own cell in row 1, so it is fully visible and clickable at every width, while the
@@ -4335,14 +4452,82 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Reduced top padding to make footer smaller */
     display: flex;
     gap: 10px;
-    flex-wrap: wrap;
+    /* Един ред, както в хедъра (собственик, 26.12.2026): когато бутоните не се побират,
+       редът се плъзга хоризонтално със знак избледняване + двойна стрелка в края, вместо
+       да се пренася на втори ред. safe: при препълване подравняването пада в началото,
+       иначе левите бутони остават недостижими извън скрола. */
+    flex-wrap: nowrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: safe flex-end;
     pointer-events: auto;
     z-index: 10001;
-    flex-wrap: wrap;
     border-top: 1px solid rgba(0, 0, 0, 1);
     /* Slight separation */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+}
+
+.modal-footer-toolbar::-webkit-scrollbar {
+    display: none;
+}
+
+.modal-footer-toolbar.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+}
+
+.modal-footer-toolbar.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
+    mask-image: linear-gradient(to right, transparent, #000 38px);
+}
+
+.modal-footer-toolbar.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+}
+
+/* Стрелките на долния тулбар: същият знак като в хедъра, само двойният знак без подложка
+   и рамка, в самия край на лентата. Позицията се слага от attachFooterScrollHint. */
+.modal-footer-scroll-arrow {
+    position: absolute;
+    top: var(--ftr-btn-cy, 0);
+    transform: translateY(-50%);
+    /* Width is the glyph itself: a fixed wider box centred the glyph a few px inside
+       the strip edge, so the arrow never stood quite at the end (собственик, 26.12.2026). */
+    width: max-content;
+    height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: #111;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 10002;
+}
+
+.modal-footer-scroll-arrow.visible {
+    display: flex;
+}
+
+.modal-footer-scroll-arrow.ftr-arrow-left {
+    left: var(--ftr-btn-left, 0);
+}
+
+.modal-footer-scroll-arrow.ftr-arrow-right {
+    left: var(--ftr-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 /* Base styles for individual toolbar components to ensure consistency */
@@ -4383,7 +4568,10 @@ body.selection-locked .note.active-selection-note .note-content {
 
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
-    width: 100%;
+    /* В едноредовия скролиращ тулбар търсенето се свива до минимум, вместо да избутва
+       всички бутони извън видимата част. */
+    flex: 1 1 auto;
+    min-width: 140px;
     background-color: transparent;
     border: none;
     border-bottom: 1px solid rgba(0, 0, 0, 0.1);
@@ -4422,6 +4610,8 @@ body.selection-locked .note.active-selection-note .note-content {
     scrollbar-width: none;
     -ms-overflow-style: none;
     -webkit-overflow-scrolling: touch;
+    /* Плъзгане с пръст настрани скролва реда, както в хедъра. */
+    touch-action: pan-x;
 }
 
 /* Лентата с инструменти за форматиране НЕ се маркира (b2.81): глифовете в нея са текстови знаци
@@ -4447,6 +4637,61 @@ body.selection-locked .note.active-selection-note .note-content {
 .modal-edit-toolbar.is-scrollable {
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* Същият знак като в хедъра и долния тулбар (собственик, 26.12.2026: „сложи стрелки и на
+   втория ред“): избледняване в края + двойна стрелка « / » само като знак, без подложка и
+   рамка, плътно в самия край на лентата. Класовете и позицията се слагат от
+   attachModalEditScrollHint в main.js при скрол, отваряне и resize. */
+.modal-edit-toolbar.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
+}
+
+.modal-edit-toolbar.hdr-fade-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
+    mask-image: linear-gradient(to right, transparent, #000 38px);
+}
+
+.modal-edit-toolbar.hdr-fade-left.hdr-fade-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
+}
+
+.modal-edit-scroll-arrow {
+    position: absolute;
+    top: var(--edit-btn-cy, 0);
+    transform: translateY(-50%);
+    width: max-content;
+    height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: #111;
+    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    z-index: 2;
+}
+
+.modal-edit-scroll-arrow.visible {
+    display: flex;
+}
+
+.modal-edit-scroll-arrow.edit-arrow-left {
+    left: var(--edit-btn-left, 0);
+}
+
+.modal-edit-scroll-arrow.edit-arrow-right {
+    left: var(--edit-btn-right, 100%);
+    transform: translate(-100%, -50%);
 }
 
 .modal-edit-toolbar-btn {
@@ -4725,6 +4970,14 @@ body.selection-locked .note.active-selection-note .note-content {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Когато няма място за цялото име на борда до бутоните, името се скрива изцяло, вместо да се
+   съкращава с … (собственик, 26.12.2026). Класът се слага от fitBoardName в main.js след
+   измерване; !important, защото при отваряне на бележката името получава inline display:block.
+   Клетката в грида остава, така че бутоните и хиксът не си сменят местата. */
+.modal-header-toolbar.board-name-no-room :is(#modal-board-name, .nw-modal-board-name) {
+    display: none !important;
 }
 
 /* Ред „час / повторение / до“ в модала на бележка с дата (b2.10). От b2.12 е лента точно под
@@ -5700,9 +5953,16 @@ body.selection-locked .note.active-selection-note .note-content {
    Ширината е отделен клас (b5.27): Настройки -> „Разпъване при редактиране" я изключва, а качването
    най-горе и таванът на височината остават - иначе клавиатурата закрива бележката. */
 .note-window.note-window-kb-top .modal-content-box {
-    top: 0 !important;
-    height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
-    max-height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
+    /* Горният край е горният край на видимата площ от екрана (b5.164): --nw-kb-top е
+       visualViewport.offsetTop, --nw-kb-visible е visualViewport.height, значи долният край
+       е точно горният край на клавиатурата, без сметки и без отстъп отдолу. */
+    top: var(--nw-kb-top, 0) !important;
+    height: var(--nw-kb-visible, 55vh) !important;
+    /* min-height със същата стойност (b5.165): никое друго правило да не скъсява вдигнатата
+       бележка под видимата площ - напр. резервът за лентата на отворените бележки при
+       разпъната бележка оставяше дупка над клавиатурата. */
+    min-height: var(--nw-kb-visible, 55vh) !important;
+    max-height: var(--nw-kb-visible, 55vh) !important;
 }
 
 /* Разпъването по ширина, докато се пише (Настройки -> „Разпъване при редактиране", по подразбиране
