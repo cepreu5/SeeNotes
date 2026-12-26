@@ -14482,11 +14482,12 @@ function fitNoteWindowToScreen(win) {
     if (win.geomSize) win.geomSize = { width: Math.round(box.offsetWidth), height: Math.round(box.offsetHeight) };
 }
 
-function clampNoteWindowAboveBar(win) {
+function clampNoteWindowAboveBar(win, force) {
     const box = win && win.box;
     if (!win || !box || !win.open || win.hidden) return;
     if (win.body && win.body.dataset.isExpanded === 'true') return;
-    if (win.el && (win.el.classList.contains('note-window-kb-top') || noteKeyboardFocusInside(win.el))) return;
+    if (win.el && win.el.classList.contains('note-window-kb-top')) return;
+    if (!force && win.el && noteKeyboardFocusInside(win.el)) return;
     const barH = openNotesBarHeight();
     if (!barH) return;
     const maxBottom = window.innerHeight - barH - OPEN_NOTES_BAR_LIFT_GAP;
@@ -14945,6 +14946,10 @@ function setNoteKeyboardDock(win, on) {
     const el = win && win.el;
     if (!el) return;
     if (on && !noteKeyboardDockApplies()) on = false;
+    if (on && !el.classList.contains('note-window-kb-top')) {
+        win.kbInsetSeen = false;
+        win.kbVisibleMin = 0;
+    }
     if (on) applyNoteKeyboardVisibleHeight(el);
     el.classList.toggle('note-window-kb-top', !!on);
     // Клавиатурата се отваря с анимация и финалният размер на видимата площ може да дойде без
@@ -14967,6 +14972,13 @@ function setNoteKeyboardDock(win, on) {
         el.style.removeProperty('--nw-kb-top');
         win.kbInsetSeen = false;
         win.kbVisibleLast = 0;
+        win.kbVisibleMin = 0;
+        // Свалена бележка не бива да стига под лентата на отворените бележки (собственик,
+        // 26.12.2026: „Бележката не трябва да се разтяга под лентата"): запазеният размер може
+        // да е по-висок от мястото над лентата, а clampNoteWindowAboveBar пропуска бележка с
+        // фокус вътре - а след затваряне на клавиатурата със стрелката фокусът остава вътре.
+        // Затова при сваляне се реже изрично, с force покрай проверката за фокус.
+        if (typeof clampNoteWindowAboveBar === 'function') clampNoteWindowAboveBar(win, true);
     }
 }
 
@@ -15014,8 +15026,10 @@ function noteKeyboardVisibleHeight() {
 function applyNoteKeyboardGeometry(el) {
     const vv = window.visualViewport;
     const top = vv ? Math.round(vv.offsetTop || 0) : 0;
-    el.style.setProperty('--nw-kb-top', top + 'px');
-    el.style.setProperty('--nw-kb-visible', noteKeyboardVisibleHeight() + 'px');
+    const topPx = top + 'px';
+    const visiblePx = noteKeyboardVisibleHeight() + 'px';
+    if (el.style.getPropertyValue('--nw-kb-top') !== topPx) el.style.setProperty('--nw-kb-top', topPx);
+    if (el.style.getPropertyValue('--nw-kb-visible') !== visiblePx) el.style.setProperty('--nw-kb-visible', visiblePx);
 }
 
 function noteKeyboardTrackFullHeight() {
@@ -15074,14 +15088,23 @@ function syncNoteKeyboardDock() {
             if (takes && noteKeyboardFocusInside(el)) setNoteKeyboardDock(w, true);
             return;
         }
+        // Най-малката видима височина, докато бележката е вдигната: затварянето на клавиатурата
+        // се познава спрямо нея, не спрямо предишното събитие (b5.171, собственик: след
+        // затваряне бележката оставаше разтегната на цяла височина, футърът под лентата).
+        // Досегашната проверка за „рязко нарастване" спрямо kbVisibleLast не хваща затваряне с
+        // анимация: видимата площ расте на малки стъпки, всяка под прага, и бележката никога
+        // не слиза. Същото става и когато еталонът за пълна височина не е видян (вдигане при
+        // вече отворена клавиатура или еталон, нулиран при свит layout с resizes-content):
+        // kbInsetSeen не се вдига и единствената проверка беше рязкото нарастване.
+        if (!w.kbVisibleMin || visible < w.kbVisibleMin) w.kbVisibleMin = visible;
         // Клавиатурата е била тук и я няма: бележката се връща на мястото си. Само след като
         // свиването е било наистина видяно - иначе едно разместване на изгледа, преди клавиатурата да
         // се отвори, би свалило бележката точно когато тя трябва да се качи.
         if (w.kbInsetSeen && !takes) { setNoteKeyboardDock(w, false); return; }
-        // Вдигната при вече отворена клавиатура: еталонът за пълна височина не е видян, значи
-        // kbInsetSeen не се вдига. Тогава затварянето се познава по рязкото нарастване на
-        // видимата площ - иначе бележката би се разпънала на целия екран и би останала там.
-        if (!w.kbInsetSeen && w.kbVisibleLast && visible - w.kbVisibleLast >= NOTE_KB_MIN_INSET) {
+        // Еталонът не е видян, значи takes не може да каже дали клавиатурата е тук. Тогава
+        // затварянето се познава по нарастването спрямо най-малката видяна височина: пораснала
+        // ли е видимата площ с цял праг от дъното, клавиатурата си е отишла.
+        if (!w.kbInsetSeen && visible - w.kbVisibleMin >= NOTE_KB_MIN_INSET) {
             setNoteKeyboardDock(w, false);
             return;
         }
@@ -15092,7 +15115,42 @@ function syncNoteKeyboardDock() {
         applyNoteKeyboardGeometry(el);
         w.kbVisibleLast = visible;
     });
+    // Резервна повторна проверка (b5.171): финалният размер след анимацията на клавиатурата
+    // може да дойде без resize/scroll събитие, което да го донесе - тогава никоя проверка
+    // по-горе не се изпълнява и бележката остава вдигната на цяла височина след затваряне.
+    // Докато има вдигната бележка, проверката се повтаря на спокойни интервали; геометрията
+    // се пише само при промяна, значи повторението не мести нищо.
+    clearTimeout(noteKeyboardRecheckTimer);
+    if (noteWindows.some(w => w.el && w.el.classList.contains('note-window-kb-top'))) {
+        noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
+    }
 }
+let noteKeyboardRecheckTimer = null;
+
+// Връщане към приложението след screenshot (b5.171, собственик, 26.12.2026: „само когато
+// направя screenshot и се върна към приложението се появява този ефект" - бележката остава
+// разтегната на цяла височина, лентата я няма). Докато приложението е на заден план,
+// клавиатурата се затваря без resize/scroll събития към страницата, а повторната проверка
+// на 600ms е спряна заедно с таймерите - класът note-window-kb-top остава и с него
+// скриването на лентата. Затова при връщане геометрията се пресинхронизира изрично: ако
+// клавиатурата вече не заема място, вдигнатата бележка слиза веднага, без да се чака
+// следващото разместване на изгледа. Ако клавиатурата всъщност се отваря отново,
+// отложената проверка я вдига пак през обичайния път в syncNoteKeyboardDock.
+function resyncNoteKeyboardDockOnReturn() {
+    if (document.visibilityState === 'hidden') return;
+    if (!noteWindows.some(w => w.el && w.el.classList.contains('note-window-kb-top'))) return;
+    if (!noteKeyboardTakesSpace()) {
+        noteWindows.forEach(w => {
+            if (w.el && w.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, false);
+        });
+    }
+    syncNoteKeyboardDock();
+    clearTimeout(noteKeyboardRecheckTimer);
+    noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
+}
+document.addEventListener('visibilitychange', resyncNoteKeyboardDockOnReturn);
+window.addEventListener('pageshow', resyncNoteKeyboardDockOnReturn);
+window.addEventListener('focus', resyncNoteKeyboardDockOnReturn);
 
 // Завъртане на телефона или разширяване на прозореца, докато полето е на фокус: ако мястото вече не
 // е мобилно, бележката слиза от горния ръб. Ако още е мобилно, височината се преизчислява: клавиатурата
