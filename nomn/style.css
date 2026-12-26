@@ -5704,8 +5704,10 @@ body.selection-locked .note.active-selection-note .note-content {
    най-горе и таванът на височината остават - иначе клавиатурата закрива бележката. */
 .note-window.note-window-kb-top .modal-content-box {
     top: 0 !important;
-    height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
-    max-height: calc(var(--nw-kb-visible, 55vh) - 4px) !important;
+    /* Без отстъп отдолу (b5.163): долният край опира точно в горния край на клавиатурата,
+       иначе под бележката се вижда ивица от борда. */
+    height: var(--nw-kb-visible, 55vh) !important;
+    max-height: var(--nw-kb-visible, 55vh) !important;
 }
 
 /* Разпъването по ширина, докато се пише (Настройки -> „Разпъване при редактиране", по подразбиране

@@ -14951,6 +14951,7 @@ function setNoteKeyboardDock(win, on) {
     if (!on) {
         el.style.removeProperty('--nw-kb-visible');
         win.kbInsetSeen = false;
+        win.kbVisibleLast = 0;
     }
 }
 
@@ -14962,16 +14963,40 @@ function setNoteKeyboardDock(win, on) {
 // това е адресната лента или разместване на изгледа, не клавиатура.
 const NOTE_KB_MIN_INSET = 80;
 
+// Пълната височина без клавиатура (b5.163, собственик, 26.12.2026: „дупка между бележката и
+// клавиатурата"). На част от Android/Chrome клавиатурата свива и layout viewport-а, не само
+// visualViewport: тогава innerHeight и vv.height намаляват заедно, разликата между тях остава
+// нула, клавиатурата никога не се брои за „заемаща място" и --nw-kb-visible остава задържаната
+// височина отпреди фокуса - бележката спира над клавиатурата и под нея се вижда бордът.
+// Затова свиването се мери спрямо най-голямата видяна височина без клавиатура, не спрямо
+// текущия innerHeight. При смяна на ширината (завъртане) еталонът се нулира, ако никоя бележка
+// не е вдигната; докато е вдигната, височината ѝ така или иначе следва видимата площ.
+let noteKeyboardFullHeight = 0;
+let noteKeyboardFullWidth = 0;
+
 function noteKeyboardVisibleHeight() {
     const vv = window.visualViewport;
     const screenH = window.innerHeight || document.documentElement.clientHeight;
-    return vv && vv.height ? Math.min(Math.round(vv.height), screenH) : screenH;
+    // Долният край на видимата площ в координатите на страницата: при изместен visualViewport
+    // (offsetTop > 0) клавиатурата започва на offsetTop + height, не на height.
+    return vv && vv.height ? Math.min(Math.round((vv.offsetTop || 0) + vv.height), screenH) : screenH;
 }
 
-// Видимата площ е по-малка от екрана само докато клавиатурата е тук.
+function noteKeyboardTrackFullHeight() {
+    const visible = noteKeyboardVisibleHeight();
+    const width = window.innerWidth || document.documentElement.clientWidth;
+    const anyDocked = noteWindows.some(w => w.el && w.el.classList.contains('note-window-kb-top'));
+    if (width !== noteKeyboardFullWidth && !anyDocked) {
+        noteKeyboardFullWidth = width;
+        noteKeyboardFullHeight = visible;
+    }
+    if (visible > noteKeyboardFullHeight) noteKeyboardFullHeight = visible;
+    return noteKeyboardFullHeight;
+}
+
+// Видимата площ е по-малка от пълната само докато клавиатурата е тук.
 function noteKeyboardTakesSpace() {
-    const screenH = window.innerHeight || document.documentElement.clientHeight;
-    return screenH - noteKeyboardVisibleHeight() >= NOTE_KB_MIN_INSET;
+    return noteKeyboardTrackFullHeight() - noteKeyboardVisibleHeight() >= NOTE_KB_MIN_INSET;
 }
 
 function applyNoteKeyboardVisibleHeight(el) {
@@ -15001,6 +15026,7 @@ function syncNoteKeyboardDock() {
         return;
     }
     const takes = noteKeyboardTakesSpace();
+    const visible = noteKeyboardVisibleHeight();
     noteWindows.forEach(w => {
         const el = w.el;
         if (!el.classList.contains('note-window-kb-top')) {
@@ -15009,11 +15035,23 @@ function syncNoteKeyboardDock() {
             if (takes && noteKeyboardFocusInside(el)) setNoteKeyboardDock(w, true);
             return;
         }
-        if (takes) { w.kbInsetSeen = true; applyNoteKeyboardVisibleHeight(el); return; }
         // Клавиатурата е била тук и я няма: бележката се връща на мястото си. Само след като
         // свиването е било наистина видяно - иначе едно разместване на изгледа, преди клавиатурата да
         // се отвори, би свалило бележката точно когато тя трябва да се качи.
-        if (w.kbInsetSeen) setNoteKeyboardDock(w, false);
+        if (w.kbInsetSeen && !takes) { setNoteKeyboardDock(w, false); return; }
+        // Вдигната при вече отворена клавиатура: еталонът за пълна височина не е видян, значи
+        // kbInsetSeen не се вдига. Тогава затварянето се познава по рязкото нарастване на
+        // видимата площ - иначе бележката би се разпънала на целия екран и би останала там.
+        if (!w.kbInsetSeen && w.kbVisibleLast && visible - w.kbVisibleLast >= NOTE_KB_MIN_INSET) {
+            setNoteKeyboardDock(w, false);
+            return;
+        }
+        if (takes) w.kbInsetSeen = true;
+        // Докато клавиатурата се отваря/затваря с анимация, долният край на бележката я следва
+        // точно: височината се пише при всяко разместване на изгледа, не само след прага от 80px -
+        // иначе между края на анимацията и следващото събитие остава дупка над клавиатурата.
+        el.style.setProperty('--nw-kb-visible', visible + 'px');
+        w.kbVisibleLast = visible;
     });
 }
 
@@ -15025,6 +15063,9 @@ window.addEventListener('resize', syncNoteKeyboardDock);
 // без да пипа window.innerHeight. Затова и двете посоки минават през една и съща проверка.
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncNoteKeyboardDock);
+    // Изместване на видимата площ без промяна на размера ѝ (offsetTop) също мести горния край
+    // на клавиатурата спрямо страницата.
+    window.visualViewport.addEventListener('scroll', syncNoteKeyboardDock);
 }
 
 function wireNoteWindow(win) {
