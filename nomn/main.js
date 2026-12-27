@@ -25402,6 +25402,9 @@ const IMG_CARD_PLACEHOLDER = '\uE005';
 //   /- текст          линия със заглавие по средата
 //   /-< текст         линия със заглавие отляво
 //   /-> текст         линия със заглавие отдясно
+// След „/-“ (и след знака на варианта) може да стои число - дебелина на линията в пиксели,
+// напр. „/-5“, „/--5“ пунктирана 5px, „/-=5“ двойна по 5px, „/-5 текст“ и „/-<5 текст“
+// със заглавие. Дебелината се ограничава до 20px, за да не чупи оформлението при голямо число.
 // За съвместимост със стандартния Markdown самостоятелен ред само от три или повече еднакви
 // знака „---“, „***“ или „___“ също чертае тънката линия като „/-“.
 // В режим Редактиране текстът си остава „/-“ - там се рисува друг проход (renderNoteEditBackdrop),
@@ -25410,9 +25413,9 @@ const IMG_CARD_PLACEHOLDER = '\uE005';
 // в самия маркер, за да не се пази състояние между извикванията на processNoteContent.
 const MD_HR_PLACEHOLDER = '\uE003';
 const MD_HR_END = '\uE004';
-const MD_HR_LINE = /^[ \t]*\/-([-=+]?)[ \t]*$/;
+const MD_HR_LINE = /^[ \t]*\/-([-=+]?)(\d*)[ \t]*$/;
 const MD_STD_HR_LINE = /^[ \t]*([-*_])\1{2,}[ \t]*$/;
-const MD_HR_TITLE_LINE = /^[ \t]*\/-(&lt;|&gt;|<|>)?[ \t]+(.*\S)[ \t]*$/;
+const MD_HR_TITLE_LINE = /^[ \t]*\/-(?:(&lt;|&gt;|<|>)(\d*)|(\d+))?[ \t]+(.*\S)[ \t]*$/;
 
 function buildCodeBlockHtml(block) {
     const copyBtn = `<button class="code-block-copy" onclick="event.stopPropagation();copyCode(this)" title="${_('copyCodeBtn')}">${copyIconSvg}</button>`;
@@ -25499,11 +25502,19 @@ function buildMdHrMarker(kind, title) {
  * HTML на разделителя. „<“ слага заглавието отляво, „>“ отдясно, без знак е по средата.
  */
 function buildMdHrHtml(kind, title) {
-    const cls = kind === '-' ? ' md-hr-dashed' : kind === '=' ? ' md-hr-double' : kind === '+' ? ' md-hr-thick' : '';
+    // Видът може да носи и дебелина в пиксели: „5“, „-5“, „=5“, „+5“, „<5“, „>5“ (до 20px).
+    const m = /^([-=+<>]?)(\d*)$/.exec(kind || '');
+    const sign = m ? m[1] : '';
+    const width = m && m[2] ? Math.min(20, Math.max(1, parseInt(m[2], 10))) : 0;
+    const cls = sign === '-' ? ' md-hr-dashed' : sign === '=' ? ' md-hr-double' : sign === '+' ? ' md-hr-thick' : '';
     const text = (title || '').trim();
-    if (!text) return `<hr class="md-hr${cls}">`;
-    const align = kind === '<' ? ' md-hr-left' : kind === '>' ? ' md-hr-right' : '';
-    return `<div class="md-hr-titled${align}"><span class="md-hr-title">${text}</span></div>`;
+    if (!text) {
+        const style = width ? ` style="border-top-width:${width}px${sign === '=' ? `;border-bottom-width:${width}px` : ''}"` : '';
+        return `<hr class="md-hr${cls}"${style}>`;
+    }
+    const align = sign === '<' ? ' md-hr-left' : sign === '>' ? ' md-hr-right' : '';
+    const style = width ? ` style="--md-hr-w:${width}px"` : '';
+    return `<div class="md-hr-titled${align}"${style}><span class="md-hr-title">${text}</span></div>`;
 }
 
 /**
@@ -25512,7 +25523,7 @@ function buildMdHrHtml(kind, title) {
  */
 function insertMdHrLines(html) {
     if (html.indexOf(MD_HR_PLACEHOLDER) === -1) return html;
-    const re = new RegExp(`(?:<br>)?${MD_HR_PLACEHOLDER}([-=+<>]?)${MD_HR_END}([\\s\\S]*?)${MD_HR_END}(?:<br>)?`, 'g');
+    const re = new RegExp(`(?:<br>)?${MD_HR_PLACEHOLDER}([-=+<>]?\\d*)${MD_HR_END}([\\s\\S]*?)${MD_HR_END}(?:<br>)?`, 'g');
     return html.replace(re, (match, kind, title) => buildMdHrHtml(kind, title));
 }
 
@@ -26349,14 +26360,14 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
     // на редовете: иначе редът-продължение на списък би обхванал и разделителя.
     const lines = escapedText.split('\n').map(line => {
         const plain = MD_HR_LINE.exec(line);
-        if (plain) return buildMdHrMarker(plain[1], '');
+        if (plain) return buildMdHrMarker(plain[1] + plain[2], '');
         if (MD_STD_HR_LINE.test(line)) return buildMdHrMarker('', '');
         // Тук текстът вече е HTML-екраниран, затова знаците „<“ и „>“ идват като &lt; и &gt;.
         const titled = MD_HR_TITLE_LINE.exec(line);
         if (titled) {
             const sign = titled[1] || '';
             const align = sign === '&lt;' || sign === '<' ? '<' : (sign ? '>' : '');
-            return buildMdHrMarker(align, titled[2].trim());
+            return buildMdHrMarker(align + (titled[2] || titled[3] || ''), titled[4].trim());
         }
         return line;
     });
