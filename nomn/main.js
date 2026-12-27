@@ -16562,16 +16562,14 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
 
         // Calculate character index from click position
         let charIndex = -1;
+        const selection = window.getSelection();
+        const clickRange = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
         const tableCell = e.target.closest('.md-table-render th, .md-table-render td');
         if (tableCell) {
-            charIndex = getMarkdownTableCellCharIndex(currentModalContent, tableCell);
+            charIndex = getMarkdownTableCellCharIndex(currentModalContent, tableCell, modalBody, clickRange);
         }
-        if (charIndex === -1) {
-            const selection = window.getSelection();
-            if (selection.rangeCount > 0) {
-                const range = selection.getRangeAt(0);
-                charIndex = getPreciseCharIndex(modalBody, range);
-            }
+        if (charIndex === -1 && clickRange) {
+            charIndex = getPreciseCharIndex(modalBody, clickRange);
         }
 
         enableNoteEditing(modalBody, charIndex);
@@ -24935,6 +24933,16 @@ function renderMarkdownTableAsPseudoGraphic(text, formatString = null) {
         });
     };
     const renderSingleTable = (table) => {
+        // Колко знака от записа липсват в рендираната таблица: на екрана стоят само текстовете
+        // на клетките, а в записа има тръби, интервали, ред-разделител и нови редове. Клик в
+        // прегледа брои знаците по рендирания текст (getPreciseCharIndex), затова без тази
+        // поправка курсорът след таблица каца с толкова знака по-рано - няколко реда нагоре
+        // (b5.228). Поправката пътува с обвивката и се добавя, когато кликът е след таблицата.
+        const srcLines = text.replace(/\r\n/g, '\n').split('\n');
+        const srcSpanLen = srcLines.slice(table.startIndex, table.endIndex + 1).join('\n').length;
+        const renderedRows = table.borderless ? table.rows.slice(1) : table.rows;
+        const renderedLen = renderedRows.reduce((sum, row) => sum + row.reduce((a, cell) => a + String(cell || '').length, 0), 0);
+        const srcDelta = Math.max(0, srcSpanLen - renderedLen);
         const renderCells = (row, tag, rowIndex) => {
             const lineIndex = table.rowLineIndexes ? table.rowLineIndexes[rowIndex] : undefined;
             const starts = (formats.length && lineIndex !== undefined) ? getCellStarts(lineIndex) : [];
@@ -24951,13 +24959,13 @@ function renderMarkdownTableAsPseudoGraphic(text, formatString = null) {
             const bodyRows = table.rows.slice(1);
             if (!bodyRows.length) return '';
             const bodyHtml = bodyRows.map((row, r) => `<tr>${renderCells(row, 'td', r + 1)}</tr>`).join('');
-            return `<div class="md-table-wrapper"><table class="md-table-render md-table-borderless"><tbody>${bodyHtml}</tbody></table></div>`;
+            return `<div class="md-table-wrapper" data-cx-src-delta="${srcDelta}"><table class="md-table-render md-table-borderless"><tbody>${bodyHtml}</tbody></table></div>`;
         } else {
             const headerHtml = `<thead><tr>${renderCells(table.rows[0], 'th', 0)}</tr></thead>`;
             const bodyRows = table.rows.slice(1);
             if (!bodyRows.length) return '';
             const bodyHtml = bodyRows.map((row, r) => `<tr>${renderCells(row, 'td', r + 1)}</tr>`).join('');
-            return `<div class="md-table-wrapper"><table class="md-table-render">${headerHtml}<tbody>${bodyHtml}</tbody></table></div>`;
+            return `<div class="md-table-wrapper" data-cx-src-delta="${srcDelta}"><table class="md-table-render">${headerHtml}<tbody>${bodyHtml}</tbody></table></div>`;
         }
     };
     const originalLines = text.replace(/\r\n/g, '\n').split('\n');
@@ -31183,7 +31191,7 @@ function measureNoteCaretY(textarea) {
     const stylesToCopy = [
         'fontFamily', 'fontSize', 'fontWeight', 'lineHeight',
         'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-        'width', 'boxSizing', 'whiteSpace', 'wordWrap'
+        'width', 'boxSizing', 'whiteSpace', 'wordWrap', 'overflowWrap', 'letterSpacing', 'tabSize'
     ];
     stylesToCopy.forEach(prop => { mirror.style[prop] = styles[prop]; });
     mirror.style.position = 'absolute';
@@ -33525,7 +33533,12 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
             setTimeout(applySplitScroll, 160);
         } else {
             revealNoteTableSplitCaret(tableSplit);
+            requestAnimationFrame(() => revealNoteTableSplitCaret(tableSplit));
             setTimeout(() => revealNoteTableSplitCaret(tableSplit), 150);
+            // Клавиатурата на телефона се вдига след фокуса и свива видимата площ - без
+            // повторение след нея курсорът оставаше близо, но под ръба (b5.228). Повторението
+            // скролира само ако редът пак е извън видимото.
+            setTimeout(() => revealNoteTableSplitCaret(tableSplit), 450);
         }
     } else if (focusEl) {
         focusEl.focus();
@@ -33653,8 +33666,17 @@ function getPreciseCharIndex(container, range) {
         }
     });
 
+    const countedTables = new Set();
     while (walker.nextNode()) {
         const node = walker.currentNode;
+        // Таблица изцяло преди клика: рендираният ѝ текст е по-къс от записа (няма тръби,
+        // разделител и нови редове) - добавя се разликата, записана при рендирането (b5.228).
+        if (node.nodeType === Node.ELEMENT_NODE && node.classList && node.classList.contains('md-table-wrapper')
+            && !countedTables.has(node) && !node.contains(range.startContainer)
+            && (node.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            countedTables.add(node);
+            charCount += parseInt(node.dataset.cxSrcDelta, 10) || 0;
+        }
         if (node === range.startContainer) {
             charCount += range.startOffset;
             break;
@@ -33668,11 +33690,15 @@ function getPreciseCharIndex(container, range) {
     return charCount;
 }
 
-function getMarkdownTableCellCharIndex(text, cellElement) {
-    const table = parseMarkdownTable(text);
+function getMarkdownTableCellCharIndex(text, cellElement, container = null, range = null) {
     const renderedTable = cellElement?.closest('table.md-table-render');
     const renderedRow = cellElement?.closest('tr');
-    if (!table || !renderedTable || !renderedRow) return -1;
+    if (!renderedTable || !renderedRow) return -1;
+    // Коя по ред е таблицата на екрана - същата по ред в записа. Преди винаги се взимаше
+    // първата таблица и клик във втората пращаше курсора в първата (b5.228).
+    const renderedTables = container ? Array.from(container.querySelectorAll('table.md-table-render')) : [renderedTable];
+    const table = parseAllMarkdownTables(text)[renderedTables.indexOf(renderedTable)];
+    if (!table) return -1;
 
     const columnIndex = Array.from(renderedRow.children).indexOf(cellElement);
     if (columnIndex < 0) return -1;
@@ -33714,7 +33740,13 @@ function getMarkdownTableCellCharIndex(text, cellElement) {
     }
     const cellEnd = nextDelim(cellStart);
     const rawCell = sourceLine.slice(cellStart, cellEnd === -1 ? sourceLine.length : cellEnd);
-    return lineStart + cellStart + (rawCell.length - rawCell.trimStart().length);
+    const contentStart = lineStart + cellStart + (rawCell.length - rawCell.trimStart().length);
+    // И мястото вътре в клетката, не само началото ѝ (b5.228).
+    let offsetInCell = 0;
+    if (range && cellElement.contains(range.startContainer)) {
+        offsetInCell = Math.min(getPreciseCharIndex(cellElement, range), rawCell.trim().length);
+    }
+    return contentStart + offsetInCell;
 }
 
 /**
@@ -35994,12 +36026,14 @@ function revealNoteTableSplitCaret(split) {
     const splitRect = split.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const elTop = elRect.top - splitRect.top + split.scrollTop;
-    const caretTop = elTop + caret.y - (isTableField ? el.scrollTop : 0);
+    const borderTop = parseFloat(getComputedStyle(el).borderTopWidth) || 0;
+    const caretTop = elTop + borderTop + caret.y - (isTableField ? el.scrollTop : 0);
     const caretBottom = caretTop + caret.height;
-    if (caretTop < split.scrollTop) {
+    if (caretTop < split.scrollTop + 20) {
         split.scrollTop = Math.max(0, caretTop - 20);
-    } else if (caretBottom > split.scrollTop + split.clientHeight) {
-        split.scrollTop = caretBottom - split.clientHeight + 30;
+    } else if (caretBottom > split.scrollTop + split.clientHeight - 40) {
+        // С марж отдолу: редът на курсора не бива да стои залепен за долния ръб (b5.228).
+        split.scrollTop = caretBottom - split.clientHeight + 40;
     }
 }
 
