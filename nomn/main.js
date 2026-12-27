@@ -34656,8 +34656,9 @@ function showDictList(field, pos) {
 // (нт -> вх, дб -> да) и замяната на съставяната дума може да стане още преди
 // beforeinput за интервала - тогава в полето вече стои замененият текст и
 // захващане в beforeinput чете него. Затова тук се пази написаното от потребителя
-// от последното въвеждане преди разделителя, включително по време на съставяне
-// (isComposing), когато текстът в полето е още както е написан.
+// докато се пише, включително по време на съставяне (isComposing), когато текстът
+// в полето е още както е написан, а замяна на кода с друга дума на същото място
+// (автокорекцията като отделно събитие преди интервала) не го презаписва.
 let cxDictPending = null;
 // Захванатата стойност отговаря ли на мястото в полето, където кодът свършва на
 // codeEnd. Автокорекцията може да замени кода с дума с друга дължина, затова
@@ -34678,17 +34679,27 @@ function cxDictCapture(field) {
         cxDictPendingMatches(field, caret - 1)) return;
     const from = Math.max(0, caret - 2000);
     const before = field.value.slice(from, caret);
+    let candidate = null;
     const def = /(^|[^\p{L}\p{N}!])!([^!]+)!([\p{L}\p{N}]+)$/u.exec(before);
     if (def && def[2].trim()) {
-        cxDictPending = { field, start: from + def.index + def[1].length, end: caret, phrase: def[2].trim(), code: def[3].toLowerCase() };
+        candidate = { field, start: from + def.index + def[1].length, end: caret, phrase: def[2].trim(), code: def[3].toLowerCase() };
+    } else {
+        const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
+        if (inv) candidate = { field, start: from + inv.index + inv[1].length, end: caret, phrase: null, code: inv[2].toLowerCase() };
+    }
+    // Клавиатурата може да замени кода с позната дума като отделно събитие,
+    // преди интервала (!дб -> !да, после интервалът): тогава това захващане
+    // чете вече заменения код и презаписва написания. Писането буква по буква
+    // или триенето винаги минава през код, който е начало на предишния или
+    // предишният е начало на него; замяната с друга дума - не. Такава замяна
+    // на същото място не презаписва захванатата стойност.
+    if (candidate && cxDictPending && cxDictPending.field === field &&
+        cxDictPending.start === candidate.start && cxDictPending.phrase === candidate.phrase &&
+        !candidate.code.startsWith(cxDictPending.code) && !cxDictPending.code.startsWith(candidate.code)) {
+        cxDictPending.end = caret;
         return;
     }
-    const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
-    if (inv) {
-        cxDictPending = { field, start: from + inv.index + inv[1].length, end: caret, phrase: null, code: inv[2].toLowerCase() };
-        return;
-    }
-    cxDictPending = null;
+    cxDictPending = candidate;
 }
 document.addEventListener('input', (e) => {
     if (noteMdApplying || !isNoteMdField(e.target)) return;
