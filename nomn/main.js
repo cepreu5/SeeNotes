@@ -15200,7 +15200,11 @@ function setNoteKeyboardDock(win, on) {
         clearTimeout(win.kbGeometryTimer);
         win.kbGeometryTimer = setTimeout(() => {
             if (el.classList.contains('note-window-kb-top') && noteKeyboardFocusInside(el)) {
-                applyNoteKeyboardGeometry(el);
+                // Само ако клавиатурата наистина заема място (b5.245): при връщане в
+                // приложението фокусът се връща в полето без жест и клавиатура не се
+                // отваря, а пълната геометрия разпъваше бележката до долу.
+                if (noteKeyboardTakesSpace()) applyNoteKeyboardGeometry(el);
+                else applyNoteKeyboardVisibleHeight(el);
             }
         }, 450);
     }
@@ -15339,6 +15343,22 @@ function syncNoteKeyboardDock() {
         // вече отворена клавиатура или еталон, нулиран при свит layout с resizes-content):
         // kbInsetSeen не се вдига и единствената проверка беше рязкото нарастване.
         if (!w.kbVisibleMin || visible < w.kbVisibleMin) w.kbVisibleMin = visible;
+        // Вдигната бележка, а клавиатура така и не заема място (b5.245, собственик,
+        // 28.12.2026: при връщане от друго приложение/екран за обновяване на токена
+        // курсорът е в полето, клавиатура няма, а бележката е разпъната до долу):
+        // фокусът се е върнал без жест, клавиатура не се отваря и свиване никога не
+        // се вижда, значи проверките по-долу никога не свалят бележката. Дава се
+        // гратисен срок за анимацията на отваряне; след него бележката слиза. Ако
+        // клавиатурата все пак дойде по-късно, пътят за невдигната бележка по-горе
+        // я вдига пак, щом заеме място.
+        if (!takes && !w.kbInsetSeen) {
+            if (!w.kbNoKeyboardSince) w.kbNoKeyboardSince = Date.now();
+            else if (Date.now() - w.kbNoKeyboardSince > 1000) {
+                w.kbNoKeyboardSince = 0;
+                setNoteKeyboardDock(w, false);
+                return;
+            }
+        } else w.kbNoKeyboardSince = 0;
         // Клавиатурата е била тук и я няма: бележката се връща на мястото си. Само след като
         // свиването е било наистина видяно - иначе едно разместване на изгледа, преди клавиатурата да
         // се отвори, би свалило бележката точно когато тя трябва да се качи.
@@ -15357,7 +15377,10 @@ function syncNoteKeyboardDock() {
         // Докато клавиатурата се отваря/затваря с анимация, долният край на бележката я следва
         // точно: геометрията се взима от екрана при всяко разместване на изгледа, не само след
         // прага от 80px - иначе между края на анимацията и следващото събитие остава дупка.
-        applyNoteKeyboardGeometry(el);
+        // Без заемаща място клавиатура пълната геометрия би разпънала бележката до долу
+        // (b5.245, връщане в приложението без клавиатура) - тогава се пази височината ѝ.
+        if (takes) applyNoteKeyboardGeometry(el);
+        else applyNoteKeyboardVisibleHeight(el);
         w.kbVisibleLast = visible;
     });
     // Резервна повторна проверка (b5.171): финалният размер след анимацията на клавиатурата
