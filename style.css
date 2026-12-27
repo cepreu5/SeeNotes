@@ -525,6 +525,21 @@ header h1 {
     /* Make separator stronger */
 }
 
+/* b5.220: менюто с командите при „/“ — сгъстени редове, за да се събират без scroll;
+   на малък екран височината се ограничава от JS до видимата площ и scroll-ът работи. */
+#saved-searches-popup.commands-help-popup {
+    padding: 8px 10px;
+    overflow-y: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+}
+
+#saved-searches-popup.commands-help-popup .saved-search-item {
+    padding: 4px 10px;
+    font-size: 14px;
+    line-height: 1.25;
+}
+
 
 .header-btn {
     margin-left: 10px;
@@ -1404,7 +1419,7 @@ code {
     content: '';
     flex: 1 1 0;
     min-width: 12px;
-    border-top: 1px solid currentColor;
+    border-top: var(--md-hr-w, 1px) solid currentColor;
     opacity: 0.45;
 }
 
@@ -1853,29 +1868,40 @@ code {
     font-style: italic;
 }
 
-/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се само ТЕКСТЪТ.
-   Отляво остава иконата на календара, която отваря мини календара, а отдясно остават
-   иконата на часовника и пин-бутонът - един до друг. */
+/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се текстът.
+   Иконките остават само при реална календарна дата/таймер; при само дата на
+   промяна/създаване не стоят празни иконки, остава пин-бутонът. */
 .hide-datemod .datemod-header-date,
 .hide-datemod .note-header-date-text,
 .hide-datemod .note-header-time-text {
     display: none;
 }
 
-/* Икона, която в нормалния хедър не се показва (няма час за показване или датата е само
-   дата на създаване), но при скрита дата трябва да е налична. */
+/* Икона, която в нормалния хедър не се показва, но при скрита дата и реално
+   календарно съдържание трябва да е налична като бутон. */
 .note-header-calendar-icon.icon-only-when-hidden,
 .note-header-clock-icon.icon-only-when-hidden {
     display: none;
 }
 
-.hide-datemod .note-header-calendar-icon.has-header-value,
-.hide-datemod .note-header-clock-icon {
+.hide-datemod .note-header-calendar-icon.has-schedule-value,
+.hide-datemod .note-header-clock-icon.has-schedule-value {
     display: inline-flex;
 }
 
+.hide-datemod .note-header-calendar-icon:not(.has-schedule-value),
+.hide-datemod .note-header-clock-icon:not(.has-schedule-value) {
+    display: none;
+}
+
+/* Без календарно съдържание скритите дата/час не оставят и невидима кликаема зона. */
+.hide-datemod .note-header-date:not(:has(.has-schedule-value)),
+.hide-datemod .note-header-time:not(:has(.has-schedule-value)) {
+    pointer-events: none;
+}
+
 /* Малка междина между часовника и пин-бутона, за да не се допират. */
-.hide-datemod .note .note-header-clock-icon {
+.hide-datemod .note .note-header-clock-icon.has-schedule-value {
     margin-right: 4px;
 }
 
@@ -2112,6 +2138,13 @@ code {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* Бутон заглавие+текст (b5.212): бележка със заглавие - тъмен фон и светла икона. */
+.modal-header-buttons button.nw-title-toggle-btn.nw-title-on {
+    background-color: #333;
+    border-color: #333;
+    color: #fff;
 }
 
 /* .modal-header-btn:hover { background-color: #ddd; } -- Removed to fix mobile sticky hover */
@@ -4181,7 +4214,16 @@ body.selection-locked .note.active-selection-note .note-content {
     text-overflow: ellipsis;
     max-width: 160px;
     /* Limit width */
-    flex-shrink: 0;
+    /* Датата е извън потока, вляво на реда с бутоните: не заема място от тях и
+       не може да избута бутон на долен ред. Показва се задължително и се скрива
+       само при реално припокриване с бутон (main.js, Сергей 2026-12-26).
+       Центърът ѝ е на 30px от долния край на лентата = 10px padding + половината
+       от 40px бутон. */
+    position: absolute;
+    left: 0;
+    bottom: 30px;
+    transform: translateY(50%);
+    margin-right: 0;
 }
 
 .modal-note-footer[hidden] {
@@ -4448,91 +4490,31 @@ body.selection-locked .note.active-selection-note .note-content {
     position: relative;
     /* Change from absolute to relative to stay in flow with body results */
     margin-top: auto;
-    padding: 5px 10px 10px 0px;
+    /* Бутоните на 10px от десния край на бележката (Сергей, 2026-12-26): кутията има
+       padding-right 15px, затова лентата излиза 5px в него и няма собствен десен
+       padding (15 - 5 = 10). */
+    margin-right: -5px;
+    padding: 5px 0px 10px 0px;
     /* Reduced top padding to make footer smaller */
     display: flex;
     gap: 10px;
-    /* Един ред, както в хедъра (собственик, 26.12.2026): когато бутоните не се побират,
-       редът се плъзга хоризонтално със знак избледняване + двойна стрелка в края, вместо
-       да се пренася на втори ред. safe: при препълване подравняването пада в началото,
-       иначе левите бутони остават недостижими извън скрола. */
-    flex-wrap: nowrap;
+    /* Пренасянето е само за търсенето на собствен ред отгоре (flex-basis: 100%).
+       Бутоните са с flex-basis: 0, затова никога не падат на долен ред: при тясно
+       място се свиват равномерно на същия ред, без скролиране и без отрязване
+       (Сергей, 2026-12-26: „Махни възможността за пренасяне на бутон на долния
+       ред“). Датата е абсолютна вляво и не участва в реда. */
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: safe flex-end;
+    justify-content: flex-end;
     pointer-events: auto;
     z-index: 10001;
-    border-top: 1px solid rgba(0, 0, 0, 1);
+    border-top: 1px solid rgba(0, 0, 0, 0.05);
     /* Slight separation */
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-x;
 }
 
-.modal-footer-toolbar::-webkit-scrollbar {
-    display: none;
-}
-
-.modal-footer-toolbar.hdr-fade-right {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 38px), transparent);
-}
-
-.modal-footer-toolbar.hdr-fade-left {
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px);
-    mask-image: linear-gradient(to right, transparent, #000 38px);
-}
-
-.modal-footer-toolbar.hdr-fade-left.hdr-fade-right {
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
-    mask-image: linear-gradient(to right, transparent, #000 38px, #000 calc(100% - 38px), transparent);
-}
-
-/* Стрелките на долния тулбар: същият знак като в хедъра, само двойният знак без подложка
-   и рамка, в самия край на лентата. Позицията се слага от attachFooterScrollHint. */
-.modal-footer-scroll-arrow {
-    position: absolute;
-    top: var(--ftr-btn-cy, 0);
-    transform: translateY(-50%);
-    /* Width is the glyph itself: a fixed wider box centred the glyph a few px inside
-       the strip edge, so the arrow never stood quite at the end (собственик, 26.12.2026). */
-    width: max-content;
-    height: 36px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    color: #111;
-    text-shadow: 0 0 3px rgba(255, 255, 255, 0.9), 0 0 6px rgba(255, 255, 255, 0.9);
-    font-size: 34px;
-    font-weight: 700;
-    line-height: 1;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    pointer-events: auto;
-    z-index: 10002;
-}
-
-.modal-footer-scroll-arrow.visible {
-    display: flex;
-}
-
-.modal-footer-scroll-arrow.ftr-arrow-left {
-    left: var(--ftr-btn-left, 0);
-}
-
-.modal-footer-scroll-arrow.ftr-arrow-right {
-    left: var(--ftr-btn-right, 100%);
-    transform: translate(-100%, -50%);
-}
-
-/* Base styles for individual toolbar components to ensure consistency */
+/* Base styles for individual toolbar components to ensure consistency. */
 .modal-header-buttons button,
-.modal-header-toolbar>.modal-close,
+.modal-close,
 .modal-nav-btn,
 .modal-header-btn {
     position: static !important;
@@ -4551,9 +4533,51 @@ body.selection-locked .note.active-selection-note .note-content {
     color: inherit;
 }
 
+.modal-header-buttons svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+}
+
+/* Първият ред на горния тулбар е 28px като втория (edit toolbar), не 32px
+   (Сергей, 2026-12-27). Само размерът и пропорционално иконките/глифовете в
+   този ред; общото правило отгоре не се пипа — на него разчитат бутоните от
+   втория ред (.modal-edit-toolbar-btn.modal-header-btn, списъците
+   .modal-nav-btn) и .modal-close в другите модали. Капката за цвят в реда е
+   div.modal-header-btn, затова е посочена изрично. */
+.modal-header-buttons button,
+.modal-header-buttons .modal-header-btn,
+.modal-header-toolbar>.modal-close {
+    width: 28px;
+    height: 28px;
+}
+
+.modal-header-buttons svg {
+    width: 18px;
+    height: 18px;
+}
+
+.modal-header-buttons :is(#copy-modal-btn, .nw-copy-modal-btn) svg {
+    width: 21px !important;
+    height: 21px !important;
+}
+
+.modal-header-buttons .modal-nav-btn,
+.modal-header-toolbar>.modal-close {
+    font-size: 21px;
+}
+
+.modal-header-toolbar>.modal-close {
+    padding-top: 2px;
+}
+
 .modal-footer-btn {
-    width: 40px;
-    height: 40px;
+    /* flex-basis: 0 + max-width: бутонът е 40px, когато има място, и се свива
+       равномерно с останалите, когато няма — никога не се пренася на долен ред. */
+    flex: 1 1 0;
+    max-width: 40px;
+    min-width: 0;
+    aspect-ratio: 1 / 1;
     background-color: darkorange;
     border-radius: 50%;
     display: flex;
@@ -4562,16 +4586,19 @@ body.selection-locked .note.active-selection-note .note-content {
     box-shadow: 3px 5px 8px rgba(0, 0, 0, 0.16), 3px 5px 8px rgba(0, 0, 0, 0.23);
     cursor: pointer;
     border: 1px solid #911e1e;
-    flex-shrink: 0;
     color: black;
+}
+
+.modal-footer-btn svg {
+    max-width: 70%;
+    height: auto;
 }
 
 .modal-footer-toolbar .modal-search-bar {
     position: static !important;
-    /* В едноредовия скролиращ тулбар търсенето се свива до минимум, вместо да избутва
-       всички бутони извън видимата част. */
-    flex: 1 1 auto;
-    min-width: 140px;
+    /* Собствен ред отгоре: единственото нещо в лентата, което се пренася. */
+    flex: 0 0 100%;
+    width: 100%;
     background-color: transparent;
     border: none;
     border-bottom: 1px solid rgba(0, 0, 0, 0.1);
@@ -4755,8 +4782,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 
 
-/* The two list buttons are older elements carrying .modal-nav-btn, which the shared rule sizes at
-   32px: inside the strip they take its size, so all the buttons are one row of 28px circles. */
+/* The two list buttons are older elements carrying .modal-nav-btn: inside the strip they take
+   its size, so all the buttons are one row of 28px circles (the header row is 28px too). */
 .modal-edit-toolbar .modal-nav-btn {
     width: 28px;
     height: 28px;
@@ -5151,8 +5178,11 @@ body.selection-locked .note.active-selection-note .note-content {
     }
 
     .modal-footer-btn {
-        width: 32px;
-        height: 32px;
+        max-width: 32px;
+    }
+
+    .modal-note-footer {
+        bottom: 26px;
     }
 
     .modal-footer-toolbar .modal-search-bar {
@@ -5947,8 +5977,10 @@ body.selection-locked .note.active-selection-note .note-content {
    оставаше инлайн - от размера на бележката, иначе от modalWidth (400px), значи на 412px екран
    бележката при писане беше 400px и отстрани стоеше празно. Лявото стои на 0 по същата причина като
    top: инлайн left не се пипа, значи след клавиатурата бележката се връща на мястото си.
-   Класът се слага само при груб показалец и екран под 768px (noteKeyboardDockApplies в main.js),
-   значи на компютър нищо не се променя.
+   Класът се слага само при груб показалец (noteKeyboardDockApplies в main.js), значи на
+   компютър нищо не се променя. От b5.195 ширината не е условие за вдигането: на таблет
+   панорамно (над 768px) бележката също се вдига и лентата на отворените бележки се скрива
+   над клавиатурата; само разпъването на цяла ширина остава за екран под 768px.
 
    Ширината е отделен клас (b5.27): Настройки -> „Разпъване при редактиране" я изключва, а качването
    най-горе и таванът на височината остават - иначе клавиатурата закрива бележката. */
@@ -6818,6 +6850,17 @@ body.selection-locked .note.active-selection-note .note-content {
     border-color: rgba(0, 0, 0, .3);
 }
 
+/* Редакторът в тялото на модала (b5.201): тялото става колона, обвивката на редактора
+   (.nm-note-editor, flex:1) взима останалото място, заглавието заема колкото му трябва, а
+   полето на текста запълва останалото до долната лента. Без това обвивката разчиташе на
+   height:100%, а процентна височина вътре в flex елемент, пораснал с flex-grow в кутията на
+   бележката, не се разрешава спрямо порасналата височина - редакторът се свиваше до
+   съдържанието си и останалото място стоеше празно. */
+:is(#modal-body, .nw-modal-body):has(> .nm-note-editor) {
+    display: flex;
+    flex-direction: column;
+}
+
 /* Редакторът с лентата с прикачените файлове под него: тялото става колона, за да не изяде лентата
    височината на редактора. Лентата я има само когато бележката има прикачени файлове. */
 :is(#modal-body, .nw-modal-body).nm-edit-with-strip {
@@ -6831,8 +6874,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 :is(#modal-body, .nw-modal-body).nm-edit-with-strip>.nm-attach-strip {
     flex: 0 0 auto;
-    margin-top: 6px;
-    padding: 6px 0 2px;
+    margin-top: 4px;
+    padding: 4px 0 0;
     border-top: 1px solid rgba(0, 0, 0, .12);
 }
 
@@ -7373,3 +7416,95 @@ header.title-hidden>div:first-child {
 .note-week-debug-json {
     justify-self: end;
 }
+/* Речник (!код): списък при !! */
+.cx-dict-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 2100;
+}
+.cx-dict-overlay.show { display: flex; }
+.cx-dict-box {
+    background: #fff;
+    color: #222;
+    border-radius: 8px;
+    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+    width: 92%;
+    max-width: 440px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    box-sizing: border-box;
+}
+.cx-dict-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+.cx-dict-title { font-weight: bold; font-size: 1.05em; }
+.cx-dict-close, .cx-dict-del {
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    color: #555;
+    padding: 4px 8px;
+}
+.cx-dict-del {
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+    box-sizing: border-box;
+    flex: none;
+}
+.cx-dict-del svg { display: block; }
+.cx-dict-list { overflow-y: auto; }
+.cx-dict-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid #eee;
+}
+.cx-dict-pick {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 9px 6px;
+    font-size: 1em;
+    color: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cx-dict-pick:hover { background: #f2f2f2; }
+.cx-dict-empty { padding: 10px 6px; color: #666; }
+/* Връзки между бележки (%%): списъкът ползва стиловете на речника, без заглавие -
+   полето за филтриране заема целия ред */
+.cx-link-head { gap: 4px; }
+.cx-link-head .cx-dict-close { flex: none; }
+.cx-link-filter {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    font-size: 1em;
+    color: inherit;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    outline: none;
+}
+.cx-link-filter:focus { border-color: #999; }
+.cx-dict-pick.is-selected { background: #e8f0fe; }
+.cx-note-link { color: #1a56db; text-decoration: underline; cursor: pointer; }
+.cx-note-link.is-missing { color: inherit; text-decoration: underline dotted #999; cursor: default; }
