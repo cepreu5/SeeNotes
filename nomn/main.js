@@ -37761,7 +37761,16 @@ function nmModalNoteObjOf(modalBodyElem) {
 function nmNoteTitleModeOn(modalBodyElem) {
     if (!modalBodyElem) return false;
     const box = modalBodyElem.closest('.modal-content-box');
-    if (box && box.querySelector('#note-edit-title-textarea')) return true;
+    // В редакция водещо е текущото състояние на полетата, не записаната бележка: след
+    // изключване полетата са слети, но записът още има '|' до запазването и бутонът
+    // оставаше тъмен (b5.218). Същото и в преглед на черновата (окото): там водещ е
+    // previewHasTitle от черновата, не старият запис.
+    if (box && box.querySelector('#note-edit-textarea')) {
+        return !!box.querySelector('#note-edit-title-textarea');
+    }
+    if (modalBodyElem.dataset.isPreview === 'true') {
+        return modalBodyElem.dataset.previewHasTitle === 'true';
+    }
     if (modalBodyElem.dataset.previewHasTitle === 'true') return true;
     const noteObj = nmModalNoteObjOf(modalBodyElem);
     if (!noteObj) return false;
@@ -37843,6 +37852,8 @@ function toggleNoteTitleMode(modalBodyElem) {
         body.dataset.draftText = merged;
         body.dataset.format = stringifyFormatsArray(mergedFormats);
         body.dataset.titleFormat = '';
+        delete body.dataset.previewHasTitle;
+        delete body.dataset.forceTitle;
     } else {
         // Само текст -> заглавие+текст: първият ред става заглавие, останалото - тяло. Формат,
         // който пресича новия ред, се реже на двете полета; снимка/линк (тип 8/9) в първия ред
