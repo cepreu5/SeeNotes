@@ -8596,6 +8596,8 @@ function initApp() {
     function renderSavedSearchesPopup() {
         const popup = document.getElementById('saved-searches-popup');
         if (!popup) return;
+        popup.classList.remove('commands-help-popup');
+        popup.style.maxHeight = '';
         popup.style.display = 'block';
         popup.innerHTML = ''; // Clear everything
         // --- Close Button ---
@@ -18161,9 +18163,21 @@ function isCommandsHelpInput(value) {
     return v === '/' || v === '/?' || v === '/help';
 }
 
+// b5.220: менюто с командите се ограничава до видимата площ (над клавиатурата), за да
+// работи scroll-ът му на малък екран; редовете са сгъстени в CSS (.commands-help-popup).
+function adjustCommandsHelpPopupHeight() {
+    const popup = document.getElementById('saved-searches-popup');
+    if (!popup || popup.style.display === 'none' || !popup.classList.contains('commands-help-popup')) return;
+    const vv = window.visualViewport;
+    const visibleHeight = vv ? vv.height : window.innerHeight;
+    const top = popup.getBoundingClientRect().top;
+    popup.style.maxHeight = Math.max(120, Math.floor(visibleHeight - top - 8)) + 'px';
+}
+
 function renderCommandsHelpPopup() {
     const popup = document.getElementById('saved-searches-popup');
     if (!popup) return;
+    popup.classList.add('commands-help-popup');
     popup.style.display = 'block';
     popup.innerHTML = '';
     const closeBtn = document.createElement('div');
@@ -18230,6 +18244,11 @@ function renderCommandsHelpPopup() {
         });
         contentContainer.appendChild(row);
     });
+    adjustCommandsHelpPopupHeight();
+    if (window.visualViewport && !popup._commandsHelpVvListener) {
+        popup._commandsHelpVvListener = true;
+        window.visualViewport.addEventListener('resize', adjustCommandsHelpPopupHeight);
+    }
 }
 
 async function handleSearchCommand(commandText) {

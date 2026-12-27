@@ -525,6 +525,21 @@ header h1 {
     /* Make separator stronger */
 }
 
+/* b5.220: менюто с командите при „/“ — сгъстени редове, за да се събират без scroll;
+   на малък екран височината се ограничава от JS до видимата площ и scroll-ът работи. */
+#saved-searches-popup.commands-help-popup {
+    padding: 8px 10px;
+    overflow-y: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+}
+
+#saved-searches-popup.commands-help-popup .saved-search-item {
+    padding: 4px 10px;
+    font-size: 14px;
+    line-height: 1.25;
+}
+
 
 .header-btn {
     margin-left: 10px;
