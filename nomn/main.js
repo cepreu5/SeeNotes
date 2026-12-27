@@ -15183,6 +15183,8 @@ function noteKeyboardWideApplies() {
 
 // Класът (виж style.css) отменя само инлайн top и слага таван на височината, значи запомненото
 // място на бележката не се пипа: щом фокусът излезе, бележката се връща точно там, където е била.
+let noteKeyboardRecheckTimer = null;
+
 function setNoteKeyboardDock(win, on) {
     const el = win && win.el;
     if (!el) return;
@@ -15193,6 +15195,16 @@ function setNoteKeyboardDock(win, on) {
     }
     if (on) applyNoteKeyboardVisibleHeight(el);
     el.classList.toggle('note-window-kb-top', !!on);
+    // Вдигната бележка винаги има насрочена проверка (b5.246): досега повторната проверка
+    // се насрочваше само от syncNoteKeyboardDock, а фокус, върнал се след връщане в
+    // приложението, вдигаше бележката през focusin без никой да насрочи проверка - тя
+    // оставаше вдигната със задържана височина, без клавиатура, в неясно състояние
+    // (нито разпъната, нито с размера си, собственик 28.12.2026). Сега проверката на
+    // 600ms тръгва от самото вдигане и свалянето без клавиатура (b5.245) я хваща.
+    if (on) {
+        clearTimeout(noteKeyboardRecheckTimer);
+        noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
+    }
     // Клавиатурата се отваря с анимация и финалният размер на видимата площ може да дойде без
     // resize събитие, което да го донесе (b5.165): геометрията се преизмерва още веднъж след
     // анимацията, за да не остане бележката на задържаната си височина с дупка над клавиатурата.
@@ -15393,8 +15405,6 @@ function syncNoteKeyboardDock() {
         noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
     }
 }
-let noteKeyboardRecheckTimer = null;
-
 // Връщане към приложението след screenshot (b5.171, собственик, 26.12.2026: „само когато
 // направя screenshot и се върна към приложението се появява този ефект" - бележката остава
 // разтегната на цяла височина, лентата я няма). Докато приложението е на заден план,
@@ -15404,10 +15414,85 @@ let noteKeyboardRecheckTimer = null;
 // клавиатурата вече не заема място, вдигнатата бележка слиза веднага, без да се чака
 // следващото разместване на изгледа. Ако клавиатурата всъщност се отваря отново,
 // отложената проверка я вдига пак през обичайния път в syncNoteKeyboardDock.
+// Връщане в приложението по време на редакция (b5.246, собственик, 28.12.2026: „Най-добре
+// е да се покаже клавиатурата, за да се възстанови състоянието"). Полето, което е било на
+// фокус при излизане (друго приложение, екран за обновяване на access token), се запомня
+// при скриване/blur на прозореца, а при връщане клавиатурата се иска активно: повторно
+// фокусиране (blur + focus, с пазена карета/маркировка) и, където браузърът го има,
+// navigator.virtualKeyboard.show() с временно virtualkeyboardpolicy="manual" на полето -
+// show() иска точно тази политика и sticky activation (потребителят вече е взаимодействал
+// с страницата, значи второто е налице). Политиката се маха след проверката, за да не
+// пречи на обичайното отваряне при докосване. Ограничение: без жест част от браузърите
+// пак може да не покажат клавиатурата - тогава след 700ms бележката слиза на точния си
+// размер и място (курсорът остава в полето), вместо да стои вдигната със задържана
+// височина в неясно състояние; докосване в полето отваря клавиатурата и я вдига пак.
+let noteKeyboardReturnField = null;
+let noteKeyboardReturnSel = null;
+let noteKeyboardReturnAttemptAt = 0;
+let noteKeyboardReturnCheckTimer = null;
+
+function rememberNoteKeyboardField() {
+    const a = document.activeElement;
+    if (!a || !isNoteKeyboardField(a)) return;
+    if (!noteWindows.some(w => w.el && w.el.contains(a))) return;
+    noteKeyboardReturnField = a;
+    try {
+        noteKeyboardReturnSel = (typeof a.selectionStart === 'number')
+            ? { start: a.selectionStart, end: a.selectionEnd } : null;
+    } catch (_) { noteKeyboardReturnSel = null; }
+}
+
+function restoreNoteKeyboardOnReturn() {
+    if (document.visibilityState === 'hidden' || !noteKeyboardDockApplies()) return;
+    const field = noteKeyboardReturnField;
+    if (!field) return;
+    const win = noteWindows.find(w => w.el && w.el.contains(field));
+    if (!win || !field.isConnected || win.el.classList.contains('note-window-hidden')
+        || !win.el.classList.contains('visible')) {
+        noteKeyboardReturnField = null;
+        return;
+    }
+    if (noteKeyboardTakesSpace()) return; // клавиатурата вече е тук
+    const now = Date.now();
+    // visibilitychange/pageshow/focus идват заедно при едно връщане - един опит стига.
+    if (now - noteKeyboardReturnAttemptAt < 900) return;
+    noteKeyboardReturnAttemptAt = now;
+    try {
+        if (document.activeElement === field) field.blur();
+        field.focus({ preventScroll: true });
+    } catch (_) {
+        try { field.focus(); } catch (__) {}
+    }
+    if (noteKeyboardReturnSel && typeof field.setSelectionRange === 'function') {
+        try { field.setSelectionRange(noteKeyboardReturnSel.start, noteKeyboardReturnSel.end); } catch (_) {}
+    }
+    let vkPolicySet = false;
+    try {
+        if (navigator.virtualKeyboard && typeof navigator.virtualKeyboard.show === 'function') {
+            field.setAttribute('virtualkeyboardpolicy', 'manual');
+            vkPolicySet = true;
+            navigator.virtualKeyboard.show();
+        }
+    } catch (_) {}
+    clearTimeout(noteKeyboardReturnCheckTimer);
+    noteKeyboardReturnCheckTimer = setTimeout(() => {
+        if (vkPolicySet) { try { field.removeAttribute('virtualkeyboardpolicy'); } catch (_) {} }
+        if (noteKeyboardTakesSpace()) { syncNoteKeyboardDock(); return; }
+        // Клавиатурата не дойде без жест: бележката слиза на точния си размер/място.
+        // Ако клавиатурата все пак дойде по-късно, syncNoteKeyboardDock я вдига пак.
+        noteWindows.forEach(w => {
+            if (w.el && w.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, false);
+        });
+    }, 700);
+}
+
 function resyncNoteKeyboardDockOnReturn() {
-    if (document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden') { rememberNoteKeyboardField(); return; }
+    restoreNoteKeyboardOnReturn();
     if (!noteWindows.some(w => w.el && w.el.classList.contains('note-window-kb-top'))) return;
-    if (!noteKeyboardTakesSpace()) {
+    // Веднага след опит за показване на клавиатурата бележката не се сваля тук - чака се
+    // проверката на опита (700ms), иначе тя би слязла и пак се вдигнала при отварянето.
+    if (!noteKeyboardTakesSpace() && Date.now() - noteKeyboardReturnAttemptAt > 900) {
         noteWindows.forEach(w => {
             if (w.el && w.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, false);
         });
@@ -15419,6 +15504,9 @@ function resyncNoteKeyboardDockOnReturn() {
 document.addEventListener('visibilitychange', resyncNoteKeyboardDockOnReturn);
 window.addEventListener('pageshow', resyncNoteKeyboardDockOnReturn);
 window.addEventListener('focus', resyncNoteKeyboardDockOnReturn);
+// Екранът за обновяване на токена може да е отделен прозорец без скриване на страницата:
+// полето се запомня и при blur на прозореца, за да го има при връщането с focus.
+window.addEventListener('blur', rememberNoteKeyboardField);
 
 // Завъртане на телефона или разширяване на прозореца, докато полето е на фокус: ако мястото вече не
 // е мобилно, бележката слиза от горния ръб. Ако още е мобилно, височината се преизчислява: клавиатурата
