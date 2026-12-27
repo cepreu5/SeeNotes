@@ -38376,8 +38376,12 @@ function previewEditedNote() {
     const textarea = document.getElementById('note-edit-textarea');
     const titleTextarea = document.getElementById('note-edit-title-textarea');
     if (!modalBodyElem || !textarea) return;
-    const maxTextareaScroll = textarea.scrollHeight - textarea.clientHeight;
-    const scrollRatio = maxTextareaScroll > 0 ? (textarea.scrollTop / maxTextareaScroll) : 0;
+    // При таблица редакторът е split (plan 9): скролира split-ът, а textarea-та е скрита
+    // отдолу със scrollTop 0 - от нея съотношението излизаше 0 и прегледът показваше
+    // началото на текста, вместо текста около курсора, както без таблица (b5.230).
+    const editScroller = getNoteTableSplit(textarea) || textarea;
+    const maxEditScroll = editScroller.scrollHeight - editScroller.clientHeight;
+    const scrollRatio = maxEditScroll > 0 ? (editScroller.scrollTop / maxEditScroll) : 0;
     const newText = textarea.value;
     const titleText = titleTextarea ? titleTextarea.value : "";
     const formatStr = modalBodyElem.dataset.format || "";
