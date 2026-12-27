@@ -31229,12 +31229,12 @@ function hydrateInlineImageMarks(rootEl) {
 }
 
 /** Записът (type=8) зад маркер в подложката - по началото и края от data-атрибутите му. */
-function nmInlineFormatFromMark(modalBody, mark) {
+function nmInlineFormatFromMark(modalBody, mark, key) {
     if (!modalBody || !mark) return null;
     const start = Number(mark.dataset.nmStart);
     const end = Number(mark.dataset.nmEnd);
     if (!Number.isFinite(start)) return null;
-    return readNoteEditFormats(modalBody, 'format')
+    return readNoteEditFormats(modalBody, key || 'format')
         .find(f => f.type === 8 && f.start === start && (!Number.isFinite(end) || f.end === end)) || null;
 }
 
@@ -31243,7 +31243,7 @@ function nmInlineFormatAtCaret(field, modalBody) {
     if (!field || !field.isConnected || !modalBody) return null;
     const pos = field.selectionStart;
     if (pos === null || pos === undefined) return null;
-    return readNoteEditFormats(modalBody, 'format')
+    return readNoteEditFormats(modalBody, field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format')
         .find(f => f.type === 8 && pos >= f.start && pos < f.end) || null;
 }
 
@@ -31506,7 +31506,7 @@ function showNmInlineHoverGhost(mark, field, backdrop, modalBody) {
     nmInlineHoverState.mark = mark;
     nmInlineHoverState.field = field;
     nmInlineHoverState.fileName = name;
-    nmInlineHoverState.el = showNmInlineGhost(state, nmInlineMarkPct(nmInlineFormatFromMark(modalBody, mark)));
+    nmInlineHoverState.el = showNmInlineGhost(state, nmInlineMarkPct(nmInlineFormatFromMark(modalBody, mark, field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format')));
     if (!nmInlineHoverState.el) return false;
     if (state.natural) {
         nmInlineHoverState.natural = state.natural;
@@ -31632,21 +31632,29 @@ function applyNmInlineWidth(state, pct, commit) {
         return resized;
     }
     const step = Math.max(1, Math.min(10, Math.round(Number(pct) / 10)));
-    const formats = readNoteEditFormats(modalBody, 'format');
+    // Снимката може да стои и в заглавието (titleFormat), не само в тялото (format):
+    // от плочката ширината ляга на всичките ѝ места, от маркера - само на неговото поле.
+    const keys = state.kind === 'marker' ? [state.formatKey || 'format'] : ['format', 'titleFormat'];
     let changed = false;
-    formats.forEach(f => {
-        if (!f || f.type !== 8) return;
-        if (state.kind === 'marker') {
-            if (f.start !== state.start) return;
-        } else if (inlineImageName(f.paramstring) !== state.fileName) {
-            return;
-        }
-        if (Number(f.paramint) !== step) { f.paramint = step; changed = true; }
+    keys.forEach(key => {
+        const formats = readNoteEditFormats(modalBody, key);
+        let keyChanged = false;
+        formats.forEach(f => {
+            if (!f || f.type !== 8) return;
+            if (state.kind === 'marker') {
+                if (f.start !== state.start) return;
+            } else if (inlineImageName(f.paramstring) !== state.fileName) {
+                return;
+            }
+            if (Number(f.paramint) !== step) { f.paramint = step; keyChanged = true; }
+        });
+        if (keyChanged) { writeNoteEditFormats(modalBody, key, formats); changed = true; }
     });
     if (!changed) return false;
-    writeNoteEditFormats(modalBody, 'format', formats);
-    const field = document.getElementById('note-edit-textarea');
-    refreshNoteEditBackdrops(getNoteEditContext(field));
+    ['#note-edit-textarea', '#note-edit-title-textarea'].forEach(sel => {
+        const field = modalBody.querySelector(sel);
+        if (field) refreshNoteEditBackdrops(getNoteEditContext(field));
+    });
     // Всяка смяна на ширината е едно стъпало за отмяна - при пускането на плъзгача.
     if (commit) commitNoteEditUndo(modalBody);
     return true;
@@ -31756,14 +31764,17 @@ function captureNmInlineOriginals(state) {
         };
         return;
     }
-    readNoteEditFormats(state.modalBody, 'format').forEach(f => {
-        if (!f || f.type !== 8) return;
-        if (state.kind === 'marker') {
-            if (f.start !== state.start) return;
-        } else if (inlineImageName(f.paramstring) !== state.fileName) {
-            return;
-        }
-        state.originalSteps.push({ start: f.start, step: f.paramint });
+    const keys = state.kind === 'marker' ? [state.formatKey || 'format'] : ['format', 'titleFormat'];
+    keys.forEach(key => {
+        readNoteEditFormats(state.modalBody, key).forEach(f => {
+            if (!f || f.type !== 8) return;
+            if (state.kind === 'marker') {
+                if (f.start !== state.start) return;
+            } else if (inlineImageName(f.paramstring) !== state.fileName) {
+                return;
+            }
+            state.originalSteps.push({ key, start: f.start, step: f.paramint });
+        });
     });
 }
 
@@ -31771,17 +31782,23 @@ function captureNmInlineOriginals(state) {
 function cancelNmInlineEditSteps(state) {
     const modalBody = state && state.modalBody;
     if (!modalBody || !state.originalSteps || !state.originalSteps.length) return false;
-    const formats = readNoteEditFormats(modalBody, 'format');
     let changed = false;
-    formats.forEach(f => {
-        if (!f || f.type !== 8) return;
-        const original = state.originalSteps.find(o => o.start === f.start);
-        if (!original) return;
-        if (Number(f.paramint) !== Number(original.step)) { f.paramint = original.step; changed = true; }
+    ['format', 'titleFormat'].forEach(key => {
+        const formats = readNoteEditFormats(modalBody, key);
+        let keyChanged = false;
+        formats.forEach(f => {
+            if (!f || f.type !== 8) return;
+            const original = state.originalSteps.find(o => (o.key || 'format') === key && o.start === f.start);
+            if (!original) return;
+            if (Number(f.paramint) !== Number(original.step)) { f.paramint = original.step; keyChanged = true; }
+        });
+        if (keyChanged) { writeNoteEditFormats(modalBody, key, formats); changed = true; }
     });
     if (!changed) return false;
-    writeNoteEditFormats(modalBody, 'format', formats);
-    refreshNoteEditBackdrops(getNoteEditContext(document.getElementById('note-edit-textarea')));
+    ['#note-edit-textarea', '#note-edit-title-textarea'].forEach(sel => {
+        const field = modalBody.querySelector(sel);
+        if (field) refreshNoteEditBackdrops(getNoteEditContext(field));
+    });
     return true;
 }
 
@@ -31986,17 +32003,20 @@ function previewNmInlineFile(state) {
 /** „Махни": маха само това място от текста и записа; файлът остава в лентата. */
 function removeNmInlineMarker(state) {
     const modalBody = state && state.modalBody;
-    const field = document.getElementById('note-edit-textarea');
+    const key = (state && state.formatKey) || 'format';
+    const field = (state && state.field && state.field.isConnected && modalBody && modalBody.contains(state.field))
+        ? state.field
+        : (modalBody && modalBody.querySelector(key === 'titleFormat' ? '#note-edit-title-textarea' : '#note-edit-textarea'));
     if (!modalBody || !field || !field.isConnected) return false;
-    const target = readNoteEditFormats(modalBody, 'format')
+    const target = readNoteEditFormats(modalBody, key)
         .find(f => f.type === 8 && f.start === state.start);
     if (!target) return false;
     const lo = nmInlineFirstNonSpace(field.value, target.start, target.end);
     const hi = nmInlineLastNonSpaceEnd(field.value, target.start, target.end);
     if (lo >= 0 && hi > lo) noteEditReplace(field, lo, hi, '', lo);
     // Диапазонът пада от записа - иначе при запис снимката ляга върху съседен текст.
-    const rest = readNoteEditFormats(modalBody, 'format').filter(f => !(f.type === 8 && f.start === target.start));
-    writeNoteEditFormats(modalBody, 'format', rest);
+    const rest = readNoteEditFormats(modalBody, key).filter(f => !(f.type === 8 && f.start === target.start));
+    writeNoteEditFormats(modalBody, key, rest);
     refreshNoteEditBackdrops(getNoteEditContext(field));
     commitNoteEditUndo(modalBody);
     return true;
@@ -32006,12 +32026,19 @@ function removeNmInlineMarker(state) {
 async function insertNmInlineImage(state) {
     const modalBody = state && state.modalBody;
     if (!modalBody || !state.fileName) return false;
-    const field = document.getElementById('note-edit-textarea');
+    // Полето и каретата са хванати при отварянето на менюто от плочката: щракът върху
+    // плочката/менюто взима фокуса, а полето на тялото пази своя карета (в края на
+    // текста) - затова снимка при карета в заглавието отиваше в края на тялото.
+    // Заглавието приема маркер като тялото; полетата на таблицата - не.
+    const captured = state.insertField;
+    const field = (captured && captured.isConnected && modalBody.contains(captured))
+        ? captured
+        : modalBody.querySelector('#note-edit-textarea');
     if (!field || !field.isConnected) return false;
     const ctx = getNoteEditContext(field);
-    // Заглавието и полетата на таблицата не приемат маркер - там няма място за снимка.
-    if (!ctx || ctx.key !== 'format' || ctx.split) return false;
-    const pos = Math.max(0, Math.min(field.value.length, field.selectionStart || 0));
+    if (!ctx || ctx.split || (ctx.key !== 'format' && ctx.key !== 'titleFormat')) return false;
+    const wanted = (state.insertPos !== null && state.insertPos !== undefined && Number.isFinite(Number(state.insertPos))) ? Number(state.insertPos) : (field.selectionStart || 0);
+    const pos = Math.max(0, Math.min(field.value.length, wanted));
     // Вътре в {{ }} (или в ограден код) вмъкването е отказано: маркерът там не се рисува като
     // снимка, а разваля кода.
     if (nmInlineInsideCode(field.value, pos)) {
@@ -32035,9 +32062,9 @@ async function insertNmInlineImage(state) {
     // стъпалото paramint 1..10 - същото правило като applyNmInlineWidth. Преди тук стоеше твърдо 3,
     // затова всяка снимка влизаше с 30%, независимо какво показва плъзгачът.
     const step = Math.max(1, Math.min(10, Math.round((Number(state.value) || 30) / 10)));
-    const formats = readNoteEditFormats(modalBody, 'format');
+    const formats = readNoteEditFormats(modalBody, ctx.key);
     formats.push({ start: pos, end: pos + 1, type: 8, paramint: step, paramstring: state.fileName });
-    writeNoteEditFormats(modalBody, 'format', formats);
+    writeNoteEditFormats(modalBody, ctx.key, formats);
     refreshNoteEditBackdrops(ctx);
     commitNoteEditUndo(modalBody);
     field.focus();
@@ -32244,7 +32271,12 @@ function openNmInlineMenu(opts) {
         modalBody,
         strip: options.strip || modalBody.querySelector('.nm-attach-strip'),
         // В режим Преглед няма редактор - и не бива да се хваща текстовата кутия на ДРУГ прозорец.
-        field: options.kind === 'preview' ? null : (options.field || document.getElementById('note-edit-textarea')),
+        field: options.kind === 'preview' ? null : (options.field || modalBody.querySelector('#note-edit-textarea')),
+        // В кое поле стои маркерът (тяло 'format' / заглавие 'titleFormat') и къде е
+        // каретата за „Сложи в текста" - хванати при отварянето, преди фокусът да отиде в менюто.
+        formatKey: options.formatKey || 'format',
+        insertField: options.insertField || null,
+        insertPos: (options.insertPos !== null && options.insertPos !== undefined && Number.isFinite(Number(options.insertPos))) ? Number(options.insertPos) : null,
         // Режим Преглед на ЧЕРНОВА (окото в редактора): ширината се пише в черновата, не в бележката.
         draft: !!options.draft,
         fileName: String(options.fileName || ''),
@@ -32520,6 +32552,7 @@ function toggleNmInlineMenuForMark(fmt, markEl, modalBody, field) {
         kind: 'marker',
         modalBody,
         field,
+        formatKey: field && field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format',
         fileName: name,
         start: fmt.start,
         end: fmt.end,
@@ -32541,13 +32574,22 @@ function toggleNmInlineMenuForTile(tile, fileName) {
         closeNmInlineMenu();
         return true;
     }
-    const places = readNoteEditFormats(modalBody, 'format')
+    const places = ['format', 'titleFormat'].flatMap(key => readNoteEditFormats(modalBody, key))
         .filter(f => f.type === 8 && inlineImageName(f.paramstring) === fileName);
+    // Къде е каретата сега - в заглавието или в тялото. Щракът върху плочката вече е
+    // взел фокуса, затова се гледа полето, в което каретата е била последно
+    // (getActiveModalEditor), и то се хваща заедно с позицията ѝ за вмъкването.
+    let insertField = (typeof getActiveModalEditor === 'function') ? getActiveModalEditor() : null;
+    if (!insertField || !insertField.isConnected || !modalBody.contains(insertField)) {
+        insertField = modalBody.querySelector('#note-edit-textarea');
+    }
     openNmInlineMenu({
         kind: 'tile',
         modalBody,
         strip,
-        field: document.getElementById('note-edit-textarea'),
+        field: insertField,
+        insertField,
+        insertPos: insertField ? (insertField.selectionStart || 0) : null,
         fileName,
         tileEl: tile,
         anchorEl: tile,
@@ -33368,6 +33410,24 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
         titleTextarea.addEventListener('scroll', () => { syncNoteEditBackdropOffset(titleTextarea, titleBackdrop); }, { passive: true });
         titleTextarea.addEventListener('input', () => { handleEditInput(titleTextarea, titleBackdrop); });
         handleEditInput(titleTextarea, titleBackdrop);
+        // Както в тялото: щрак върху маркера на снимка в заглавието отваря менюто ѝ.
+        titleTextarea.addEventListener('click', (event) => {
+            if (event.ctrlKey || event.metaKey) return;
+            const markEl = nmInlineMarkAtPoint(titleBackdrop, event.clientX, event.clientY);
+            if (markEl) {
+                toggleNmInlineMenuForMark(nmInlineFormatFromMark(modalBodyElem, markEl, 'titleFormat'), markEl, modalBodyElem, titleTextarea);
+                return;
+            }
+            const fmt = nmInlineFormatAtCaret(titleTextarea, modalBodyElem);
+            if (fmt) {
+                const el = titleBackdrop.querySelector(`.nm-inline-mark[data-nm-start="${fmt.start}"]`);
+                toggleNmInlineMenuForMark(fmt, el, modalBodyElem, titleTextarea);
+                return;
+            }
+            closeNmInlineMenu();
+        });
+        bindNmInlineHoverGlobals();
+        initNmInlineHoverGhost(titleTextarea, titleBackdrop, modalBodyElem);
     }
 
     initNoteEditUI();
