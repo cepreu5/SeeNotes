@@ -33696,7 +33696,10 @@ function toggleListFormat(textarea, listType) {
 // Текстът на реда от екрана, в който е кликнато в прегледа (b5.229): { text, offset } -
 // редът без водещи/завършващи интервали и мястото на клика в него. Рендираният текст се
 // събира с нов ред при <br> и при блокови елементи, за да е „редът“ същият като на екрана,
-// а не целият абзац. Връща null при празен ред или клик извън текст.
+// а не целият абзац. При клик на празен ред котвата е предходният непразен ред с
+// afterLines - колко нови реда след него е празният, за да кацне курсорът на самия
+// празен ред, вместо редакцията да се отваря в началото (b5.236). Връща null само при
+// празен ред без непразен преди него или клик извън текст.
 function captureNoteClickLineAnchor(container, range) {
     if (!container || !range) return null;
     let plain = '';
@@ -33712,23 +33715,50 @@ function captureNoteClickLineAnchor(container, range) {
             return;
         }
         if (node.nodeType !== Node.ELEMENT_NODE) return;
-        if (node.tagName === 'BR') { plain += '\n'; return; }
+        if (node.tagName === 'BR') {
+            if (node === range.startContainer && clickPos === -1) clickPos = plain.length;
+            plain += '\n';
+            return;
+        }
         if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
         const isBlock = BLOCK.has(node.tagName);
         if (isBlock) breakLine();
-        if (node === range.startContainer && clickPos === -1) clickPos = plain.length;
-        for (const child of node.childNodes) walk(child);
+        // Кликът може да е върху самия елемент (празен ред без текстов възел): мястото му
+        // е след детето с индекс startOffset, не в началото на елемента (b5.236).
+        const children = [...node.childNodes];
+        children.forEach((child, i) => {
+            if (node === range.startContainer && i === range.startOffset && clickPos === -1) clickPos = plain.length;
+            walk(child);
+        });
+        if (node === range.startContainer && range.startOffset >= children.length && clickPos === -1) clickPos = plain.length;
         if (node.tagName === 'TD' || node.tagName === 'TH') plain += '\t';
         if (isBlock) breakLine();
     };
     walk(container);
     if (clickPos === -1) return null;
-    const lineStart = plain.lastIndexOf('\n', Math.max(0, clickPos - 1)) + 1;
+    const lineStart = clickPos === 0 ? 0 : plain.lastIndexOf('\n', clickPos - 1) + 1;
     let lineEnd = plain.indexOf('\n', clickPos);
     if (lineEnd === -1) lineEnd = plain.length;
     const rawLine = plain.slice(lineStart, lineEnd).replace(/\u00a0/g, ' ');
     const text = rawLine.trim();
-    if (!text) return null;
+    if (!text) {
+        // Празен ред: котвата е първият непразен ред нагоре, а afterLines брои новите
+        // редове от края му до кликнатия празен ред - и когато между тях има още
+        // празни редове, курсорът отива на точния празен ред (b5.236). Ако нагоре
+        // всичко е празно (начало на бележката), началото е правилното място - null.
+        let end = lineStart;
+        let afterLines = 1;
+        while (end > 0) {
+            const prevEnd = end - 1;
+            const prevStart = plain.lastIndexOf('\n', prevEnd - 1) + 1;
+            const prevText = plain.slice(prevStart, prevEnd).replace(/\u00a0/g, ' ').trim();
+            if (prevText) return { text: prevText, offset: prevText.length, afterLines };
+            if (prevStart >= end) break;
+            afterLines++;
+            end = prevStart;
+        }
+        return null;
+    }
     const lead = rawLine.length - rawLine.trimStart().length;
     return { text, offset: Math.max(0, Math.min(clickPos - lineStart - lead, text.length)) };
 }
@@ -33740,11 +33770,14 @@ function captureNoteClickLineAnchor(container, range) {
 // по-къси откъси от думите на реда - пак най-близкият до приблизителната позиция.
 function resolveNoteClickLineAnchor(source, anchor, approxIndex) {
     if (!source || !anchor || !anchor.text) return -1;
+    // При клик на празен ред котвата е предходният непразен ред и курсорът е след
+    // afterLines нови реда от края му - на самия празен ред (b5.236).
+    const afterLines = anchor.afterLines || 0;
     const findNearest = (needle, offsetInNeedle) => {
         let best = -1;
         let bestDist = Infinity;
         for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
-            const caret = at + offsetInNeedle;
+            const caret = at + offsetInNeedle + afterLines;
             const dist = Math.abs(caret - approxIndex);
             if (dist < bestDist) { bestDist = dist; best = caret; }
         }
