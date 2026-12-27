@@ -16571,8 +16571,13 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
         if (charIndex === -1 && clickRange) {
             charIndex = getPreciseCharIndex(modalBody, clickRange);
         }
+        // Текстът на реда, в който е кликнато (b5.229): сметката по знаци греши след
+        // таблици (на екрана таблицата е развита, в записа е няколко реда с тръби), затова
+        // редакторът търси самия ред в записа. В клетка на таблица не трябва: там позицията
+        // вече е точна от разбора на таблицата (getMarkdownTableCellCharIndex).
+        const clickAnchor = (!tableCell && clickRange) ? captureNoteClickLineAnchor(modalBody, clickRange) : null;
 
-        enableNoteEditing(modalBody, charIndex);
+        enableNoteEditing(modalBody, charIndex, clickAnchor);
     };
     modalBody.addEventListener('click', modalBody._clickListener, { capture: true }); // Use capture to handle event before other listeners if needed
 
@@ -33203,7 +33208,7 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
     }
 }
 
-function enableNoteEditing(modalBodyElem, charIndex = -1) {
+function enableNoteEditing(modalBodyElem, charIndex = -1, clickAnchor = null) {
     if (!modalBodyElem) return;
     // Менюто на снимка в текста не живее извън редактора, в който е отворено; същото за кадъра от
     // посочване - той виси над документа и при влизане в редакция не бива да остава от предишния.
@@ -33269,6 +33274,14 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
         delete modalBodyElem.dataset.previewDraftMaskedLinks;
         delete modalBodyElem.dataset.previewHasTitle;
         delete modalBodyElem.dataset.previewDraftJoined;
+    }
+    // Клик в преглед (b5.229): курсорът се слага на кликнатия ред, намерен по текста му в
+    // записа - без сметки по знаци, които след таблици се разминават с екрана. При повтарящ
+    // се ред се взима срещането, най-близко до приблизителната позиция от сметката; ако
+    // текстът не се намери (маркери в записа, които на екрана ги няма), остава сметката.
+    if (clickAnchor && charIndex > -1 && modalBodyElem.dataset.draftText === undefined) {
+        const anchorIndex = resolveNoteClickLineAnchor(bodyText, clickAnchor, charIndex);
+        if (anchorIndex > -1) charIndex = anchorIndex;
     }
     if (modalBodyElem.dataset.draftText !== undefined) {
         bodyText = modalBodyElem.dataset.draftText;
@@ -33655,11 +33668,95 @@ function toggleListFormat(textarea, listType) {
     refreshNoteEditBackdrops(ctx);
 }
 
+// Текстът на реда от екрана, в който е кликнато в прегледа (b5.229): { text, offset } -
+// редът без водещи/завършващи интервали и мястото на клика в него. Рендираният текст се
+// събира с нов ред при <br> и при блокови елементи, за да е „редът“ същият като на екрана,
+// а не целият абзац. Връща null при празен ред или клик извън текст.
+function captureNoteClickLineAnchor(container, range) {
+    if (!container || !range) return null;
+    let plain = '';
+    let clickPos = -1;
+    const BLOCK = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE', 'BLOCKQUOTE', 'TABLE', 'TR', 'HR', 'UL', 'OL']);
+    const breakLine = () => { if (plain && !plain.endsWith('\n')) plain += '\n'; };
+    const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            // &nbsp;-ът на водещ празен ред е само за височина, не е текст на ред.
+            if (node.parentElement && node.parentElement.closest('.nm-empty-line')) return;
+            if (node === range.startContainer) clickPos = plain.length + Math.min(range.startOffset, node.textContent.length);
+            plain += node.textContent;
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.tagName === 'BR') { plain += '\n'; return; }
+        if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+        const isBlock = BLOCK.has(node.tagName);
+        if (isBlock) breakLine();
+        if (node === range.startContainer && clickPos === -1) clickPos = plain.length;
+        for (const child of node.childNodes) walk(child);
+        if (node.tagName === 'TD' || node.tagName === 'TH') plain += '\t';
+        if (isBlock) breakLine();
+    };
+    walk(container);
+    if (clickPos === -1) return null;
+    const lineStart = plain.lastIndexOf('\n', Math.max(0, clickPos - 1)) + 1;
+    let lineEnd = plain.indexOf('\n', clickPos);
+    if (lineEnd === -1) lineEnd = plain.length;
+    const rawLine = plain.slice(lineStart, lineEnd).replace(/\u00a0/g, ' ');
+    const text = rawLine.trim();
+    if (!text) return null;
+    const lead = rawLine.length - rawLine.trimStart().length;
+    return { text, offset: Math.max(0, Math.min(clickPos - lineStart - lead, text.length)) };
+}
+
+// Намира кликнатия ред в записа по текста му (b5.229) и връща позицията на курсора в него,
+// или -1, ако текстът го няма в записа (тогава остава приблизителната сметка). При няколко
+// срещания се взима това, чийто курсор е най-близо до приблизителната позиция. Ако целият
+// ред го няма (напр. **маркери** в записа, които на екрана не се виждат), се пробват все
+// по-къси откъси от думите на реда - пак най-близкият до приблизителната позиция.
+function resolveNoteClickLineAnchor(source, anchor, approxIndex) {
+    if (!source || !anchor || !anchor.text) return -1;
+    const findNearest = (needle, offsetInNeedle) => {
+        let best = -1;
+        let bestDist = Infinity;
+        for (let at = source.indexOf(needle); at !== -1; at = source.indexOf(needle, at + 1)) {
+            const caret = at + offsetInNeedle;
+            const dist = Math.abs(caret - approxIndex);
+            if (dist < bestDist) { bestDist = dist; best = caret; }
+        }
+        return best;
+    };
+    const exact = findNearest(anchor.text, Math.min(anchor.offset, anchor.text.length));
+    if (exact > -1) return exact;
+    const words = [...anchor.text.matchAll(/\S+/g)];
+    for (let size = words.length - 1; size >= 1; size--) {
+        let best = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i + size <= words.length; i++) {
+            const from = words[i].index;
+            const to = words[i + size - 1].index + words[i + size - 1][0].length;
+            const needle = anchor.text.slice(from, to);
+            if (needle.length < 4) continue;
+            const offset = Math.max(0, Math.min(anchor.offset - from, needle.length));
+            const caret = findNearest(needle, offset);
+            if (caret > -1 && Math.abs(caret - approxIndex) < bestDist) {
+                bestDist = Math.abs(caret - approxIndex);
+                best = caret;
+            }
+        }
+        if (best > -1) return best;
+    }
+    return -1;
+}
+
 function getPreciseCharIndex(container, range) {
     let charCount = 0;
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode: (node) => {
-            if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'BR') return NodeFilter.FILTER_SKIP;
+            // Обвивката на таблица също се приема: иначе walker-ът я пропуска (FILTER_SKIP
+            // не я връща като currentNode) и поправката data-cx-src-delta никога не се
+            // добавяше - грешката растеше с всяка таблица преди клика (b5.229).
+            if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'BR'
+                && !(node.classList && node.classList.contains('md-table-wrapper'))) return NodeFilter.FILTER_SKIP;
             // &nbsp;-ът на водещ празен ред е само за височина при показване, не е знак от текста.
             if (node.nodeType === Node.TEXT_NODE && node.parentElement && node.parentElement.closest('.nm-empty-line')) return NodeFilter.FILTER_REJECT;
             return NodeFilter.FILTER_ACCEPT;
