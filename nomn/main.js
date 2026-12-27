@@ -20126,6 +20126,8 @@ function updatePromoImage() {
     const img = promoNoteElement.querySelector('img');
     if (img) {
         const imageFile = promoImagesList[promoImageIndex % promoImagesList.length];
+        // Нова снимка - предишната грешка (офлайн без кеш) вече не важи.
+        delete promoNoteElement.dataset.imgFailed;
         img.src = `msm-ex/${imageFile}`;
         promoImageIndex++;
         localStorage.setItem('promoImageIndex', promoImageIndex);
@@ -20161,6 +20163,21 @@ function initPromoNote() {
             </div>
             <div class="promo-close" style="position:absolute; top:4px; right:4px; cursor:pointer; background:rgba(255,255,255,0.7); border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; font-size:16px; z-index:10; transition: all 0.2s;">&times;</div>
         `;
+
+        // Снимките вече не са в предкеша, а се теглят при първо показване и се
+        // кешират от service worker-а (PROMO_CACHE в sw.js). Офлайн и без кеш
+        // снимката не може да се зареди - тогава промо бележката се скрива,
+        // вместо да стои счупена иконка в празна карта.
+        const promoImg = promoNoteElement.querySelector('img');
+        if (promoImg) {
+            promoImg.addEventListener('error', () => {
+                promoNoteElement.dataset.imgFailed = '1';
+                promoNoteElement.style.display = 'none';
+            });
+            promoImg.addEventListener('load', () => {
+                delete promoNoteElement.dataset.imgFailed;
+            });
+        }
 
         // Click handler to open the image in the large modal
         promoNoteElement.addEventListener('click', (e) => {
@@ -20864,8 +20881,9 @@ function applyFilters() {
                         updatePromoImage();
                         lastPromoBoardFilter = currentBoardFilter;
                     }
-                    // Finally show it in the correct place
-                    promoNoteElement.style.display = 'flex';
+                    // Finally show it in the correct place (освен ако снимката
+                    // не се е заредила - офлайн без кеш, виж initPromoNote)
+                    promoNoteElement.style.display = promoNoteElement.dataset.imgFailed === '1' ? 'none' : 'flex';
                 } else {
                     promoNoteElement.style.display = 'none';
                 }

@@ -1,9 +1,15 @@
-const CACHE_NAME = 'nomn-b5.224';
+const CACHE_NAME = 'nomn-b5.225';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
 // приложението (иначе моделът щеше да се тегли отново след всяка нова версия).
 const TTS_CACHE = 'cx-tts-model-v1';
+// Снимките на асистента (msm-ex/, 28 файла ~31 MB) не са в предкеша: всяка се
+// тегли при първото си показване в промо бележката и се пази в отделен кеш,
+// който не се трие при обновяване на приложението (иначе 31 MB щяха да се
+// теглят отново след всяка нова версия). При първо активиране на тази версия
+// снимките се пренасят от стария кеш, където предкешът ги беше сложил.
+const PROMO_CACHE = 'cx-promo-images-v1';
 const OFFLINE_PAGE = 'index.html';
 // Демо режимът (index.html?demo=1) не минава през кеша: данните му живеят само в IndexedDB
 // (NotesDB-demo) и нищо не се записва тук. Fetch handler-ът пропуска cross-origin заявки,
@@ -74,34 +80,6 @@ const ASSETS_TO_CACHE = [
   './msm/r-up-w.png',
   './msm/l-down-w.png',
   './msm/r-down-w.png',
-  './msm-ex/1764551652828.jpg',
-  './msm-ex/1764551676242.jpg',
-  './msm-ex/1764551691209.jpg',
-  './msm-ex/1764551755697.jpg',
-  './msm-ex/1764553894822.jpg',
-  './msm-ex/1764553917946.jpg',
-  './msm-ex/1764553933512.jpg',
-  './msm-ex/1764553941918.jpg',
-  './msm-ex/1764553952897.jpg',
-  './msm-ex/1764553963870.jpg',
-  './msm-ex/1764553974033.jpg',
-  './msm-ex/1764553984943.jpg',
-  './msm-ex/1764553993077.jpg',
-  './msm-ex/1764554001197.jpg',
-  './msm-ex/1764554007494.jpg',
-  './msm-ex/1764554013461.jpg',
-  './msm-ex/1764554019417.jpg',
-  './msm-ex/1764554055674.jpg',
-  './msm-ex/1764554064490.jpg',
-  './msm-ex/1764554083159.jpg',
-  './msm-ex/1764554091671.jpg',
-  './msm-ex/1764554098238.jpg',
-  './msm-ex/1764554106965.jpg',
-  './msm-ex/1764554137382.jpg',
-  './msm-ex/1764554248286.jpg',
-  './msm-ex/1764554317449.jpg',
-  './msm-ex/1764554407319.jpg',
-  './msm-ex/1764554540104.jpg',
 ];
 // Асистентът се зарежда при първо отваряне (ensureKBAssistant в main.js), затова
 // файловете му не са в предкеша, а влизат в кеша при първото ползване.
@@ -237,20 +215,36 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   swLog('[SW] Activate event triggered.');
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== 'bgmtts3-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    }).then(() => {
-      swLog('[SW] Activated and claiming clients...');
-      return self.clients.claim();
-    })
-  );
+  event.waitUntil((async () => {
+    const cacheNames = await caches.keys();
+    // Снимките на асистента от стария предкеш се пренасят в PROMO_CACHE, преди
+    // старият кеш да се изтрие - иначе вече изтеглените 31 MB щяха да се теглят
+    // отново при първо показване след обновяването.
+    try {
+      const promoCache = await caches.open(PROMO_CACHE);
+      for (const cacheName of cacheNames) {
+        if (cacheName === CACHE_NAME || cacheName === PROMO_CACHE) continue;
+        const oldCache = await caches.open(cacheName);
+        for (const request of await oldCache.keys()) {
+          if (!new URL(request.url).pathname.includes('/msm-ex/')) continue;
+          if (await promoCache.match(request)) continue;
+          const response = await oldCache.match(request);
+          if (response) await promoCache.put(request, response);
+        }
+      }
+    } catch (e) {
+      swLog('[SW] Promo images migration failed:', e && e.message);
+    }
+    await Promise.all(
+      cacheNames.map((cacheName) => {
+        if (cacheName !== CACHE_NAME && cacheName !== TTS_CACHE && cacheName !== PROMO_CACHE && cacheName !== 'bgmtts3-stress-v1' && cacheName !== 'app-cache' && cacheName !== 'share-target-image') {
+          return caches.delete(cacheName);
+        }
+      })
+    );
+    swLog('[SW] Activated and claiming clients...');
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('message', (event) => {
@@ -478,6 +472,9 @@ self.addEventListener('fetch', (event) => {
 
   const ttsPath = new URL(event.request.url).pathname;
   const isTtsAsset = ttsPath.includes('/tts/');
+  // Снимка на асистента: при първо показване се тегли от мрежата и влиза в
+  // PROMO_CACHE, следващите пъти идва оттам (caches.match търси във всички кешове).
+  const isPromoImage = ttsPath.includes('/msm-ex/');
   event.respondWith(
     caches.match(event.request, { ignoreSearch: hasShareId || isTtsAsset }).then((cachedResponse) => {
       // 1. If match in cache, return it
@@ -487,9 +484,9 @@ self.addEventListener('fetch', (event) => {
 
       // 2. If not in cache, try network
       return fetch(event.request).then((networkResponse) => {
-        if (networkResponse.ok && (LAZY_ASSET_URLS.includes(event.request.url) || isTtsAsset)) {
+        if (networkResponse.ok && (LAZY_ASSET_URLS.includes(event.request.url) || isTtsAsset || isPromoImage)) {
           const copy = networkResponse.clone();
-          caches.open(isTtsAsset ? TTS_CACHE : CACHE_NAME).then(cache => cache.put(event.request, copy));
+          caches.open(isTtsAsset ? TTS_CACHE : isPromoImage ? PROMO_CACHE : CACHE_NAME).then(cache => cache.put(event.request, copy));
         }
         return networkResponse;
       }).catch(() => {
