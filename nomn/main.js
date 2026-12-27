@@ -3,7 +3,7 @@
 // terser main.js  --compress arrows=true,booleans=true,collapse_vars=true,comparisons=true,dead_code=true,drop_console=true,hoist_funs=true,if_return=true,passes=3 --mangle --toplevel --ecma 2020 --module --format wrap_iife=true -c pure_funcs=["console.log"] --output mainn.js
 
 // App version: идва от CACHE_NAME на service worker-а ('cx-notes-b1.67' -> 'Beta 1.67').
-// null, докато не се разбере; редът в Настройки не се скрива заради това (b5.221).
+// null, докато не се разбере; ако не се разбере изобщо, надписът се скрива.
 let version = null;
 // Глобален флаг за дебъг режим. Включва се ръчно тук (2.11.2026 по поръчка на собственика):
 // при true обикновен клик в празното на горната ивица на картата показва JSON-а на бележката
@@ -43,34 +43,12 @@ function askServiceWorkerCacheName(controller, timeoutMs = 1500) {
 }
 
 async function resolveAppVersion() {
-    if (version) { renderVersionLabels(); return version; }
     let resolved = null;
     const controller = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null;
     if (controller) {
         resolved = versionFromCacheName(await askServiceWorkerCacheName(controller));
     }
-    // Няма controller (първо отваряне/току-що обновяване) или не отговори навреме:
-    // питаме активния/чакащия worker от регистрацията.
-    if (!resolved && 'serviceWorker' in navigator) {
-        try {
-            const registration = await navigator.serviceWorker.getRegistration();
-            const worker = registration && (registration.active || registration.waiting || registration.installing);
-            if (worker && worker !== controller) {
-                resolved = versionFromCacheName(await askServiceWorkerCacheName(worker));
-            }
-        } catch (e) { /* продължаваме към следващия източник */ }
-    }
-    // Името на кеша на приложението носи версията и се вижда и офлайн (b5.221):
-    // при няколко кеша (обновяване в ход) взимаме най-високата версия.
-    if (!resolved && 'caches' in window) {
-        try {
-            const names = await caches.keys();
-            const versions = names.map(versionFromCacheName).filter(Boolean);
-            versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-            resolved = versions.length ? versions[versions.length - 1] : null;
-        } catch (e) { /* продължаваме към мрежата */ }
-    }
-    // Накрая четем sw.js от мрежата.
+    // Няма активен service worker (първо отваряне) или не отговаря - четем sw.js от мрежата
     if (!resolved) {
         try {
             const response = await fetch('sw.js', { cache: 'no-store' });
@@ -79,7 +57,7 @@ async function resolveAppVersion() {
             console.warn('[Version] Could not read sw.js:', e);
         }
     }
-    if (resolved) version = resolved;
+    version = resolved;
     renderVersionLabels();
     return version;
 }
@@ -100,10 +78,7 @@ function renderVersionLabels() {
             else settingsTitle.appendChild(label);
         }
         label.textContent = version || '';
-        // Редът НЕ се скрива, когато версията още не е разбрана (b5.221): на него е
-        // и бутончето „Обнови“, а скриването го махаше за цялата сесия, ако
-        // разбирането на версията при старта не успееше (нямаше повторен опит).
-        settingsTitle.style.display = '';
+        settingsTitle.style.display = version ? '' : 'none';
     }
 }
 
@@ -8462,8 +8437,7 @@ function initApp() {
     }
 
     settingsButton.addEventListener('click', () => {
-        // Ако версията не се е разбрала при старта, опитваме пак при отваряне (b5.221).
-        if (!version) resolveAppVersion(); else renderVersionLabels();
+        renderVersionLabels();
         const advancedSettingsSpan = document.getElementById('advanced-settings-span');
         const accordionHeader = document.querySelector('.accordion-header');
         if (localStorage.getItem('showAdvancedSettings') === 'true') {
