@@ -24921,7 +24921,6 @@ function markdownTableCharRanges(text) {
 // свършва с „…</div></span>“ - затова външните тагове се махат преди проверката.
 const MD_HR_BLOCK = '(?:<hr[^>]*>|<div class="md-hr-titled[^"]*">[\\s\\S]*?<\\/div>)';
 const MD_HR_AT_END = new RegExp(`${MD_HR_BLOCK}(?:<\\/[a-z][a-z0-9]*>)*$`);
-const MD_HR_AT_START = new RegExp(`^(?:<[a-z][a-z0-9]*(?:\\s[^>]*)?>)*${MD_HR_BLOCK}`);
 
 // formatString: обхватите на бележката (офсети в text). Всяка клетка и всеки блок извън таблицата
 // получава своя отрязък от тях; без обхвати изходът е същият като преди (processNoteContent).
@@ -24963,7 +24962,10 @@ function renderMarkdownTableAsPseudoGraphic(text, formatString = null) {
         const srcSpanLen = srcLines.slice(table.startIndex, table.endIndex + 1).join('\n').length;
         const renderedRows = table.borderless ? table.rows.slice(1) : table.rows;
         const renderedLen = renderedRows.reduce((sum, row) => sum + row.reduce((a, cell) => a + String(cell || '').length, 0), 0);
-        const srcDelta = Math.max(0, srcSpanLen - renderedLen);
+        // +1 е новият ред след последния ред на таблицата в записа: на екрана след блоковата
+        // обвивка няма <br> за него (той правеше празен ред под таблицата, b5.235), а кликът
+        // след таблицата трябва да го брои, за да кацне на точното място.
+        const srcDelta = Math.max(0, srcSpanLen - renderedLen) + 1;
         const renderCells = (row, tag, rowIndex) => {
             const lineIndex = table.rowLineIndexes ? table.rowLineIndexes[rowIndex] : undefined;
             const starts = (formats.length && lineIndex !== undefined) ? getCellStarts(lineIndex) : [];
@@ -24993,20 +24995,27 @@ function renderMarkdownTableAsPseudoGraphic(text, formatString = null) {
     let finalHtml = '';
     let lastIndex = 0;
     tables.forEach(table => {
-        const beforeLines = originalLines.slice(lastIndex, table.startIndex).join('\n');
+        const beforeLineList = originalLines.slice(lastIndex, table.startIndex);
+        const beforeLines = beforeLineList.join('\n');
         if (beforeLines.trim()) {
-            if (finalHtml && !finalHtml.endsWith('<br>')) finalHtml += '<br>';
+            // Без <br> пред текста: предишната таблица е блокова обвивка и текстът след нея
+            // започва на нов ред сам; <br> там правеше празен ред под таблицата, който в
+            // текста го няма (b5.235). Празен ред от текста идва като водещ <br> в beforeHtml.
             const beforeHtml = renderPart(beforeLines, lineStarts[lastIndex]);
             // Празен ред пред таблицата се слага само след обикновен текст, не след разделител.
             finalHtml += MD_HR_AT_END.test(beforeHtml) ? beforeHtml : beforeHtml + '<br>';
+        } else if (finalHtml && beforeLineList.length) {
+            // Само празни редове между две таблици: всеки е празен ред под горната и остава.
+            finalHtml += '<br>'.repeat(beforeLineList.length);
         }
         finalHtml += renderSingleTable(table);
         lastIndex = table.endIndex + 1;
     });
     const afterLines = originalLines.slice(lastIndex).join('\n');
     if (afterLines.trim()) {
-        const afterHtml = renderPart(afterLines, lineStarts[lastIndex]);
-        finalHtml += MD_HR_AT_START.test(afterHtml) ? afterHtml : '<br>' + afterHtml;
+        // Както при текста между таблиците: без изкуствен <br> след блоковата обвивка -
+        // празен ред под таблицата се показва само ако го има в текста (водещ <br>).
+        finalHtml += renderPart(afterLines, lineStarts[lastIndex]);
     }
     return finalHtml;
 }
