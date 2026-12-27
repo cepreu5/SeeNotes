@@ -24900,6 +24900,22 @@ function parseMarkdownTable(text) {
     return tables.length > 0 ? tables[0] : null;
 }
 
+// Знаковите диапазони [start, end) на таблиците в текста (редовете от parseAllMarkdownTables,
+// превърнати в офсети). Маркерните правила на postEdit/preEdit пазят тези диапазони като кодов
+// блок: вътре в клетките '*', '_', '~~', '--' и т.н. са обикновен текст, но извън таблицата
+// поставените заглавия/маркери се преобразуват както в бележка без таблица.
+function markdownTableCharRanges(text) {
+    const tables = parseAllMarkdownTables(text);
+    if (!tables.length) return [];
+    const lineStarts = [];
+    text.split('\n').reduce((pos, line) => { lineStarts.push(pos); return pos + line.length + 1; }, 0);
+    const lines = text.split('\n');
+    return tables.map(t => ({
+        start: lineStarts[t.startIndex],
+        end: lineStarts[t.endIndex] + lines[t.endIndex].length
+    }));
+}
+
 // Разделителят „/-“ е блок със собствен отстъп, затова <br> до него оставя празен ред.
 // Форматирането (увеличен шрифт от text_span) обвива реда в <span>, така че блокът може да
 // свършва с „…</div></span>“ - затова външните тагове се махат преди проверката.
@@ -38594,11 +38610,12 @@ function disableNoteEditing(modalBodyElem) {
  */
 function postEdit(text, formats, maskedLinks = []) {
     if (parseMarkdownTable(text)) {
-        // The table text stays exactly as typed — alignment pipes, separator dashes and any '*',
-        // '_' or '~~' inside cells are plain text the marker rules must never touch, so none of
-        // the format-conversion below runs. The WYSIWYG editor has still kept B/I/U/S as ranges
-        // (table cells included) and they are saved as they are; literal markers already present
-        // in the stored text (legacy, pasted) stay.
+        // Extra empty columns are trimmed here; the marker conversion below then runs as in a
+        // note without a table, but with the table ranges protected (see tableRanges): alignment
+        // pipes, separator dashes and any '*', '_' or '~~' inside cells are plain text the marker
+        // rules must never touch, while pasted headings/markers outside the table still convert.
+        // (Returning early here left pasted "## " headings literal in the stored text forever —
+        // the editor kept showing the hashes and the view rendered them bold via md-heading.)
         let cleanText = text;
         const cleanFormats = formats.map(f => ({ ...f }));
         const trimRanges = collectAlignableMarkdownTables(cleanText)
@@ -38617,16 +38634,8 @@ function postEdit(text, formats, maskedLinks = []) {
                 if (f.end > r.end) f.end -= len; else if (f.end > r.start) f.end = r.start;
             });
         });
-        const restored = restoreLinkMarkers(cleanText, cleanFormats, maskedLinks);
-        const seenFormats = new Set();
-        const keptFormats = restored.formats.filter(f => {
-            if ([1, 2, 3, 6, 7, 9].includes(f.type) && !(f.end > f.start)) return false;
-            const k = JSON.stringify(f);
-            if (seenFormats.has(k)) return false;
-            seenFormats.add(k);
-            return true;
-        });
-        return { text: restored.text, formats: keptFormats, removedLinkMarkers: restored.removed };
+        text = cleanText;
+        formats = cleanFormats;
     }
     let currentText = text;
     let currentFormats = [...formats];
@@ -38637,6 +38646,7 @@ function postEdit(text, formats, maskedLinks = []) {
     while ((match = codeTagRegex.exec(currentText)) !== null) {
         codeBlockRanges.push({ start: match.index, end: match.index + match[0].length });
     }
+    const tableRanges = markdownTableCharRanges(currentText);
 
     const shift = (pos, diff) => {
         const L = Math.abs(diff);
@@ -38648,10 +38658,16 @@ function postEdit(text, formats, maskedLinks = []) {
             if (cb.start > pos + L) cb.start -= L; else if (cb.start > pos) cb.start = pos;
             if (cb.end > pos + L) cb.end -= L; else if (cb.end > pos) cb.end = pos;
         });
+        tableRanges.forEach(cb => {
+            if (cb.start > pos + L) cb.start -= L; else if (cb.start > pos) cb.start = pos;
+            if (cb.end > pos + L) cb.end -= L; else if (cb.end > pos) cb.end = pos;
+        });
     };
 
+    // Кодови блокове и таблици: маркерните правила не пипат нищо, което ги застъпва.
     const isInsideCodeBlock = (start, end) => {
-        return codeBlockRanges.some(cb => Math.max(start, cb.start) < Math.min(end, cb.end));
+        return codeBlockRanges.some(cb => Math.max(start, cb.start) < Math.min(end, cb.end))
+            || tableRanges.some(cb => Math.max(start, cb.start) < Math.min(end, cb.end));
     };
 
     // 1. Първоначално премахваме всички формати, които попадат в обхвата на mdClear (ръчно въведени --)
@@ -38662,6 +38678,10 @@ function postEdit(text, formats, maskedLinks = []) {
         while (true) {
             let start = indexOfMdClearMarker(currentText, mdClear, sIdx);
             if (start === -1) break;
+            if (isInsideCodeBlock(start, start + mdClear.length)) {
+                sIdx = start + mdClear.length;
+                continue;
+            }
             let end = indexOfMdClearMarker(currentText, mdClear, start + mdClear.length);
             if (end === -1) {
                 if (removeMarkers) {
@@ -38865,7 +38885,10 @@ function preEdit(text, formats, targetIndex = -1, linkSlots = null) {
 
     // --- 4. Markers still in the text (old notes, imports) become ranges here, by the pair rules
     // of postEdit, so the editor shows what the note view and the save make of them. ---
-    if (!parseMarkdownTable(currentText)) {
+    {
+        // И при бележка с таблица: маркерите извън таблицата стават диапазони, вътре в клетките
+        // остават обикновен текст (пазените диапазони се местят заедно с махането на маркери).
+        const tableRanges = markdownTableCharRanges(currentText);
         const removeAt = (pos, len) => {
             currentText = currentText.substring(0, pos) + currentText.substring(pos + len);
             if (targetIndex !== -1 && correctedIndex > pos) correctedIndex = Math.max(pos, correctedIndex - len);
@@ -38873,9 +38896,14 @@ function preEdit(text, formats, targetIndex = -1, linkSlots = null) {
                 if (f.start > pos + len) f.start -= len; else if (f.start > pos) f.start = pos;
                 if (f.end > pos + len) f.end -= len; else if (f.end > pos) f.end = pos;
             });
+            tableRanges.forEach(cb => {
+                if (cb.start > pos + len) cb.start -= len; else if (cb.start > pos) cb.start = pos;
+                if (cb.end > pos + len) cb.end -= len; else if (cb.end > pos) cb.end = pos;
+            });
         };
         const inCode = (a, b) => [...currentText.matchAll(/\{\{[\s\S]*?\}\}|```[\s\S]*?```/g)]
-            .some(m => Math.max(a, m.index) < Math.min(b, m.index + m[0].length));
+            .some(m => Math.max(a, m.index) < Math.min(b, m.index + m[0].length))
+            || tableRanges.some(cb => Math.max(a, cb.start) < Math.min(b, cb.end));
         const isAlnum = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
         const sym = getNoteMdSymbols();
         [{ s: sym.bold, t: 1 }, { s: sym.strike, t: 7 }, { s: sym.italic, t: 2 }, { s: sym.underline, t: 3 }].forEach(rule => {
