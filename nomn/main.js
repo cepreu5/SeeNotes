@@ -31175,52 +31175,43 @@ const stringifyFormatsArray = (arr) => {
     return arr.map(f => JSON.stringify(f)).join('|');
 };
 
-function scrollCaretIntoView(textarea) {
-    if (!textarea) return;
-    const text = textarea.value;
-    const pos = textarea.selectionStart;
-
-    // Създаваме временен "mirror" елемент, за да изчислим височината до курсора
+// Височината на реда на каретата в полето, мерена с временен "mirror" елемент със същите
+// стилове за оформлението: y е горният ръб на реда спрямо съдържанието на полето (с отстъпите).
+function measureNoteCaretY(textarea) {
     const mirror = document.createElement('div');
     const styles = getComputedStyle(textarea);
-
-    // Копираме всички критични стилове за оформлението
     const stylesToCopy = [
         'fontFamily', 'fontSize', 'fontWeight', 'lineHeight',
         'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
         'width', 'boxSizing', 'whiteSpace', 'wordWrap'
     ];
-
     stylesToCopy.forEach(prop => { mirror.style[prop] = styles[prop]; });
     mirror.style.position = 'absolute';
     mirror.style.visibility = 'hidden';
     mirror.style.height = 'auto';
     mirror.style.overflow = 'hidden';
-
-    // Вземаме текста до позицията на курсора
-    const textBeforeCaret = text.substring(0, pos);
-    mirror.textContent = textBeforeCaret;
-
-    // Добавяме маркер, който да ни даде координатите
+    mirror.textContent = textarea.value.substring(0, textarea.selectionStart);
     const marker = document.createElement('span');
     marker.textContent = '|'; // Виртуален курсор
     mirror.appendChild(marker);
-
     document.body.appendChild(mirror);
+    const caret = { y: marker.offsetTop, height: marker.offsetHeight };
+    document.body.removeChild(mirror);
+    return caret;
+}
 
-    const caretY = marker.offsetTop;
-    const markerHeight = marker.offsetHeight;
+function scrollCaretIntoView(textarea) {
+    if (!textarea) return;
+    const caret = measureNoteCaretY(textarea);
     const textareaHeight = textarea.clientHeight;
     const currentScroll = textarea.scrollTop;
 
     // Проверка дали курсорът е извън видимата област (отгоре или отдолу)
-    if (caretY < currentScroll) {
-        textarea.scrollTop = caretY - 20; // Скролираме нагоре с малък марж
-    } else if (caretY + markerHeight > currentScroll + textareaHeight) {
-        textarea.scrollTop = caretY + markerHeight - textareaHeight + 30; // Скролираме надолу
+    if (caret.y < currentScroll) {
+        textarea.scrollTop = caret.y - 20; // Скролираме нагоре с малък марж
+    } else if (caret.y + caret.height > currentScroll + textareaHeight) {
+        textarea.scrollTop = caret.y + caret.height - textareaHeight + 30; // Скролираме надолу
     }
-
-    document.body.removeChild(mirror);
 }
 
 // ================== Снимка в текста: маркер от един знак и меню с плъзгач (план 10) ==================
@@ -35981,18 +35972,34 @@ function openNoteTableFieldsOnEdit(textarea, caret, inTable = false) {
     return split;
 }
 // Brings the caret of the focused piece into view inside the split (what scrollCaretIntoView does
-// for the plain textarea): a caret at the end of its piece shows the piece's last line.
+// for the plain textarea). The caret LINE is measured, not the piece's box: a text piece can be
+// taller than the split, and its offsetTop is 0 against its positioned wrapper, so the old
+// box-based check saw the piece as always at the top and scrolled back to the beginning of the
+// note (b5.227) - a click deep in the text of a note with a table opened the editor at its start.
 function revealNoteTableSplitCaret(split) {
     const el = document.activeElement;
     if (!split || !el || !split.contains(el)) return;
-    // A table field sits in its backdrop wrapper (positioned): measure the wrapper inside the split.
-    const box = el.classList.contains('note-table-field') && el.parentElement?.classList.contains('note-table-field-seg') ? el.parentElement : el;
-    const top = box.offsetTop, bottom = top + box.offsetHeight;
-    if (el.selectionStart === el.value.length && !el.classList.contains('note-table-field')) {
-        if (bottom > split.scrollTop + split.clientHeight) split.scrollTop = bottom - split.clientHeight + 10;
-        else if (bottom < split.scrollTop) split.scrollTop = Math.max(0, top - 24);
-    } else if (top < split.scrollTop || top > split.scrollTop + split.clientHeight - 24) {
-        split.scrollTop = Math.max(0, top - 24);
+    const caret = measureNoteCaretY(el);
+    // A table field capped by max-height scrolls inside itself first, so the caret line is
+    // inside the field's visible part; only then is its place in the split reckoned.
+    const isTableField = el.classList.contains('note-table-field');
+    if (isTableField) {
+        if (caret.y < el.scrollTop) el.scrollTop = Math.max(0, caret.y - 8);
+        else if (caret.y + caret.height > el.scrollTop + el.clientHeight) {
+            el.scrollTop = caret.y + caret.height - el.clientHeight + 8;
+        }
+    }
+    // The field's place in the split's scrolled content, from the real layout (rects), so the
+    // positioned wrappers around the pieces do not matter.
+    const splitRect = split.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const elTop = elRect.top - splitRect.top + split.scrollTop;
+    const caretTop = elTop + caret.y - (isTableField ? el.scrollTop : 0);
+    const caretBottom = caretTop + caret.height;
+    if (caretTop < split.scrollTop) {
+        split.scrollTop = Math.max(0, caretTop - 20);
+    } else if (caretBottom > split.scrollTop + split.clientHeight) {
+        split.scrollTop = caretBottom - split.clientHeight + 30;
     }
 }
 
