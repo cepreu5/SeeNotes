@@ -34030,8 +34030,9 @@ window.addEventListener('orientationchange', () => {
 // dataset.titleFormat, the same shape as text_span). The textarea text is transparent (only the
 // caret and the selection show) and the backdrop under it draws the real formatting by the rules of
 // formatText. A textarea has one font, so the backdrop draws only what keeps every glyph where the
-// textarea has it: bold is a stroke, italic a slant per word, a heading bold with a bar, a small
-// size dimmed. Otherwise the caret would drift away from the letters.
+// textarea has it: bold is a stroke, italic a slant per word, a heading a darker background
+// with a dashed line under it (not bold — that read as the bold format), a small size dimmed.
+// Otherwise the caret would drift away from the letters.
 const NOTE_HEADER_SCALES = [1.3, 1.2, 1.1, 0.9, 0.8, 0.7]; // "# " ... "###### " (preEdit/postEdit)
 let noteStickyFormats = new Set(); // Ctrl+B/I/U/D without a selection: types the next typed text gets
 let noteStickyNoteKey = null;
@@ -34045,9 +34046,9 @@ function ensureNoteMdStyles() {
     style.textContent = `
 .nmd-b { -webkit-text-stroke: 0.045em currentColor; }
 .nmd-i { display: inline-block; transform: skewX(-12deg); transform-origin: 50% 80%; }
-.nmd-h { -webkit-text-stroke: 0.045em currentColor; box-shadow: inset 0 -0.16em rgba(128, 128, 128, 0.35); }
-.nmd-h2 { box-shadow: inset 0 -0.11em rgba(128, 128, 128, 0.3); }
-.nmd-h3 { box-shadow: inset 0 -0.07em rgba(128, 128, 128, 0.3); }
+.nmd-h { background-color: rgba(128, 128, 128, 0.22); border-bottom: 1px dashed rgba(128, 128, 128, 0.8); }
+.nmd-h2 { background-color: rgba(128, 128, 128, 0.17); }
+.nmd-h3 { background-color: rgba(128, 128, 128, 0.13); }
 .nmd-small { opacity: 0.7; }
 .nmd-other { border-bottom: 2px dashed currentColor; background-color: rgba(128, 128, 128, 0.3); }
 #note-edit-textarea::selection, #note-edit-title-textarea::selection, .note-table-split-text::selection, .note-table-field-seg > .note-table-field::selection { color: transparent; background: rgba(74, 144, 226, 0.35); }
