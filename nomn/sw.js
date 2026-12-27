@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.222';
+const CACHE_NAME = 'nomn-b5.223';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -204,14 +204,30 @@ async function recordShareDebug(entry) {
 
 self.addEventListener('install', (event) => {
   swLog('[SW] Install event triggered.');
-  // Start caching assets without blocking the page load
-  caches.open(CACHE_NAME).then((cache) => {
-    return Promise.allSettled(
-      ASSETS_TO_CACHE.map(url =>
-        cache.add(new Request(url, { cache: 'reload' })).catch(err => swLog(`Failed to cache ${url}:`, err))
-      )
-    );
-  });
+  // Предкешът се чака (waitUntil): worker-ът става чакащ едва когато новият
+  // кеш е пълен. Без чакане main.js го пускаше веднага, activate триеше стария
+  // кеш, а презаредената страница теглеше main.js/картинките от мрежата в
+  // състезание с още вървящия предкеш - спинърът „Зареждане на данни“ въртеше
+  // дълго, а част от файловете можеше изобщо да не влязат в новия кеш, ако
+  // браузърът спре worker-а по средата (Сергей, 2026-12-27).
+  // Код/текст се тегли с cache: 'reload' (иначе HTTP кешът може да сложи стар
+  // файл в новия кеш - Beta 5.204). Картинките минават през HTTP кеша с
+  // ревалидация: непроменените отговарят 304 и не се теглят наново при всяка
+  // версия (85+ файла), променените се взимат свежи.
+  // Тегленето е на малки партиди, за да не задръства мрежата срещу
+  // зареждането на данните от Drive на същата страница.
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const isImage = (url) => /\.(png|jpe?g|gif|svg|webp|ico)$/i.test(url);
+    for (let i = 0; i < ASSETS_TO_CACHE.length; i += 6) {
+      await Promise.allSettled(
+        ASSETS_TO_CACHE.slice(i, i + 6).map(url =>
+          cache.add(new Request(url, { cache: isImage(url) ? 'default' : 'reload' }))
+            .catch(err => swLog(`Failed to cache ${url}:`, err))
+        )
+      );
+    }
+  })());
   // Без поемане на контрола при install: новият SW изчаква. main.js го пуска
   // (SKIP_WAITING) веднага щом страницата се зареди, ако потребителят още не е
   // пипал приложението - тогава обикновен refresh вдига версията. Ако вече се

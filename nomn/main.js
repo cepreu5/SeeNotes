@@ -30641,11 +30641,19 @@ async function waitingWorkerCacheName(worker) {
     } catch (e) { return null; }
 }
 
+// true = истински нов билд, false = същата версия (само адресът на скрипта се
+// сменя, напр. sw.js?cxv=... -> sw.js), null = още не се знае. При един и същ
+// адрес на скрипта браузърът инсталира чакащ worker само при различни байтове,
+// значи е нов билд и без да четем версиите. При различен адрес (само заявката
+// се различава) версията трябва да се докаже: преди тук при неуспешно четене
+// се връщаше true и същата версия се пускаше с SKIP_WAITING - второ
+// презареждане веднага след първото (Сергей, 2026-12-27).
 async function waitingWorkerIsNewBuild(worker) {
     if (!worker || !navigator.serviceWorker.controller) return true;
+    if (worker.scriptURL === navigator.serviceWorker.controller.scriptURL) return true;
     const waitingVersion = await waitingWorkerCacheName(worker);
-    const activeVersion = await askServiceWorkerCacheName(navigator.serviceWorker.controller);
-    if (!waitingVersion || !activeVersion) return true;
+    const activeVersion = await askServiceWorkerCacheName(navigator.serviceWorker.controller, 4000);
+    if (!waitingVersion || !activeVersion) return null;
     return waitingVersion !== activeVersion;
 }
 
@@ -30749,10 +30757,22 @@ const showUpdateNotification = (waitingSW) => {
 };
 
 let handledWaitingWorker = null;
-async function handleWaitingWorker(worker) {
+async function handleWaitingWorker(worker, attempt = 0) {
     if (!worker || worker === handledWaitingWorker) return;
     handledWaitingWorker = worker;
-    if (!(await waitingWorkerIsNewBuild(worker))) {
+    const isNew = await waitingWorkerIsNewBuild(worker);
+    if (isNew === null) {
+        // Версията още не се разбира (мрежата е заета с предкеша/данните):
+        // не пускаме и не показваме банер на сляпо, опитваме пак след малко.
+        if (attempt < 2) {
+            handledWaitingWorker = null;
+            setTimeout(() => handleWaitingWorker(worker, attempt + 1), 3000);
+        } else {
+            console.log('[SW] Версията на чакащия worker не се разбра - без презареждане.');
+        }
+        return;
+    }
+    if (!isNew) {
         console.log('[SW] Чакащият worker е същата версия, само сменя адреса си - без банер.');
         return;
     }
@@ -30790,8 +30810,9 @@ async function manualVersionUpdate(btn) {
         }
         // Има по-нова версия (или сървърът не отговори): регистрация с уникален
         // адрес на скрипта гарантирано инсталира новия worker, без да разчита на
-        // update проверката на браузъра. При следващо зареждане register('sw.js')
-        // връща чистия адрес, а същата версия не показва банер.
+        // update проверката на браузъра. След презареждането регистрацията пази
+        // същия адрес (виж register при load), за да не се инсталира същата
+        // версия наново като чакащ worker.
         const scriptUrl = serverVersion
             ? 'sw.js?cxv=' + encodeURIComponent(serverVersion) : 'sw.js';
         const registration = await navigator.serviceWorker.register(scriptUrl, { updateViaCache: 'none' });
@@ -30815,13 +30836,16 @@ async function manualVersionUpdate(btn) {
         });
         if (worker && worker !== navigator.serviceWorker.controller) {
             localStorage.removeItem('app_version_seen');
-            // Презареждаме при поемане на контрола; резервният таймер пази случая,
-            // в който controllerchange не дойде (worker-ът вече е активен).
+            // Презареждаме при поемане на контрола (controllerchange).
             let reloaded = false;
             const reloadOnce = () => { if (!reloaded) { reloaded = true; reloadForNewVersion(); } };
             navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
             worker.postMessage({ type: 'SKIP_WAITING' });
-            setTimeout(reloadOnce, 3000);
+            // Резервът е само за worker, който вече е активен и controllerchange
+            // няма да дойде. Кратък таймер при чакащ worker презареждаше страницата
+            // преди поемането на контрола, а после controllerchange - втори път.
+            if (worker.state === 'activated') setTimeout(reloadOnce, 300);
+            else setTimeout(reloadOnce, 15000);
             return;
         }
         showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
@@ -30860,11 +30884,23 @@ if ('serviceWorker' in navigator) {
                     }
                 }
             }
-            // Регистрацията е на стабилен адрес 'sw.js'. Печатът с версията (sw.js?v=...) караше
-            // браузъра да инсталира "нов" worker при всяко отваряне (различен адрес = различен
-            // скрипт), оттам излизаше банер дори когато версията вече е нова. Свежестта се
-            // гарантира с updateViaCache: 'none' - скриптът се тегли от мрежата при всяка проверка.
-            const registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+            // Регистрацията пази адреса на активния worker. Ръчното „Обнови“ регистрира
+            // sw.js?cxv=<версия>; ако след презареждането тук се регистрира чистият
+            // 'sw.js', браузърът инсталира същата версия наново като чакащ worker -
+            // цял предкеш още веднъж, конкуриращ се със зареждането на данните, и при
+            // неуспешна сверка на версиите второ презареждане (Сергей, 2026-12-27).
+            // Със същия адрес проверката за нова версия пак работи: updateViaCache:
+            // 'none' тегли скрипта от мрежата и байтовете се сравняват, заявката в
+            // адреса не пречи на сървъра да върне новия sw.js.
+            const controllerUrl = navigator.serviceWorker.controller
+                ? navigator.serviceWorker.controller.scriptURL : '';
+            // Само ако активният worker е от същата папка като страницата
+            // (worker от основната папка, контролиращ nomn, не се пази).
+            const pageDir = window.location.pathname.replace(/[^/]*$/, '');
+            const sameDir = controllerUrl
+                && new URL(controllerUrl).pathname.replace(/sw\.js$/, '') === pageDir;
+            const scriptUrl = (sameDir && /\/sw\.js(\?|$)/.test(controllerUrl)) ? controllerUrl : 'sw.js';
+            const registration = await navigator.serviceWorker.register(scriptUrl, { updateViaCache: 'none' });
             console.log(`[SW] Registration successful. Scope: ${registration.scope}. Active: ${!!registration.active}, Waiting: ${!!registration.waiting}, Installing: ${!!registration.installing}`);
 
 
