@@ -37752,7 +37752,8 @@ function syncModalNoteLockBtn(btn) {
 // режимите „само текст“ и „заглавие и текст“, вместо разделителят | да се пише на ръка. Включването
 // прави първия ред заглавие (при запис става заглавие|тяло), изключването слива полетата обратно в
 // един текст. Когато бележката е със заглавие, бутонът е с тъмен фон — и в редакция, и при показване.
-const titleToggleIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6" stroke-width="3.2"/><line x1="4" y1="12.5" x2="20" y2="12.5" stroke-width="1.6"/><line x1="4" y1="17.5" x2="14" y2="17.5" stroke-width="1.6"/></svg>';
+// Иконката е квадратче с по-тъмна горна ивица — смалена бележка със заглавие (b5.217).
+const titleToggleIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.6"/><path d="M4 9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3z" fill="currentColor" stroke="none"/><line x1="7" y1="13.5" x2="17" y2="13.5" stroke-width="1.4"/><line x1="7" y1="17" x2="14" y2="17" stroke-width="1.4"/></svg>';
 function nmModalNoteObjOf(modalBodyElem) {
     if (!modalBodyElem) return null;
     return findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10)) || null;
@@ -37790,8 +37791,9 @@ function ensureTitleToggleButton(modalBodyElem) {
     const box = body.closest('.modal-content-box');
     const headerButtons = box ? box.querySelector('.modal-header-buttons') : null;
     if (!headerButtons) return;
-    if (!headerButtons.querySelector('.nw-title-toggle-btn')) {
-        const btn = document.createElement('button');
+    let btn = headerButtons.querySelector('.nw-title-toggle-btn');
+    if (!btn) {
+        btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'modal-header-btn nw-title-toggle-btn';
         btn.innerHTML = titleToggleIconSvg;
@@ -37802,10 +37804,9 @@ function ensureTitleToggleButton(modalBodyElem) {
             e.stopPropagation();
             toggleNoteTitleMode(body);
         });
-        const expandBtn = headerButtons.querySelector('.nw-modal-expand-btn');
-        if (expandBtn) headerButtons.insertBefore(btn, expandBtn);
-        else headerButtons.appendChild(btn);
     }
+    // Бутонът стои най-отпред в редицата (b5.217).
+    if (headerButtons.firstElementChild !== btn) headerButtons.insertBefore(btn, headerButtons.firstElementChild);
     syncTitleToggleButton(body);
 }
 function toggleNoteTitleMode(modalBodyElem) {
