@@ -37378,6 +37378,28 @@ function saveEditedNote(forceClose = false) {
         const titleTextarea = document.getElementById('note-edit-title-textarea');
         if (!textarea && !modalBodyElem.dataset.draftText) return;
 
+        // Мястото на редакцията за показването след записа (b5.231): съотношението на скрола
+        // се хваща преди disableNoteEditing да махне редактора и се прилага върху прегледа
+        // след showModal - както при окото (previewEditedNote, b5.230). При таблица скролира
+        // split-ът, а textarea-та отдолу е със scrollTop 0; при запис от преглед на черновата
+        // (без textarea) скролира самото тяло на модала. Преди това showModal при запис не
+        // пренасяше скрол и текстът се показваше от началото, не на мястото на редакцията.
+        const saveEditScroller = textarea ? (getNoteTableSplit(textarea) || textarea) : modalBodyElem;
+        const maxSaveEditScroll = saveEditScroller.scrollHeight - saveEditScroller.clientHeight;
+        const saveScrollRatio = maxSaveEditScroll > 0 ? (saveEditScroller.scrollTop / maxSaveEditScroll) : 0;
+        const applySaveScroll = () => {
+            if (closeAfterSave || saveScrollRatio <= 0) return;
+            const target = (saveWindow && saveWindow.body) || document.getElementById('modal-body');
+            if (!target) return;
+            const apply = () => {
+                const maxModalScroll = target.scrollHeight - target.clientHeight;
+                if (maxModalScroll > 0) target.scrollTop = Math.round(saveScrollRatio * maxModalScroll);
+            };
+            apply();
+            requestAnimationFrame(apply);
+            setTimeout(apply, 60);
+        };
+
         let updateGDriveNow = useGoogleDb && !isOffline;
         const updateLocalFolderNow = (localStorage.getItem('updateLocalFolder') === 'true') && !isOffline;
         const useIndexedDbNow = localStorage.getItem('useIndexedDb') !== 'false';
@@ -37498,6 +37520,7 @@ function saveEditedNote(forceClose = false) {
             if (newMbe) {
                 Object.keys(previewDatasets).forEach(k => { newMbe.dataset[k] = previewDatasets[k]; });
             }
+            applySaveScroll();
         }
 
 
@@ -37760,6 +37783,9 @@ function saveEditedNote(forceClose = false) {
                     uiState: noteObj.uiState,
                     noteWindow: saveWindow
                 }, document.querySelector(`.note[data-g="${noteObj.gdid}"]`) || document.querySelector(`.note[data-i="${noteObj.id}"]`));
+                // Второто показване (след сверката за конфликт) също връща скрола на
+                // мястото на редакцията, иначе то пак показва началото (b5.231).
+                applySaveScroll();
             }
             const weekCal = document.getElementById('weekly-calendar-container');
             const isWeeklyView = weekCal && weekCal.style.display !== 'none';
