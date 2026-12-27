@@ -36625,6 +36625,13 @@ function createModalEditToolbar(modalContentBox) {
         button.title = title;
         button.setAttribute('aria-label', title);
         button.addEventListener('mousedown', (event) => event.preventDefault());
+        // Докосването взима фокуса още при pointerdown, преди синтезирания mousedown: при задържане
+        // на стрелка полето губеше фокуса, клавиатурата тръгваше да се скрива и после фокусът се
+        // връщаше от действието — неприятно трептене (собственикът, 28.12.2026). За мишката
+        // mousedown горе стига, а задържането с мишка разчита на mousedown таймера долу.
+        button.addEventListener('pointerdown', (event) => {
+            if (event.pointerType !== 'mouse') event.preventDefault();
+        });
         if (typeof onLongPress === 'function') {
             let pressTimer = null;
             let longPressTriggered = false;
