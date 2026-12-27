@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.197';
+const CACHE_NAME = 'nomn-b5.211';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -208,7 +208,7 @@ self.addEventListener('install', (event) => {
   caches.open(CACHE_NAME).then((cache) => {
     return Promise.allSettled(
       ASSETS_TO_CACHE.map(url =>
-        cache.add(url).catch(err => swLog(`Failed to cache ${url}:`, err))
+        cache.add(new Request(url, { cache: 'reload' })).catch(err => swLog(`Failed to cache ${url}:`, err))
       )
     );
   });
@@ -259,6 +259,12 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   // Skip cross-origin requests
   if (!event.request.url.startsWith(self.location.origin)) {
+    return;
+  }
+  // Самият sw.js никога не минава през кеша/стария worker: проверката за нова
+  // версия чете sw.js от мрежата, иначе може да види старата версия и да каже
+  // „актуална“, макар на сървъра да има по-нова.
+  if (new URL(event.request.url).pathname.endsWith('/sw.js')) {
     return;
   }
   // --- Share Target POST handler ---

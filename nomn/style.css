@@ -1853,29 +1853,40 @@ code {
     font-style: italic;
 }
 
-/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се само ТЕКСТЪТ.
-   Отляво остава иконата на календара, която отваря мини календара, а отдясно остават
-   иконата на часовника и пин-бутонът - един до друг. */
+/* Скрита дата (настройка „Покажи дата на промяна/календар“): маха се текстът.
+   Иконките остават само при реална календарна дата/таймер; при само дата на
+   промяна/създаване не стоят празни иконки, остава пин-бутонът. */
 .hide-datemod .datemod-header-date,
 .hide-datemod .note-header-date-text,
 .hide-datemod .note-header-time-text {
     display: none;
 }
 
-/* Икона, която в нормалния хедър не се показва (няма час за показване или датата е само
-   дата на създаване), но при скрита дата трябва да е налична. */
+/* Икона, която в нормалния хедър не се показва, но при скрита дата и реално
+   календарно съдържание трябва да е налична като бутон. */
 .note-header-calendar-icon.icon-only-when-hidden,
 .note-header-clock-icon.icon-only-when-hidden {
     display: none;
 }
 
-.hide-datemod .note-header-calendar-icon.has-header-value,
-.hide-datemod .note-header-clock-icon {
+.hide-datemod .note-header-calendar-icon.has-schedule-value,
+.hide-datemod .note-header-clock-icon.has-schedule-value {
     display: inline-flex;
 }
 
+.hide-datemod .note-header-calendar-icon:not(.has-schedule-value),
+.hide-datemod .note-header-clock-icon:not(.has-schedule-value) {
+    display: none;
+}
+
+/* Без календарно съдържание скритите дата/час не оставят и невидима кликаема зона. */
+.hide-datemod .note-header-date:not(:has(.has-schedule-value)),
+.hide-datemod .note-header-time:not(:has(.has-schedule-value)) {
+    pointer-events: none;
+}
+
 /* Малка междина между часовника и пин-бутона, за да не се допират. */
-.hide-datemod .note .note-header-clock-icon {
+.hide-datemod .note .note-header-clock-icon.has-schedule-value {
     margin-right: 4px;
 }
 
@@ -6779,6 +6790,17 @@ body.selection-locked .note.active-selection-note .note-content {
     border-color: rgba(0, 0, 0, .3);
 }
 
+/* Редакторът в тялото на модала (b5.201): тялото става колона, обвивката на редактора
+   (.nm-note-editor, flex:1) взима останалото място, заглавието заема колкото му трябва, а
+   полето на текста запълва останалото до долната лента. Без това обвивката разчиташе на
+   height:100%, а процентна височина вътре в flex елемент, пораснал с flex-grow в кутията на
+   бележката, не се разрешава спрямо порасналата височина - редакторът се свиваше до
+   съдържанието си и останалото място стоеше празно. */
+:is(#modal-body, .nw-modal-body):has(> .nm-note-editor) {
+    display: flex;
+    flex-direction: column;
+}
+
 /* Редакторът с лентата с прикачените файлове под него: тялото става колона, за да не изяде лентата
    височината на редактора. Лентата я има само когато бележката има прикачени файлове. */
 :is(#modal-body, .nw-modal-body).nm-edit-with-strip {
@@ -6792,8 +6814,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 :is(#modal-body, .nw-modal-body).nm-edit-with-strip>.nm-attach-strip {
     flex: 0 0 auto;
-    margin-top: 6px;
-    padding: 6px 0 2px;
+    margin-top: 4px;
+    padding: 4px 0 0;
     border-top: 1px solid rgba(0, 0, 0, .12);
 }
 

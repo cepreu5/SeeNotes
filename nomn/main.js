@@ -533,6 +533,19 @@ let isInitialFolderSetupDone = false;
 
 // --- Глобално състояние на приложението ---
 let allNotesData = []; // Съхранява всички бележки за календара
+// Бележка по gdid/id: ПЪРВО точният gdid, чак после id. Търсене „gdid ИЛИ id“
+// в един find връща първата бележка със същото id, дори gdid да сочи друга -
+// при дублиран id (копия, друго устройство) се пипа грешната бележка.
+function findNoteByGdidId(gdid, id) {
+    if (gdid) {
+        const byGdid = allNotesData.find(n => n.gdid && String(n.gdid) === String(gdid));
+        if (byGdid) return byGdid;
+    }
+    if (id !== undefined && id !== null && id !== '') {
+        return allNotesData.find(n => n.id !== undefined && n.id !== null && String(n.id) === String(id)) || null;
+    }
+    return null;
+}
 let noteId = 1000000, noteNumord = 1000000;
 
 let boardsData = []; // Съхранява данните за бордовете
@@ -3420,7 +3433,8 @@ async function createNewNote() {
         return;
     }
 
-    // Увеличаваме броячите
+    // Увеличаваме броячите (първо сверка с наличните - броячът може да изостава)
+    trackMaxIds(allNotesData);
     noteId++;
     noteNumord++;
     const now = Date.now();
@@ -5282,7 +5296,7 @@ function renderWeeklyCalendarView(dateForWeek) {
  */
 async function moveNoteToTrash(noteGdid, noteId, options = {}) {
     const batch = !!(options && options.batch);
-    const noteToUpdate = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToUpdate = findNoteByGdidId(noteGdid, noteId);
     if (!noteToUpdate) return false;
     const boardIdOfNote = noteToUpdate.boardid;
     noteToUpdate.status = 1;
@@ -5503,10 +5517,131 @@ async function deleteImageFileFromImages(name, driveIds, report) {
 }
 
 /**
+ * Ползва ли се файлът още от някого, след като записите на триещата се бележка вече са махнати
+ * от mediaData: друг media запис със същото име или същия Drive id, вградена снимка (type=8) в
+ * която и да е бележка в allNotesData — включително кошчето (status=1): бележка в кошчето се
+ * възстановява и снимката ѝ трябва да я чака, файлът пада чак при окончателното ѝ триене — или
+ * фон на борд. Сергей (26.12.2026): файл-картинка се трие само когато не участва в нито един
+ * media запис; копието има собствен media запис, който сочи същия файл като оригинала
+ * (без физическо копие на снимката), и не бива да го губи при триене на оригинала.
+ * @param {string} name - Голото име на файла.
+ * @param {string[]} driveIds - Drive id-тата, които щяха да се трият.
+ * @param {object} [excludeNote] - Бележката, от която файлът се маха в момента (нейната
+ *   вградена снимка още стои в текста и не бива да брои за ползвател).
+ * @returns {boolean} true, ако файлът трябва да остане.
+ */
+function mediaFileStillUsed(name, driveIds, excludeNote) {
+    const bare = (typeof inlineImageName === 'function' ? inlineImageName(name) : String(name || '')).toLowerCase();
+    const ids = new Set((driveIds || []).map(id => String(id || '').trim()).filter(Boolean));
+    for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
+        if (!m) continue;
+        if (bare && typeof inlineImageName === 'function'
+            && inlineImageName(m.path).toLowerCase() === bare) return true;
+        if (m.pathGD && ids.has(String(m.pathGD))) return true;
+    }
+    for (const n of (Array.isArray(allNotesData) ? allNotesData : [])) {
+        if (!n) continue;
+        if (excludeNote && ((excludeNote.gdid && String(n.gdid || '') === String(excludeNote.gdid))
+            || (excludeNote.id !== undefined && excludeNote.id !== null && String(n.id) === String(excludeNote.id)
+                && !(excludeNote.gdid && n.gdid && String(n.gdid) !== String(excludeNote.gdid))))) continue;
+        for (const used of noteInlineImageNames(n)) {
+            if (bare && used.toLowerCase() === bare) return true;
+        }
+    }
+    for (const b of (Array.isArray(boardsData) ? boardsData : [])) {
+        if (!b || !b.backpath) continue;
+        const back = String(b.backpath);
+        if (ids.has(back)) return true;
+        if (bare && typeof inlineImageName === 'function'
+            && inlineImageName(back).toLowerCase() === bare) return true;
+    }
+    return false;
+}
+
+/**
+ * Собствени media записи за копие на бележка (Сергей, 26.12.2026): физическо копие на
+ * снимката/файла НЕ се прави — Х копия на една и съща снимка не е ефективно. Копието
+ * получава собствен media запис, който сочи същия файл (същото име и Drive id) като
+ * оригинала; paramstring/imgbase остават с оригиналното име. Файлът се трие едва когато
+ * нито един media запис/бележка вече не сочи към него (mediaFileStillUsed) — точно затова
+ * проверката при триене е смислена. Media записът на копието се създава по същия път като
+ * при прикачване (чакаща плочка + linkPendingAttachmentInBackground, щом копието получи
+ * gdid при запис). Нищо тук не спира копирането: няма файл за копиране, значи няма и
+ * неуспешно копиране в Drive.
+ * @param {object} noteCopy - Копието (с вече дадено ново числово id).
+ * @param {object} original - Оригиналната бележка.
+ */
+async function duplicateNoteMediaFiles(noteCopy, original) {
+    if (!noteCopy || !original) return;
+    // Какво се споделя: записите на оригинала (типове 1..4) + вградените снимки от текста,
+    // които може да нямат собствен запис (стари бележки). Едно име+тип = един запис.
+    const items = new Map();
+    const addItem = (rawName, type, record) => {
+        const name = typeof inlineImageName === 'function' ? inlineImageName(rawName) : String(rawName || '').trim();
+        const t = [1, 2, 3, 4].includes(Number(type)) ? Number(type) : 1;
+        if (!name) return;
+        const key = t + '|' + name.toLowerCase();
+        const existing = items.get(key);
+        if (existing) {
+            if (!existing.record && record) existing.record = record;
+            return;
+        }
+        items.set(key, { name, type: t, record: record || null });
+    };
+    for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
+        if (m && mediaEntryBelongsToNote(m, original.gdid, original.id)) addItem(m.path, m.type, m);
+    }
+    for (const name of noteInlineImageNames(original)) {
+        const own = (Array.isArray(mediaData) ? mediaData : []).find(m => m
+            && mediaEntryBelongsToNote(m, original.gdid, original.id)
+            && typeof inlineImageName === 'function'
+            && inlineImageName(m.path).toLowerCase() === name.toLowerCase());
+        addItem(name, 1, own || null);
+    }
+    if (!items.size) return;
+
+    const driveMode = typeof useGoogleDb !== 'undefined' && useGoogleDb;
+    let mainFolderId = null;
+    if (driveMode && !isOffline && typeof getFolderID === 'function') {
+        try { mainFolderId = await getFolderID(); } catch (e) { mainFolderId = null; }
+    }
+
+    for (const item of items.values()) {
+        const folderName = (typeof ATTACHMENT_TYPE_FOLDERS !== 'undefined' && ATTACHMENT_TYPE_FOLDERS[item.type])
+            || mediaFolderFromPath(item.record && item.record.path) || 'Images';
+        // Същият файл като на оригинала: Drive id-то идва от записа му; вградена снимка без
+        // запис се разрешава по същия път, по който се показва (resolveInlineImageFile), за
+        // да сочи и новият запис същия Drive файл. Ако не се разреши (офлайн/липсва), записът
+        // пак се създава по име — снимката се показва по име, а проверката при триене пази
+        // файла и по име, и през type=8 в текста на копието.
+        let sourceId = item.record && looksLikeDriveFileId(item.record.pathGD) ? String(item.record.pathGD) : '';
+        if (!sourceId && driveMode && !isOffline && typeof resolveInlineImageFile === 'function') {
+            try {
+                const resolved = await resolveInlineImageFile(item.name, { gdid: original.gdid, id: original.id });
+                if (resolved && resolved.status === 'ok' && resolved.fileId) sourceId = String(resolved.fileId);
+            } catch (e) { sourceId = ''; }
+        }
+        const pendingEntry = {
+            path: item.name,
+            pathGD: sourceId,
+            type: item.type,
+            description: (item.record && item.record.description) || '',
+            _pending: true,
+            _blobUrl: ''
+        };
+        addPendingAttachment(noteCopy.id, pendingEntry);
+        linkPendingAttachmentInBackground(noteCopy.id, { name: item.name }, folderName,
+            sourceId, pendingEntry, mainFolderId, item.name, item.type)
+            .catch(e => console.error(`[Copy] Свързването на ${item.name} се провали:`, e));
+    }
+}
+
+/**
  * Трие прикачените файлове на ОКОНЧАТЕЛНО изтрита бележка: всички записи в media.txt, които сочат
- * към нея, и файловете им - Drive копията по собственото им id и локалния Images/<име> винаги.
- * Без проверки дали друга бележка или фон на борд ползва същото име и без търсене по име в Drive:
- * собственикът изрично поиска само това. Вика се СЛЕД като бележката е махната от allNotesData, затова
+ * към нея, и файловете им - Drive копията по собственото им id и локалния Images/<име>.
+ * Файл се трие само ако вече не го ползва никой друг media запис/бележка (mediaFileStillUsed,
+ * Сергей 26.12.2026): старо копие, което сочи файла на оригинала по име, не го губи.
+ * По име в Drive не се търси. Вика се СЛЕД като бележката е махната от allNotesData, затова
  * текстът ѝ (за вградените снимки) идва подаден в opts.note. Не хвърля: провал тук не бива да превръща успешно
  * изтрита бележка в „не е изтрита".
  * @returns {Promise<{records:number, files:number}>} - за логване.
@@ -5562,8 +5697,13 @@ async function deleteNoteAttachmentFiles(noteGdid, noteId, opts = {}) {
         report.records++;
     }
 
-    // 3. Самите файлове в Images: Drive копията по id, локалният файл винаги.
+    // 3. Самите файлове в Images: Drive копията по id и локалният файл — но само ако файлът
+    //    вече не участва в нито един друг media запис и не го ползва друга бележка (вкл. кошче).
     for (const entry of files.values()) {
+        if (mediaFileStillUsed(entry.name, entry.driveIds, note)) {
+            console.log(`[Trash] ${entry.name} остава: ползва се от друг запис/бележка.`);
+            continue;
+        }
         await deleteImageFileFromImages(entry.name, entry.driveIds, report);
     }
     return report;
@@ -5626,6 +5766,9 @@ async function orphanMediaLocalCleanup(payload = {}) {
         }
         if (imagesHandle) {
             for (const name of imageNames) {
+                // Проверка и тук: файл, който още участва в media запис или вградена снимка
+                // на бележка (вкл. кошчето), не се трие, каквото и да е подал set.html.
+                if (mediaFileStillUsed(name, [], null)) continue;
                 try {
                     await imagesHandle.removeEntry(name);
                     row(`${INLINE_IMAGE_FOLDER}/${name}`, 'file', true, '');
@@ -5650,7 +5793,7 @@ window.orphanMediaLocalCleanup = orphanMediaLocalCleanup;
  */
 async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}) {
     const updateGDriveNow = useGoogleDb && !isOffline;
-    const noteToDelete = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToDelete = findNoteByGdidId(noteGdid, noteId);
     const actualGdid = noteToDelete ? noteToDelete.gdid : noteGdid;
 
     // 1. Drive е източникът, от който бележката се връща при следваща синхронизация или презареждане.
@@ -5700,7 +5843,7 @@ async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}
     }
 
     // 4. Памет и екран - само след като източниците са изчистени.
-    const midx = allNotesData.findIndex(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId) || (actualGdid && n.gdid === actualGdid));
+    const midx = allNotesData.findIndex(n => n === noteToDelete || (actualGdid && String(n.gdid) === String(actualGdid)));
     if (midx !== -1) allNotesData.splice(midx, 1);
     const noteEl = document.querySelector(`.note[data-g="${actualGdid}"]`) ||
         (noteId ? document.querySelector(`.note[data-i="${noteId}"]`) : null);
@@ -10888,7 +11031,7 @@ async function mainLogic(forceFullSync = false, options = {}) {
                                             const touchedBoards = new Set([String(currentBoardFilter)]);
                                             for (const uNote of updatedNotes) {
                                                 if (uNote.boardid) touchedBoards.add(String(uNote.boardid));
-                                                const idx = allNotesData.findIndex(n => (n.gdid && String(n.gdid) === String(uNote.gdid)) || (n.id && String(n.id) === String(uNote.id)));
+                                                const idx = allNotesData.findIndex(n => n.gdid && String(n.gdid) === String(uNote.gdid));
                                                 if (idx !== -1) allNotesData[idx] = uNote;
                                                 else allNotesData.push(uNote);
                                                 if (typeof createNoteElement === 'function') {
@@ -15882,7 +16025,7 @@ function checkOpenNoteWindowsOnDrive() {
             if (!item) return;
             const { t, sNote } = item;
             if (!sNote.gdid) sNote.gdid = t.gdid;
-            const local = allNotesData.find(n => (n.gdid && String(n.gdid) === String(t.gdid)) || (t.id && n.id && String(n.id) === String(t.id)));
+            const local = findNoteByGdidId(t.gdid, t.id);
             const known = local || {};
             const differs = (sNote.notetxt || '') !== (known.notetxt || '') || (sNote.text_span || '') !== (known.text_span || '')
                 || (sNote.title_span || '') !== (known.title_span || '') || sNote.color !== known.color;
@@ -17360,10 +17503,23 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (!isNaN(nid) && nid > maxExistingId) maxExistingId = nid;
             }
             noteId = maxExistingId + 1;
+            // Копието е нова бележка: не наследява кошче/таймер/календар/заключване
+            // на оригинала, а от uiState пази само базите на снимките (imgbase).
+            noteCopy.status = 0;
+            noteCopy.timer = 0;
+            noteCopy.timer_type = -1;
+            noteCopy.calendarDate = 0;
+            noteCopy.pass = false;
+            if (noteCopy.uiState && typeof noteCopy.uiState === 'object' && !Array.isArray(noteCopy.uiState)) {
+                noteCopy.uiState = noteCopy.uiState.imgbase ? { imgbase: noteCopy.uiState.imgbase } : undefined;
+            }
             noteNumord++;
             syncFolderDataAsync();
             const newId = noteId;
             const newNumord = noteNumord;
+            // Локалният noteId тук засенчва глобалния брояч: без това следващата
+            // нова бележка в същата сесия получава СЪЩИЯ id като копието и я заменя.
+            trackMaxIds([{ id: newId, numord: newNumord }]);
 
 
             noteCopy.id = newId;
@@ -17372,6 +17528,15 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             noteCopy.date = Date.now();
             noteCopy.datemod = Date.now();
             noteCopy.isNewNote = true; // Mark as new for save logic
+
+            // Собствени media записи за копието (Сергей, 26.12.2026): без физическо копие
+            // на снимките/файловете — записът на копието сочи същия файл като оригинала,
+            // а файлът се трие едва когато никой запис вече не сочи към него.
+            try {
+                await duplicateNoteMediaFiles(noteCopy, currentNoteObj);
+            } catch (e) {
+                console.warn('[Copy] Създаването на media записите на копието се провали:', e);
+            }
 
             // Close original modal
             contentModal.classList.remove('visible');
@@ -21287,6 +21452,7 @@ async function pasteCopiedNotesFromBuffer() {
                     skippedSameBoard++;
                     continue;
                 }
+                trackMaxIds(allNotesData);
                 noteId++;
                 noteNumord++;
                 const copy = {
@@ -22944,6 +23110,7 @@ async function loadSettingsFromGDrive(silent = false) {
                 }
             });
             applySingleNoteModeSetting();
+            applyShowDatemodSetting();
             // One-click links решава как се рисуват котвите на борда. Ако профилът е променил тази
             // настройка, вече нарисуваните карти са от старата стойност (бордът се рисува преди
             // профила при старт) - затова се пре-рисуват, вместо да се обновява само менюто.
@@ -23758,6 +23925,7 @@ async function createSettingsUI(boardsData, boardParseError) {
     setupFontSizeInput(modalFontSizeInput, 'modalFontSize', 16, (val) => modalBody.style.fontSize = `${val}px`);
     // Date
     showDatemodCheckbox.checked = localStorage.getItem('showDatemod') !== 'false'; // Default to true
+    document.body.classList.toggle('hide-datemod', !showDatemodCheckbox.checked);
     showDatemodCheckbox.addEventListener('change', () => {
         const isChecked = showDatemodCheckbox.checked;
         localStorage.setItem('showDatemod', isChecked);
@@ -25462,6 +25630,86 @@ function nmRaiseFormatsBy(formatString, offset) {
     return out.join(hasTrailingPipe ? '|' : '\n') + (hasTrailingPipe ? '|' : '');
 }
 
+// Форматите на ЗАГЛАВИЕТО, които още стоят в text_span. Когато '|' се сложи на ръка в бележка
+// без заглавие, записът не се пренарежда: снимката (type=8), връзката (type=9) и останалите
+// формати на първия ред остават в text_span в координати на целия текст, а title_span е празен.
+// Рендерът на заглавието гледаше само title_span, затова на борда и в прегледа се виждаше
+// маркерът '*' вместо картинката. Тук заглавната част на text_span се вади и се слива с
+// title_span (той е водещ при еднакъв диапазон и тип - в него е по-новата стойност).
+// Координатите се приемат за текстови (преди чертата), когато има формат и след чертата.
+// Ако всички формати са преди чертата, записът може да е стар, тяло-относителен (b5.77):
+// тогава се вади само снимка, чийто маркер наистина стои в заглавието.
+function nmDerivedTitleFormats(formatString, pipeIndex, titleText) {
+    const formats = nmParseFormats(formatString);
+    if (!formats.length || !(pipeIndex > 0)) return { derived: [], allDerived: false };
+    const hasBeyondPipe = formats.some(f => Number(f.end) > pipeIndex);
+    const derived = [];
+    for (const f of formats) {
+        const start = Math.max(0, Number(f.start));
+        const end = Math.min(pipeIndex, Number(f.end));
+        if (!(start < pipeIndex) || end <= start) continue;
+        if (!hasBeyondPipe && !(Number(f.type) === 8 && /\S/.test(String(titleText || '').slice(start, end)))) continue;
+        derived.push({ ...f, start, end });
+    }
+    const allDerived = !hasBeyondPipe && derived.length === formats.length;
+    return { derived, allDerived };
+}
+
+function nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, titleText) {
+    const { derived, allDerived } = nmDerivedTitleFormats(formatString, pipeIndex, titleText);
+    if (!derived.length) return { formatString: titleFormatString, allDerived: false };
+    const merged = nmParseFormats(titleFormatString);
+    const seen = new Set(merged.map(f => `${Number(f.start)}:${Number(f.end)}:${Number(f.type)}`));
+    for (const f of derived) {
+        const key = `${f.start}:${f.end}:${Number(f.type)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(f);
+    }
+    return { formatString: merged.map(f => JSON.stringify(f)).join('|'), allDerived };
+}
+
+// Тялото за показване след '|' е точно тялото от редактора: записът е заглавие + '|' +
+// тяло, без разделителен нов ред, значи нов ред веднага след чертата Е умишлен празен
+// ред в началото на тялото (в редактора се вижда като празен ред) и при показване не
+// бива да се реже — дотук (b5.208) първият нов ред се смяташе за форматиране на
+// разделителя и точно този празен ред изчезваше в прегледа и на борда, макар в
+// редактора да го има (доклад на собственика, b5.211). Махат се само интервалите пред
+// първия текст на реда; lead е колко знака са изрязани, за да се смъкнат границите на
+// форматите точно.
+function nmPipeBodyForDisplay(afterPipe) {
+    const src = String(afterPipe || '');
+    let lead = 0;
+    let body = src;
+    // Интервали пред първия текст на реда са форматиране; ако редът е празен, те са
+    // част от умишления празен ред и остават.
+    if (!/^[ \t]*\r?\n/.test(body)) {
+        const spaces = /^[ \t]+/.exec(body);
+        if (spaces) {
+            lead = spaces[0].length;
+            body = body.slice(lead);
+        }
+    }
+    return { text: body.replace(/\s+$/, ''), lead };
+}
+
+// Водещите празни редове на показаното тяло се рендират само като <br> без съдържание
+// и редът се свива до нищо — празният ред „изчезва“, макар текстът да го пази (b5.208).
+// Слага се &nbsp; на всеки водещ празен ред, за да има височина на ред. Знакът е в
+// span.nm-empty-line и getPreciseCharIndex го пропуска, за да не се разместват позициите.
+// Празните редове в средата на текста не се пипат — там <br><br> вече дава височина.
+function nmWithLeadingEmptyLines(html, sourceText) {
+    const lead = /^(?:[ \t]*\r?\n)+/.exec(String(sourceText || ''));
+    if (!lead || !html) return html;
+    const count = (lead[0].match(/\n/g) || []).length;
+    if (!count) return html;
+    const shown = String(html).replace(/^((?:<(?!br[\s/>])[^>]+>)*)((?:[ \t]*<br\s*\/?>)+)/i,
+        (m, tags, breaks) => tags + breaks.replace(/<br\s*\/?>/gi, '<span class="nm-empty-line">&nbsp;</span><br>'));
+    if (shown !== String(html)) return shown;
+    // Тялото се е рендирало без водещ <br> (напр. таблица) — празните редове се слагат отпред.
+    return '<span class="nm-empty-line">&nbsp;</span><br>'.repeat(count) + html;
+}
+
 /**
  * Унифицирана функция за форматиране и рендиране на съдържанието на бележка.
  * Използва се напълно еднакво както в модала за преглед, така и на картичките в борда.
@@ -25478,14 +25726,21 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
     const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(rawContent) : rawContent.indexOf('|');
     const noTitleSplit = !!(opts && opts.noTitleSplit);
     if (pipeIndex !== -1 && !noTitleSplit) {
-        // Тялото е откъсът след чертата без интервалите пред него — същият откъс, който картата
-        // показва, за да съвпадат координатите на форматите в двата изгледа.
-        const rawBodyFull = rawContent.substring(pipeIndex + 1);
-        const leadWs = rawBodyFull.length - rawBodyFull.replace(/^\s+/, '').length;
-        const rawBody = rawBodyFull.slice(leadWs);
+        // Тялото е откъсът след чертата както в редактора — нов ред веднага след чертата
+        // е умишлен празен ред (b5.211), не форматиране на разделителя. Същият откъс,
+        // който картата показва, за да съвпадат координатите на форматите в двата изгледа.
+        const pipeBody = nmPipeBodyForDisplay(rawContent.substring(pipeIndex + 1));
+        const leadWs = pipeBody.lead;
+        const rawBody = pipeBody.text;
         // Границите са спрямо текста преди чертата: смъкват се с изрязаното заглавие и интервала
         // след чертата (b5.77, картата показва същото изрязано тяло, за да съвпадат координатите).
-        if (formatString) {
+        // Заглавието взима и форматите си от text_span, ако '|' е сложена на ръка и те не са
+        // пренесени в title_span (снимка type=8, връзка type=9 и др. на първия ред).
+        const mergedTitle = nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, rawContent.substring(0, pipeIndex));
+        titleFormatString = mergedTitle.formatString;
+        if (mergedTitle.allDerived) {
+            formatString = null;
+        } else if (formatString) {
             formatString = nmShiftFormatsToBody(formatString, pipeIndex + leadWs + 1, rawBody.length);
         }
         const titleStripped = stripLinkMarkersForDisplay(rawContent.substring(0, pipeIndex), titleFormatString);
@@ -25510,16 +25765,16 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
         } else {
             formattedBody = processNoteContent(bodyPart, isForModal, false, listIndentMeasureEl);
         }
-        return formattedTitle + '<br>' + formattedBody;
+        return formattedTitle + '<br>' + nmWithLeadingEmptyLines(formattedBody, bodyPart);
     }
     ({ text: rawContent, formatString } = stripLinkMarkersForDisplay(rawContent, formatString));
     if (!rawContent) return '';
     const fullTableHtml = renderMarkdownTableAsPseudoGraphic(rawContent, formatString);
-    if (fullTableHtml) return fullTableHtml;
+    if (fullTableHtml) return nmWithLeadingEmptyLines(fullTableHtml, rawContent);
     if (formatString && formatString.trim() !== '') {
-        return formatText(rawContent, formatString, isForModal, listIndentMeasureEl);
+        return nmWithLeadingEmptyLines(formatText(rawContent, formatString, isForModal, listIndentMeasureEl), rawContent);
     }
-    return processNoteContent(rawContent, isForModal, false, listIndentMeasureEl);
+    return nmWithLeadingEmptyLines(processNoteContent(rawContent, isForModal, false, listIndentMeasureEl), rawContent);
 }
 
 // --- MD отметки: [ ] / [x] (и ☐ / ☑, в които ги обръща postEdit) в началото на реда ---
@@ -26421,17 +26676,24 @@ function inlineImageFolderId() {
  * При няколко записа с едно и също име се взима последният: mediaData се дописва в края, значи
  * последният запис е най-новият.
  */
-function inlineImageMediaFileId(fileName) {
+function inlineImageMediaFileId(fileName, noteKey) {
     const name = inlineImageName(fileName).toLowerCase();
     if (!name) return '';
     const records = Array.isArray(mediaData) ? mediaData : [];
     let found = '';
+    let ownFound = '';
     for (const m of records) {
         if (!m || !looksLikeDriveFileId(m.pathGD)) continue;
         if (inlineImageName(m.path).toLowerCase() !== name) continue;
         found = String(m.pathGD);
+        // Записът на САМАТА бележка печели пред чужд запис със същото име: иначе
+        // прикачване на снимка със същото име към друга бележка сменя картинката
+        // във всички бележки, които сочат това име (Сергей, 2026-12-26).
+        if (noteKey && mediaEntryBelongsToNote(m, noteKey.gdid, noteKey.id)) {
+            ownFound = String(m.pathGD);
+        }
     }
-    return found;
+    return ownFound || found;
 }
 
 /**
@@ -26475,8 +26737,8 @@ function inlineImageFileAlive(fileId) {
  * | { status: 'unavailable' } (офлайн, без токен или без папка Images - не знаем дали го има).
  * Търсенето се помни за името, за да не пита всяка карта на борда Drive поотделно.
  */
-function resolveInlineImageFile(fileName) {
-    const key = String(fileName || '').toLowerCase();
+function resolveInlineImageFile(fileName, noteKey) {
+    const key = String(fileName || '').toLowerCase() + '\u0000' + ((noteKey && (noteKey.gdid || noteKey.id)) || '');
     if (!key) return Promise.resolve({ status: 'missing' });
     const cached = inlineImageFileCache.get(key);
     if (cached) {
@@ -26493,7 +26755,7 @@ function resolveInlineImageFile(fileName) {
             if (typeof isOffline !== 'undefined' && isOffline) return { status: 'unavailable' };
             // 1) По id от прикачените файлове - същият файл, който плочката отваря. Записът в
             //    text_span пази само името, затова id-то се взима от media.txt.
-            const mediaFileId = inlineImageMediaFileId(fileName);
+            const mediaFileId = inlineImageMediaFileId(fileName, noteKey);
             if (mediaFileId && await inlineImageFileAlive(mediaFileId)) {
                 return { status: 'ok', fileId: mediaFileId };
             }
@@ -26789,7 +27051,7 @@ async function resolveNoteImageSrc(fileName, mode, fileId, opts) {
         // вече си има id - точно оттам идваха празните плочки след презареждане.
         let resolvedId = id;
         if (!resolvedId) {
-            const info = await resolveInlineImageFile(fileName);
+            const info = await resolveInlineImageFile(fileName, opts && opts.noteKey);
             if (info.status !== 'ok') return { status: info.status === 'missing' ? 'missing' : 'unavailable' };
             resolvedId = info.fileId;
         }
@@ -26901,9 +27163,15 @@ function hydrateInlineImages(rootEl) {
                 // Тук НЯМА проверка за isConnected: картата се строи, преди да влезе в страницата,
                 // и ранно връщане оставяше рамката във "loading" завинаги. Проверката е в putImage,
                 // който не рисува в откачена карта.
+                const cardEl = box.closest ? box.closest('.note') : null;
+                const bodyEl = box.closest ? box.closest('#modal-body, .nw-modal-body, [data-mwid="modal-body"]') : null;
+                const noteKey = {
+                    gdid: (cardEl && cardEl.dataset.g) || (bodyEl && bodyEl.dataset.gdid) || '',
+                    id: (cardEl && cardEl.dataset.i) || (bodyEl && bodyEl.dataset.id) || ''
+                };
                 const info = await resolveNoteImageSrc(fileName, mode, box.dataset.nmFileId || '',
-                    isRetry ? { size: INLINE_IMAGE_INLINE_SIZE, skipThumb: true }
-                        : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true });
+                    isRetry ? { size: INLINE_IMAGE_INLINE_SIZE, skipThumb: true, noteKey }
+                        : { size: INLINE_IMAGE_INLINE_SIZE, fallbackFull: true, noteKey });
                 if (info.status !== 'ok') {
                     if (!isRetry && info.status === 'unavailable') {
                         setTimeout(() => attempt(true), 1200);
@@ -27048,7 +27316,7 @@ async function attachmentDriveFileId(attachment, fileName) {
     const direct = String(attachment.pathGD || '');
     if (direct) return direct;
     if (Number(attachment.type) !== 1 || !fileName) return '';
-    const info = await resolveInlineImageFile(fileName);
+    const info = await resolveInlineImageFile(fileName, { gdid: attachment.noteid || '', id: '' });
     return info && info.status === 'ok' && info.fileId ? String(info.fileId) : '';
 }
 
@@ -27666,22 +27934,31 @@ async function nmDeleteNoteAttachment(tile, attachment) {
     }
 
     // 4. Самият файл: Drive копията по id-тата от записите (без повторения) и локалното копие в
-    //    папката на типа. Файл, който вече го няма, не е грешка.
-    if (updateGDriveNow) {
-        for (const fileId of driveIds) {
-            try { await deleteGDriveFileWithRetry(fileId); } catch (e) {
-                console.warn(`[Attach] ${fileName} (${fileId}) остана в Drive:`, e);
+    //    папката на типа. Файл, който вече го няма, не е грешка. Но файл, който още участва в
+    //    друг media запис или го ползва друга бележка (старо копие по име, бележка в кошчето),
+    //    НЕ се трие (Сергей, 26.12.2026) — маха се само записът на тази бележка.
+    const stillUsed = fileName
+        ? mediaFileStillUsed(fileName, [...driveIds], { gdid: noteGdid, id: noteId })
+        : false;
+    if (stillUsed) {
+        console.log(`[Attach] ${fileName} остава: ползва се от друг запис/бележка.`);
+    } else {
+        if (updateGDriveNow) {
+            for (const fileId of driveIds) {
+                try { await deleteGDriveFileWithRetry(fileId); } catch (e) {
+                    console.warn(`[Attach] ${fileName} (${fileId}) остана в Drive:`, e);
+                }
             }
         }
-    }
-    if (fileName) {
-        try { await nmDeleteLocalAttachmentCopy(fileName, type); } catch (e) {
-            console.warn(`[Attach] ${fileName} остана в локалната папка:`, e);
+        if (fileName) {
+            try { await nmDeleteLocalAttachmentCopy(fileName, type); } catch (e) {
+                console.warn(`[Attach] ${fileName} остана в локалната папка:`, e);
+            }
         }
-    }
-    // Кешовете на вградените снимки: иначе изтрит файл се показва до края на сесията.
-    try { forgetInlineImageCaches(fileName, [...driveIds]); } catch (e) {
-        console.warn('[Attach] Кешът на снимките не се изчисти:', e);
+        // Кешовете на вградените снимки: иначе изтрит файл се показва до края на сесията.
+        try { forgetInlineImageCaches(fileName, [...driveIds]); } catch (e) {
+            console.warn('[Attach] Кешът на снимките не се изчисти:', e);
+        }
     }
 
     // 5. Вградената снимка в текста: рамката ѝ не бива да остава празна.
@@ -28548,6 +28825,11 @@ async function createNoteElement(noteContent) {
     // строи заглавието, за да остане снимката НА РЕДА на заглавието (23.10.2026, трети доклад на
     // собственика). Когато редът няма снимка, остава null и заглавието е само текст, както досега.
     let titleLineParts = null;
+    // Формати на заглавие преди '|' (title_span + заглавната част на text_span, когато чертата
+    // е сложена на ръка) и дали всички формати са заглавни - тогава тялото няма свои формати.
+    let pipeTitleFormatSource = null;
+    let pipeTitleRaw = '';
+    let pipeAllFormatsInTitle = false;
     // Заглавие се взима само от ред БЕЗ вградена снимка (type=8): редът със снимка остава в тялото,
     // за да се вижда картинката на картата. Затова редът се избира по офсетите си, а не по знака на
     // маркера в текста.
@@ -28646,6 +28928,12 @@ async function createNoteElement(noteContent) {
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
         const previewContent = pipeIndex !== -1 ? fileContent.substring(0, pipeIndex) : '';
         noteTitle = previewContent.split('\n')[0].trim();
+        if (pipeIndex !== -1) {
+            pipeTitleRaw = previewContent.split('\n')[0];
+            const mergedTitle = nmMergedTitleFormatString(titleSpan, textSpan, pipeIndex, previewContent);
+            pipeTitleFormatSource = mergedTitle.formatString;
+            pipeAllFormatsInTitle = mergedTitle.allDerived;
+        }
     } else {
         const markdownTable = parseMarkdownTable(fileContent);
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
@@ -28657,12 +28945,19 @@ async function createNoteElement(noteContent) {
             displayContent = fileContent;
         } else if (pipeIndex !== -1) {
             noteTitle = fileContent.substring(0, pipeIndex).trim();
-            displayContent = fileContent.substring(pipeIndex + 1).trim();
-            // Колко текст е изрязан пред показаното тяло: заглавието и интервала след чертата. Толкова
-            // се смъкват и границите на форматите, защото те сочат текста преди чертата (b5.77).
-            const afterPipe = fileContent.substring(pipeIndex + 1);
-            pipeBodyStart = pipeIndex + (afterPipe.length - afterPipe.replace(/^\s+/, '').length) + 1;
+            // Тялото е както в редактора: нов ред веднага след чертата е умишлен празен
+            // ред и остава и на картата (b5.211); махат се само интервали пред текста.
+            const pipeBody = nmPipeBodyForDisplay(fileContent.substring(pipeIndex + 1));
+            displayContent = pipeBody.text;
+            // Колко текст е изрязан пред показаното тяло: заглавието и форматирането на
+            // разделителя след чертата. Толкова се смъкват и границите на форматите, защото
+            // те сочат текста преди чертата (b5.77).
+            pipeBodyStart = pipeIndex + pipeBody.lead + 1;
             isPipeBodyContent = true;
+            pipeTitleRaw = fileContent.substring(0, pipeIndex);
+            const mergedTitle = nmMergedTitleFormatString(titleSpan, textSpan, pipeIndex, pipeTitleRaw);
+            pipeTitleFormatSource = mergedTitle.formatString;
+            pipeAllFormatsInTitle = mergedTitle.allDerived;
         } else if (isType1Note) {
             const titleLine = titleLineFor(fileContent);
             previewTitleSourceText = titleLine ? titleLine.text : '';
@@ -28695,9 +28990,16 @@ async function createNoteElement(noteContent) {
     const titleWrapper = document.createElement('div');
     titleWrapper.className = 'note-title-wrapper';
     const titleEl = document.createElement('h3');
-    // For hidden notes with title_span, apply formatting to the title
-    if (isHiddenNote && titleSpan && titleSpan.trim() !== '') {
-        const strippedTitle = stripLinkMarkersForDisplay(noteTitle, titleSpan);
+    // Заглавие преди '|': форматите му (title_span и заглавната част на text_span) се рендират
+    // като в тялото - снимката type=8 става рамка, връзката type=9 остава връзка. Координатите
+    // са спрямо неизрязаното заглавие, затова се смъкват с водещите интервали на показаното.
+    const pipeTitleFormats = pipeTitleFormatSource ? nmParseFormats(pipeTitleFormatSource) : [];
+    if (pipeTitleFormats.length && (isHiddenNote || pipeTitleFormats.some(f => Number(f.type) === 8 || Number(f.type) === 9))) {
+        const leadWs = pipeTitleRaw.length - pipeTitleRaw.trimStart().length;
+        const clipped = pipeTitleFormats
+            .map(f => ({ ...f, start: Math.max(0, Number(f.start) - leadWs), end: Math.min(noteTitle.length, Number(f.end) - leadWs) }))
+            .filter(f => f.end > f.start);
+        const strippedTitle = stripLinkMarkersForDisplay(noteTitle, clipped.map(f => JSON.stringify(f)).join('|'));
         titleEl.innerHTML = formatText(strippedTitle.text, strippedTitle.formatString, false);
     } else if (titleLineParts && titleLineParts.length) {
         // Редът-заглавие носи снимка: думите и снимката се строят в реда на текста, за да стои
@@ -28707,7 +29009,7 @@ async function createNoteElement(noteContent) {
         titleEl.textContent = noteTitle.replace(LINK_MARKER_REGEX, '');
     }
     titleEl.className = 'note-title-truncated';
-    if (titleLineParts && titleLineParts.length) {
+    if ((titleLineParts && titleLineParts.length) || pipeTitleFormats.some(f => Number(f.type) === 8)) {
         // Снимката е с размера, с който е създадена (23.10.2026, четвърти доклад), значи широка
         // снимка след думите не се побира на един ред. Класът пуска реда да се пренесе - иначе
         // nowrap реже снимката в края на заглавието и тя се вижда наполовина. Слага се СЛЕД
@@ -28734,9 +29036,9 @@ async function createNoteElement(noteContent) {
     const headerTime = document.createElement('span');
     headerTime.className = 'note-header-time';
     // Иконата и текстът са отделни елементи. Настройката „Покажи дата на
-    // промяна/календар“ скрива само ТЕКСТА, така че при скрита дата отляво остава
-    // иконата на календара (отваря мини календара), а отдясно - иконата на часовника
-    // и пин-бутонът, един до друг.
+    // промяна/календар“ скрива текста; иконките остават само при реална календарна
+    // дата/таймер (календарът отваря мини календара, часовникът - часовниковия панел).
+    // При само дата на промяна/създаване не стоят празни иконки, остава пин-бутонът.
     const calendarIconEl = document.createElement('span');
     calendarIconEl.className = 'header-icon note-header-calendar-icon icon-only-when-hidden';
     calendarIconEl.innerHTML = calendarIconSvg;
@@ -28770,26 +29072,28 @@ async function createNoteElement(noteContent) {
         const showCalIcon = extraData.calendarDate && parseInt(extraData.calendarDate, 10) > 0;
         if (dateText) {
             dateTextEl.textContent = dateText;
+            calendarIconEl.classList.add('has-schedule-value');
             if (showCalIcon) calendarIconEl.classList.remove('icon-only-when-hidden');
         }
         const timeText = formatTime(extraData.timer);
         if (timeText) {
             timeTextEl.textContent = timeText;
-            clockIconEl.classList.add('has-header-value');
+            clockIconEl.classList.add('has-header-value', 'has-schedule-value');
             clockIconEl.classList.remove('icon-only-when-hidden');
         }
     } else if (extraData.calendarDate && extraData.calendarDate > 0) {
         const dateText = formatDate(extraData.calendarDate);
         if (dateText) {
             dateTextEl.textContent = dateText;
+            calendarIconEl.classList.add('has-schedule-value');
             calendarIconEl.classList.remove('icon-only-when-hidden');
-            // Има дата, но може да няма час: при скрита дата часовникът пак остава до пин-бутона.
-            clockIconEl.classList.add('has-header-value');
             // Зададеният час (uiState.cTime); timer не се пише - той прави бележката напомняне.
+            // Без зададен час при скрита дата не остава празна иконка на часовник.
             const calDateTime = getNoteCalDateTimeTimestamp(extraData);
             const timeText = calDateTime ? formatTime(calDateTime) : '';
             if (timeText) {
                 timeTextEl.textContent = timeText;
+                clockIconEl.classList.add('has-header-value', 'has-schedule-value');
                 clockIconEl.classList.remove('icon-only-when-hidden');
             }
         }
@@ -29028,14 +29332,20 @@ async function createNoteElement(noteContent) {
         // Бележка със заглавие преди '|': заглавието е изрязано от тялото, значи всички граници на
         // форматите се смъкват с изрязаното (b5.77). Без изключение: записът пази координати на
         // текста преди чертата.
-        if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeBodyStart > 0) {
+        if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeAllFormatsInTitle) {
+            formatSource = null;
+        } else if (isPipeBodyContent && readyFormatSource === null && formatSource && pipeBodyStart > 0) {
             const bodyLen = String(contentForPreview || '').length;
             formatSource = nmShiftFormatsToBody(formatSource, pipeBodyStart, bodyLen);
         }
         // Тялото след разделителя '|' е самостоятелно: черта в него не дели нищо повече (b5.76).
         contentEl.innerHTML = getFormattedNoteHtml(contentForPreview, formatSource, titleFormatSource, isForModal, noteListMeasureEl, isPipeBodyContent ? { noTitleSplit: true } : undefined);
         hydrateInlineImages(contentEl); // вградените картинки (type=8) влизат в рамките си
-        setNoteCheckboxSource(contentEl, rawOffset !== -1 ? rawOffset : null, rawOffset + String(contentForPreview || '').length);
+        // При тяло след '|' началото му е известно точно (pipeBodyStart); търсенето на
+        // показаното тяло в целия текст може да намери по-ранно съвпадение, особено когато
+        // тялото започва с умишлен празен ред.
+        const sourceStart = isPipeBodyContent && pipeBodyStart > 0 ? pipeBodyStart : (rawOffset !== -1 ? rawOffset : null);
+        setNoteCheckboxSource(contentEl, sourceStart, sourceStart === null ? String(contentForPreview || '').length : sourceStart + String(contentForPreview || '').length);
     };
     if (isHiddenNote) {
         const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(fileContent) : fileContent.indexOf('|');
@@ -29440,7 +29750,7 @@ async function refreshNoteUI(gdid) {
 }
 
 async function toggleNotePinned(noteGdid, noteId) {
-    const noteToUpdate = allNotesData.find(n => (noteGdid && n.gdid == noteGdid) || (noteId && n.id == noteId));
+    const noteToUpdate = findNoteByGdidId(noteGdid, noteId);
     if (!noteToUpdate) return false;
 
     const wasPinned = Number(noteToUpdate.pinnedAt || 0) > 0;
@@ -30303,6 +30613,28 @@ async function waitingWorkerIsNewBuild(worker) {
     return waitingVersion !== activeVersion;
 }
 
+// Версията на сървъра: sw.js с уникален параметър и no-store, за да не отговори
+// HTTP кешът на браузъра (на лаптоп с дълго отворен таб проверката през
+// registration.update() може да върне „няма нов“, макар на сървъра да има).
+async function serverSwCacheName() {
+    try {
+        const res = await fetch('sw.js?cxcheck=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return null;
+        const m = /CACHE_NAME\s*=\s*'([^']*)'/.exec(await res.text());
+        return m ? m[1] : null;
+    } catch (e) { return null; }
+}
+
+// Настройката „Покажи дата на промяна/календар“: класът на body се прилага от
+// localStorage. Вика се и след зареждане на профила от Drive — иначе класът
+// остава от стойността при старта, а чекбоксът показва профилната, и датата на
+// картите е скрита, макар настройката да е включена.
+function applyShowDatemodSetting() {
+    document.body.classList.toggle('hide-datemod', localStorage.getItem('showDatemod') === 'false');
+    const cb = document.getElementById('show-datemod-checkbox');
+    if (cb) cb.checked = localStorage.getItem('showDatemod') !== 'false';
+}
+
 // Банерът за обновяване: на топ ниво, защото го вика handleWaitingWorker (вътре в load
 // handler-а не се виждаше от нея - ReferenceError: showUpdateNotification is not defined).
 // Function to show update notification as a persistent floating bar
@@ -30403,26 +30735,57 @@ async function manualVersionUpdate(btn) {
     btn.textContent = typeof _ === 'function' ? _('checkingForUpdate') : 'Checking for updates…';
     try {
         if (!('serviceWorker' in navigator)) throw new Error('no service worker');
-        const registration = await navigator.serviceWorker.getRegistration()
-            || await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-        const activate = (worker) => {
-            localStorage.removeItem('app_version_seen');
-            worker.postMessage({ type: 'SKIP_WAITING' });
-            // controllerchange презарежда; ако няма controller, презареждаме сами.
-            if (!navigator.serviceWorker.controller) setTimeout(reloadForNewVersion, 500);
-        };
-        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
-            activate(registration.waiting);
+        // Първо сверяваме версията на сървъра с активната: fetch-ът на sw.js не
+        // минава през стария worker (fetch handler-ът го пропуска), затова отговорът
+        // е от мрежата. Ако са еднакви, проверката свършва веднага - без сляпо
+        // чакане registration.update() да „намери“ нещо (на лаптоп с дълго отворен
+        // таб той връща „няма нов“ и при нова версия на сървъра).
+        const [serverVersion, activeVersion] = await Promise.all([
+            serverSwCacheName(),
+            navigator.serviceWorker.controller
+                ? askServiceWorkerCacheName(navigator.serviceWorker.controller)
+                : Promise.resolve(null)
+        ]);
+        console.log('[SW] Ръчна проверка: сървър', serverVersion, 'активна', activeVersion);
+        if (serverVersion && activeVersion && serverVersion === activeVersion) {
+            showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
+            restore();
             return;
         }
-        await registration.update();
-        // Инсталирането може да продължи след update() — изчакваме чакащ worker.
-        for (let i = 0; i < 40 && !registration.waiting; i++) {
-            if (!registration.installing) break;
-            await new Promise(r => setTimeout(r, 250));
-        }
-        if (registration.waiting && await waitingWorkerIsNewBuild(registration.waiting)) {
-            activate(registration.waiting);
+        // Има по-нова версия (или сървърът не отговори): регистрация с уникален
+        // адрес на скрипта гарантирано инсталира новия worker, без да разчита на
+        // update проверката на браузъра. При следващо зареждане register('sw.js')
+        // връща чистия адрес, а същата версия не показва банер.
+        const scriptUrl = serverVersion
+            ? 'sw.js?cxv=' + encodeURIComponent(serverVersion) : 'sw.js';
+        const registration = await navigator.serviceWorker.register(scriptUrl, { updateViaCache: 'none' });
+        // Чакаме събитийно инсталирането да приключи (waiting или направо active),
+        // не с фиксирано дълго чакане.
+        const worker = await new Promise((resolve) => {
+            const done = () => {
+                if (registration.waiting) { cleanup(); resolve(registration.waiting); }
+                else if (registration.active && registration.active !== navigator.serviceWorker.controller) {
+                    cleanup(); resolve(registration.active);
+                }
+            };
+            const timer = setTimeout(() => { cleanup(); resolve(registration.waiting || null); }, 15000);
+            const poll = setInterval(done, 100);
+            const cleanup = () => { clearTimeout(timer); clearInterval(poll); };
+            registration.addEventListener('updatefound', () => {
+                const installing = registration.installing;
+                if (installing) installing.addEventListener('statechange', done);
+            });
+            done();
+        });
+        if (worker && worker !== navigator.serviceWorker.controller) {
+            localStorage.removeItem('app_version_seen');
+            // Презареждаме при поемане на контрола; резервният таймер пази случая,
+            // в който controllerchange не дойде (worker-ът вече е активен).
+            let reloaded = false;
+            const reloadOnce = () => { if (!reloaded) { reloaded = true; reloadForNewVersion(); } };
+            navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
+            worker.postMessage({ type: 'SKIP_WAITING' });
+            setTimeout(reloadOnce, 3000);
             return;
         }
         showToast(typeof _ === 'function' ? _('versionUpToDate') : 'Version is up to date', 3000);
@@ -30868,12 +31231,12 @@ function hydrateInlineImageMarks(rootEl) {
 }
 
 /** Записът (type=8) зад маркер в подложката - по началото и края от data-атрибутите му. */
-function nmInlineFormatFromMark(modalBody, mark) {
+function nmInlineFormatFromMark(modalBody, mark, key) {
     if (!modalBody || !mark) return null;
     const start = Number(mark.dataset.nmStart);
     const end = Number(mark.dataset.nmEnd);
     if (!Number.isFinite(start)) return null;
-    return readNoteEditFormats(modalBody, 'format')
+    return readNoteEditFormats(modalBody, key || 'format')
         .find(f => f.type === 8 && f.start === start && (!Number.isFinite(end) || f.end === end)) || null;
 }
 
@@ -30882,7 +31245,7 @@ function nmInlineFormatAtCaret(field, modalBody) {
     if (!field || !field.isConnected || !modalBody) return null;
     const pos = field.selectionStart;
     if (pos === null || pos === undefined) return null;
-    return readNoteEditFormats(modalBody, 'format')
+    return readNoteEditFormats(modalBody, field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format')
         .find(f => f.type === 8 && pos >= f.start && pos < f.end) || null;
 }
 
@@ -31145,7 +31508,7 @@ function showNmInlineHoverGhost(mark, field, backdrop, modalBody) {
     nmInlineHoverState.mark = mark;
     nmInlineHoverState.field = field;
     nmInlineHoverState.fileName = name;
-    nmInlineHoverState.el = showNmInlineGhost(state, nmInlineMarkPct(nmInlineFormatFromMark(modalBody, mark)));
+    nmInlineHoverState.el = showNmInlineGhost(state, nmInlineMarkPct(nmInlineFormatFromMark(modalBody, mark, field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format')));
     if (!nmInlineHoverState.el) return false;
     if (state.natural) {
         nmInlineHoverState.natural = state.natural;
@@ -31271,21 +31634,29 @@ function applyNmInlineWidth(state, pct, commit) {
         return resized;
     }
     const step = Math.max(1, Math.min(10, Math.round(Number(pct) / 10)));
-    const formats = readNoteEditFormats(modalBody, 'format');
+    // Снимката може да стои и в заглавието (titleFormat), не само в тялото (format):
+    // от плочката ширината ляга на всичките ѝ места, от маркера - само на неговото поле.
+    const keys = state.kind === 'marker' ? [state.formatKey || 'format'] : ['format', 'titleFormat'];
     let changed = false;
-    formats.forEach(f => {
-        if (!f || f.type !== 8) return;
-        if (state.kind === 'marker') {
-            if (f.start !== state.start) return;
-        } else if (inlineImageName(f.paramstring) !== state.fileName) {
-            return;
-        }
-        if (Number(f.paramint) !== step) { f.paramint = step; changed = true; }
+    keys.forEach(key => {
+        const formats = readNoteEditFormats(modalBody, key);
+        let keyChanged = false;
+        formats.forEach(f => {
+            if (!f || f.type !== 8) return;
+            if (state.kind === 'marker') {
+                if (f.start !== state.start) return;
+            } else if (inlineImageName(f.paramstring) !== state.fileName) {
+                return;
+            }
+            if (Number(f.paramint) !== step) { f.paramint = step; keyChanged = true; }
+        });
+        if (keyChanged) { writeNoteEditFormats(modalBody, key, formats); changed = true; }
     });
     if (!changed) return false;
-    writeNoteEditFormats(modalBody, 'format', formats);
-    const field = document.getElementById('note-edit-textarea');
-    refreshNoteEditBackdrops(getNoteEditContext(field));
+    ['#note-edit-textarea', '#note-edit-title-textarea'].forEach(sel => {
+        const field = modalBody.querySelector(sel);
+        if (field) refreshNoteEditBackdrops(getNoteEditContext(field));
+    });
     // Всяка смяна на ширината е едно стъпало за отмяна - при пускането на плъзгача.
     if (commit) commitNoteEditUndo(modalBody);
     return true;
@@ -31395,14 +31766,17 @@ function captureNmInlineOriginals(state) {
         };
         return;
     }
-    readNoteEditFormats(state.modalBody, 'format').forEach(f => {
-        if (!f || f.type !== 8) return;
-        if (state.kind === 'marker') {
-            if (f.start !== state.start) return;
-        } else if (inlineImageName(f.paramstring) !== state.fileName) {
-            return;
-        }
-        state.originalSteps.push({ start: f.start, step: f.paramint });
+    const keys = state.kind === 'marker' ? [state.formatKey || 'format'] : ['format', 'titleFormat'];
+    keys.forEach(key => {
+        readNoteEditFormats(state.modalBody, key).forEach(f => {
+            if (!f || f.type !== 8) return;
+            if (state.kind === 'marker') {
+                if (f.start !== state.start) return;
+            } else if (inlineImageName(f.paramstring) !== state.fileName) {
+                return;
+            }
+            state.originalSteps.push({ key, start: f.start, step: f.paramint });
+        });
     });
 }
 
@@ -31410,17 +31784,23 @@ function captureNmInlineOriginals(state) {
 function cancelNmInlineEditSteps(state) {
     const modalBody = state && state.modalBody;
     if (!modalBody || !state.originalSteps || !state.originalSteps.length) return false;
-    const formats = readNoteEditFormats(modalBody, 'format');
     let changed = false;
-    formats.forEach(f => {
-        if (!f || f.type !== 8) return;
-        const original = state.originalSteps.find(o => o.start === f.start);
-        if (!original) return;
-        if (Number(f.paramint) !== Number(original.step)) { f.paramint = original.step; changed = true; }
+    ['format', 'titleFormat'].forEach(key => {
+        const formats = readNoteEditFormats(modalBody, key);
+        let keyChanged = false;
+        formats.forEach(f => {
+            if (!f || f.type !== 8) return;
+            const original = state.originalSteps.find(o => (o.key || 'format') === key && o.start === f.start);
+            if (!original) return;
+            if (Number(f.paramint) !== Number(original.step)) { f.paramint = original.step; keyChanged = true; }
+        });
+        if (keyChanged) { writeNoteEditFormats(modalBody, key, formats); changed = true; }
     });
     if (!changed) return false;
-    writeNoteEditFormats(modalBody, 'format', formats);
-    refreshNoteEditBackdrops(getNoteEditContext(document.getElementById('note-edit-textarea')));
+    ['#note-edit-textarea', '#note-edit-title-textarea'].forEach(sel => {
+        const field = modalBody.querySelector(sel);
+        if (field) refreshNoteEditBackdrops(getNoteEditContext(field));
+    });
     return true;
 }
 
@@ -31625,17 +32005,20 @@ function previewNmInlineFile(state) {
 /** „Махни": маха само това място от текста и записа; файлът остава в лентата. */
 function removeNmInlineMarker(state) {
     const modalBody = state && state.modalBody;
-    const field = document.getElementById('note-edit-textarea');
+    const key = (state && state.formatKey) || 'format';
+    const field = (state && state.field && state.field.isConnected && modalBody && modalBody.contains(state.field))
+        ? state.field
+        : (modalBody && modalBody.querySelector(key === 'titleFormat' ? '#note-edit-title-textarea' : '#note-edit-textarea'));
     if (!modalBody || !field || !field.isConnected) return false;
-    const target = readNoteEditFormats(modalBody, 'format')
+    const target = readNoteEditFormats(modalBody, key)
         .find(f => f.type === 8 && f.start === state.start);
     if (!target) return false;
     const lo = nmInlineFirstNonSpace(field.value, target.start, target.end);
     const hi = nmInlineLastNonSpaceEnd(field.value, target.start, target.end);
     if (lo >= 0 && hi > lo) noteEditReplace(field, lo, hi, '', lo);
     // Диапазонът пада от записа - иначе при запис снимката ляга върху съседен текст.
-    const rest = readNoteEditFormats(modalBody, 'format').filter(f => !(f.type === 8 && f.start === target.start));
-    writeNoteEditFormats(modalBody, 'format', rest);
+    const rest = readNoteEditFormats(modalBody, key).filter(f => !(f.type === 8 && f.start === target.start));
+    writeNoteEditFormats(modalBody, key, rest);
     refreshNoteEditBackdrops(getNoteEditContext(field));
     commitNoteEditUndo(modalBody);
     return true;
@@ -31645,12 +32028,19 @@ function removeNmInlineMarker(state) {
 async function insertNmInlineImage(state) {
     const modalBody = state && state.modalBody;
     if (!modalBody || !state.fileName) return false;
-    const field = document.getElementById('note-edit-textarea');
+    // Полето и каретата са хванати при отварянето на менюто от плочката: щракът върху
+    // плочката/менюто взима фокуса, а полето на тялото пази своя карета (в края на
+    // текста) - затова снимка при карета в заглавието отиваше в края на тялото.
+    // Заглавието приема маркер като тялото; полетата на таблицата - не.
+    const captured = state.insertField;
+    const field = (captured && captured.isConnected && modalBody.contains(captured))
+        ? captured
+        : modalBody.querySelector('#note-edit-textarea');
     if (!field || !field.isConnected) return false;
     const ctx = getNoteEditContext(field);
-    // Заглавието и полетата на таблицата не приемат маркер - там няма място за снимка.
-    if (!ctx || ctx.key !== 'format' || ctx.split) return false;
-    const pos = Math.max(0, Math.min(field.value.length, field.selectionStart || 0));
+    if (!ctx || ctx.split || (ctx.key !== 'format' && ctx.key !== 'titleFormat')) return false;
+    const wanted = (state.insertPos !== null && state.insertPos !== undefined && Number.isFinite(Number(state.insertPos))) ? Number(state.insertPos) : (field.selectionStart || 0);
+    const pos = Math.max(0, Math.min(field.value.length, wanted));
     // Вътре в {{ }} (или в ограден код) вмъкването е отказано: маркерът там не се рисува като
     // снимка, а разваля кода.
     if (nmInlineInsideCode(field.value, pos)) {
@@ -31674,9 +32064,9 @@ async function insertNmInlineImage(state) {
     // стъпалото paramint 1..10 - същото правило като applyNmInlineWidth. Преди тук стоеше твърдо 3,
     // затова всяка снимка влизаше с 30%, независимо какво показва плъзгачът.
     const step = Math.max(1, Math.min(10, Math.round((Number(state.value) || 30) / 10)));
-    const formats = readNoteEditFormats(modalBody, 'format');
+    const formats = readNoteEditFormats(modalBody, ctx.key);
     formats.push({ start: pos, end: pos + 1, type: 8, paramint: step, paramstring: state.fileName });
-    writeNoteEditFormats(modalBody, 'format', formats);
+    writeNoteEditFormats(modalBody, ctx.key, formats);
     refreshNoteEditBackdrops(ctx);
     commitNoteEditUndo(modalBody);
     field.focus();
@@ -31883,7 +32273,12 @@ function openNmInlineMenu(opts) {
         modalBody,
         strip: options.strip || modalBody.querySelector('.nm-attach-strip'),
         // В режим Преглед няма редактор - и не бива да се хваща текстовата кутия на ДРУГ прозорец.
-        field: options.kind === 'preview' ? null : (options.field || document.getElementById('note-edit-textarea')),
+        field: options.kind === 'preview' ? null : (options.field || modalBody.querySelector('#note-edit-textarea')),
+        // В кое поле стои маркерът (тяло 'format' / заглавие 'titleFormat') и къде е
+        // каретата за „Сложи в текста" - хванати при отварянето, преди фокусът да отиде в менюто.
+        formatKey: options.formatKey || 'format',
+        insertField: options.insertField || null,
+        insertPos: (options.insertPos !== null && options.insertPos !== undefined && Number.isFinite(Number(options.insertPos))) ? Number(options.insertPos) : null,
         // Режим Преглед на ЧЕРНОВА (окото в редактора): ширината се пише в черновата, не в бележката.
         draft: !!options.draft,
         fileName: String(options.fileName || ''),
@@ -32159,6 +32554,7 @@ function toggleNmInlineMenuForMark(fmt, markEl, modalBody, field) {
         kind: 'marker',
         modalBody,
         field,
+        formatKey: field && field.id === 'note-edit-title-textarea' ? 'titleFormat' : 'format',
         fileName: name,
         start: fmt.start,
         end: fmt.end,
@@ -32180,13 +32576,22 @@ function toggleNmInlineMenuForTile(tile, fileName) {
         closeNmInlineMenu();
         return true;
     }
-    const places = readNoteEditFormats(modalBody, 'format')
+    const places = ['format', 'titleFormat'].flatMap(key => readNoteEditFormats(modalBody, key))
         .filter(f => f.type === 8 && inlineImageName(f.paramstring) === fileName);
+    // Къде е каретата сега - в заглавието или в тялото. Щракът върху плочката вече е
+    // взел фокуса, затова се гледа полето, в което каретата е била последно
+    // (getActiveModalEditor), и то се хваща заедно с позицията ѝ за вмъкването.
+    let insertField = (typeof getActiveModalEditor === 'function') ? getActiveModalEditor() : null;
+    if (!insertField || !insertField.isConnected || !modalBody.contains(insertField)) {
+        insertField = modalBody.querySelector('#note-edit-textarea');
+    }
     openNmInlineMenu({
         kind: 'tile',
         modalBody,
         strip,
-        field: document.getElementById('note-edit-textarea'),
+        field: insertField,
+        insertField,
+        insertPos: insertField ? (insertField.selectionStart || 0) : null,
         fileName,
         tileEl: tile,
         anchorEl: tile,
@@ -32449,11 +32854,16 @@ function buildNoteAttachmentStrip(host, noteId, noteGdid, opts) {
     const attachments = (noteId || noteGdid) ? noteAttachmentItems(noteId, noteGdid) : [];
     host.classList.toggle('nm-edit-with-strip', editMode && attachments.length > 0);
     if (!attachments.length) return null;
-    const separator = document.createElement('hr');
-    separator.className = 'nm-attach-sep';
-    separator.style.marginTop = '10px';
-    separator.style.marginBottom = '10px';
-    host.appendChild(separator);
+    // В режим Редактиране лентата си има собствена горна линия и отстъпи (style.css
+    // .nm-edit-with-strip > .nm-attach-strip), затова отделен разделител там само добавя
+    // празно пространство около плочките (b5.207). В режим четене разделителят остава.
+    if (!editMode) {
+        const separator = document.createElement('hr');
+        separator.className = 'nm-attach-sep';
+        separator.style.marginTop = '10px';
+        separator.style.marginBottom = '10px';
+        host.appendChild(separator);
+    }
     // Футърът е лента от плочки като в оригиналното приложение: снимките се виждат самите те,
     // другите файлове носят иконата на типа си, лентата се плъзга настрана, когато не се
     // събират. Имената не стоят под плочките (излизат при задържане), както в оригинала.
@@ -32633,7 +33043,7 @@ async function attachFilesToModal(files, preferredNames) {
  * @param {string} folderId - Папката с данните, в която живее media.txt.
  * @param {string} [attachName] - Името, с което файлът е качен в Drive; то влиза и в media.txt.
  */
-async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, imageGdid, pendingEntry, folderId, attachName) {
+async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, imageGdid, pendingEntry, folderId, attachName, mediaTypeOverride) {
     // Записът в media.txt носи същото име като файла в Drive - по него текстът търси картинката.
     const fileName = attachName || (file && file.name) || '';
     // Маха се веднъж, дори когато пътят мине и през успеха, и през finally - иначе лентата се
@@ -32669,7 +33079,8 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
         }
 
         const maxMediaId = mediaData.reduce((max, m) => Math.max(max, +(m.id || 0)), 0);
-        const mediaTypeNum = fileType === 'Images' ? 1 : (fileType === 'Sound' ? 2 : (fileType === 'Video' ? 4 : 5));
+        const mediaTypeNum = [1, 2, 3, 4].includes(Number(mediaTypeOverride)) ? Number(mediaTypeOverride)
+            : (fileType === 'Images' ? 1 : (fileType === 'Sound' ? 2 : (fileType === 'Video' ? 4 : 5)));
         const mediaEntry = {
             datemod: Date.now(),
             description: '',
@@ -32681,10 +33092,15 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
             type: mediaTypeNum
         };
 
-        const mediaFileGdid = await createGDriveFile(folderId, 'media.txt', JSON.stringify(mediaEntry));
-        if (mediaFileGdid) {
-            mediaEntry.gdid = mediaFileGdid;
-            await updateGDriveFile(mediaFileGdid, JSON.stringify(mediaEntry));
+        // Без Drive файл (копие само в локалната папка) записът живее локално: памет + IndexedDB.
+        const mediaFileGdid = (folderId && imageGdid)
+            ? await createGDriveFile(folderId, 'media.txt', JSON.stringify(mediaEntry))
+            : null;
+        if (mediaFileGdid || !imageGdid) {
+            if (mediaFileGdid) {
+                mediaEntry.gdid = mediaFileGdid;
+                await updateGDriveFile(mediaFileGdid, JSON.stringify(mediaEntry));
+            }
             mediaData.push(mediaEntry);
             if (useIndexedDb) {
                 await bulkPutDB(MEDIA_STORE_NAME, [mediaEntry], true);
@@ -32783,7 +33199,13 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
             // Границите в записа сочат текста преди чертата, а полето показва тялото без заглавието
             // и без чертата — значи се смъкват с дължината на заглавието (b5.77). Иначе bold стои
             // на друга дума още в Редактиране и записът затвърждава грешното място.
-            if (currentBodyFormats.length) {
+            // Форматите на заглавието, останали в text_span ('|' сложена на ръка), минават в
+            // полето на заглавието - иначе смъкването към тялото ги изхвърля и записът ги губи.
+            const mergedTitle = nmMergedTitleFormatString(stringifyFormatsArray(currentTitleFormats), stringifyFormatsArray(currentBodyFormats), pipeIdx, titleText);
+            if (mergedTitle.formatString) currentTitleFormats = parseFormatsString(mergedTitle.formatString);
+            if (mergedTitle.allDerived) {
+                currentBodyFormats = [];
+            } else if (currentBodyFormats.length) {
                 const shifted = nmShiftFormatsToBody(stringifyFormatsArray(currentBodyFormats), pipeIdx + 1, bodyText.length);
                 currentBodyFormats = parseFormatsString(shifted);
             }
@@ -32822,19 +33244,42 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
         noteStickyColors = { 4: null, 5: null };
         noteStickyNoteKey = stickyKey;
     }
+    // Разпределението е изцяло с flex, без проценти (b5.201): тялото на модала расте с flex
+    // в кутията на бележката, а процентна височина вътре в такъв flex елемент не се разрешава
+    // спрямо порасналата височина - обвивката и полето на тялото се свиваха до съдържанието си
+    // и останалото място в модала стоеше празно (бележка със заглавие: малка textarea и големи
+    // празни пространства под заглавието и под тялото). Затова: обвивката взима останалото от
+    // тялото на модала (то става колона през .nm-note-editor в style.css), заглавието заема
+    // колкото му трябва, а тялото запълва останалото до долната лента.
     const wrapper = document.createElement('div');
-    wrapper.style.cssText = 'position:relative; width:100%; height:100%; display: flex; flex-direction: column;';
+    wrapper.className = 'nm-note-editor';
+    wrapper.style.cssText = 'position:relative; width:100%; flex:1 1 auto; min-height:0; display: flex; flex-direction: column;';
 
-    const createEditor = (id, value, height = '100%', isTitle = false) => {
+    let titleEditorTextarea = null;
+    // Заглавието расте с редовете си: височината се мери по съдържанието, вместо твърди 60px.
+    const fitTitleEditor = () => {
+        if (!titleEditorTextarea) return;
+        titleEditorTextarea.style.height = 'auto';
+        titleEditorTextarea.style.height = titleEditorTextarea.scrollHeight + 'px';
+    };
+
+    const createEditor = (id, value, isTitle = false) => {
         const container = document.createElement('div');
-        container.style.cssText = `position:relative; width:100%; height:${height}; overflow:hidden; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};`;
+        container.style.cssText = `position:relative; width:100%; display:flex; flex-direction:column; overflow:hidden; min-height:0; flex:${isTitle ? '0 0 auto' : '1 1 auto'}; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};`;
 
         const textarea = document.createElement('textarea');
         textarea.id = id;
         textarea.value = value;
+        if (isTitle) {
+            textarea.rows = 1;
+            titleEditorTextarea = textarea;
+        }
         Object.assign(textarea.style, {
             width: '100%',
-            height: '100%',
+            height: 'auto',
+            flex: isTitle ? '0 0 auto' : '1 1 auto',
+            minHeight: '0',
+            maxHeight: isTitle ? '40vh' : 'none',
             border: 'none',
             outline: 'none',
             background: 'transparent',
@@ -32890,8 +33335,8 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
 
     // Полетата са две и за нова бележка, когато катинарчето поиска заглавие (b5.56, dataset.forceTitle).
     if ((isHiddenNote || titleText !== "" || modalBodyElem.dataset.forceTitle === 'true') && bodyText !== null) {
-        const titleEditor = createEditor('note-edit-title-textarea', titleText, '60px', true);
-        const bodyEditor = createEditor('note-edit-textarea', bodyText, 'calc(100% - 60px)');
+        const titleEditor = createEditor('note-edit-title-textarea', titleText, true);
+        const bodyEditor = createEditor('note-edit-textarea', bodyText);
 
         wrapper.appendChild(titleEditor.container);
         wrapper.appendChild(bodyEditor.container);
@@ -32902,24 +33347,13 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     delete modalBodyElem.dataset.forceTitle;
 
     modalBodyElem.appendChild(wrapper);
+    fitTitleEditor();
 
     // План 10: лентата с прикачените файлове остава и в режим Редактиране - застава под кутията за
-    // редактиране, там където е и в режим четене, за да са снимките под ръка. Тялото става колона
-    // (класът nm-edit-with-strip), за да не изяде лентата височината на редактора.
-    const editStrip = buildNoteAttachmentStrip(modalBodyElem, noteId, noteGdid, { editMode: true });
-    if (editStrip) {
-        // Лентата остава отдолу, колкото е висока, а редакторът взима останалото. Кутиите на
-        // редактора се раздават с flex, а не с height:100% / calc(100% - 60px): при auto височина
-        // на обвивката тези проценти не водят до нищо и титлата с тялото се събират в една ивица.
-        wrapper.style.height = 'auto';
-        wrapper.style.flex = '1 1 auto';
-        wrapper.style.minHeight = '0';
-        const boxes = Array.from(wrapper.children);
-        boxes.forEach(box => { box.style.height = 'auto'; box.style.minHeight = '0'; });
-        if (boxes.length > 1) boxes[0].style.flex = '0 0 60px'; // редът на заглавието
-        const last = boxes[boxes.length - 1];
-        if (last) last.style.flex = '1 1 auto';
-    }
+    // редактиране, там където е и в режим четене, за да са снимките под ръка. Тялото на модала е
+    // колона (класът nm-edit-with-strip), лентата взима колкото ѝ трябва, а редакторът (flex:1,
+    // min-height:0) се свива до останалото - без специално преразпределение на кутиите му.
+    buildNoteAttachmentStrip(modalBodyElem, noteId, noteGdid, { editMode: true });
     // Файл, пейстнат или пуснат с мишката върху редактора, влиза само в лентата (без type=8).
     bindNoteEditFileDrop(modalBodyElem);
 
@@ -32961,7 +33395,16 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
     if (typeof ResizeObserver === 'function') {
         [[bodyTextarea, bodyBackdrop], [titleTextarea, titleBackdrop]].forEach(([ta, bd]) => {
             if (!ta || !bd) return;
-            new ResizeObserver(() => { if (ta.isConnected) syncNoteEditBackdropBox(ta, bd); }).observe(ta);
+            new ResizeObserver(() => {
+                if (!ta.isConnected) return;
+                syncNoteEditBackdropBox(ta, bd);
+                // По-тясно/широко поле пренася заглавието на друг брой редове - височината му
+                // се мери наново само при промяна на ширината, не при собственото му растене.
+                if (ta === titleEditorTextarea && ta.clientWidth !== ta._fitTitleWidth) {
+                    ta._fitTitleWidth = ta.clientWidth;
+                    fitTitleEditor();
+                }
+            }).observe(ta);
         });
     }
     if (titleTextarea && titleBackdrop) {
@@ -32969,6 +33412,24 @@ function enableNoteEditing(modalBodyElem, charIndex = -1) {
         titleTextarea.addEventListener('scroll', () => { syncNoteEditBackdropOffset(titleTextarea, titleBackdrop); }, { passive: true });
         titleTextarea.addEventListener('input', () => { handleEditInput(titleTextarea, titleBackdrop); });
         handleEditInput(titleTextarea, titleBackdrop);
+        // Както в тялото: щрак върху маркера на снимка в заглавието отваря менюто ѝ.
+        titleTextarea.addEventListener('click', (event) => {
+            if (event.ctrlKey || event.metaKey) return;
+            const markEl = nmInlineMarkAtPoint(titleBackdrop, event.clientX, event.clientY);
+            if (markEl) {
+                toggleNmInlineMenuForMark(nmInlineFormatFromMark(modalBodyElem, markEl, 'titleFormat'), markEl, modalBodyElem, titleTextarea);
+                return;
+            }
+            const fmt = nmInlineFormatAtCaret(titleTextarea, modalBodyElem);
+            if (fmt) {
+                const el = titleBackdrop.querySelector(`.nm-inline-mark[data-nm-start="${fmt.start}"]`);
+                toggleNmInlineMenuForMark(fmt, el, modalBodyElem, titleTextarea);
+                return;
+            }
+            closeNmInlineMenu();
+        });
+        bindNmInlineHoverGlobals();
+        initNmInlineHoverGhost(titleTextarea, titleBackdrop, modalBodyElem);
     }
 
     initNoteEditUI();
@@ -33111,6 +33572,8 @@ function getPreciseCharIndex(container, range) {
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode: (node) => {
             if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'BR') return NodeFilter.FILTER_SKIP;
+            // &nbsp;-ът на водещ празен ред е само за височина при показване, не е знак от текста.
+            if (node.nodeType === Node.TEXT_NODE && node.parentElement && node.parentElement.closest('.nm-empty-line')) return NodeFilter.FILTER_REJECT;
             return NodeFilter.FILTER_ACCEPT;
         }
     });
@@ -33758,6 +34221,12 @@ function handleEditInput(textarea, backdrop) {
 
     renderNoteEditBackdrop(backdrop, text, formats);
     syncNoteEditBackdropBox(textarea, backdrop);
+    // Полето на заглавието заема колкото му трябва (b5.201): височината следва редовете му при
+    // всяка промяна на текста - писане, undo, програмна замяна - а тялото взима останалото.
+    if (isTitle) {
+        textarea.style.height = 'auto';
+        textarea.style.height = textarea.scrollHeight + 'px';
+    }
 }
 
 // --- Речник (!код) ---
@@ -34157,7 +34626,40 @@ function cxNoteRealTitle(note) {
     if (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(raw)) raw = nmEncLockedTitleOnly(raw);
     const pipe = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(raw) : raw.indexOf('|');
     if (pipe === -1) return '';
-    return raw.substring(0, pipe).replace(/\s+/g, ' ').trim();
+    const titleRaw = raw.substring(0, pipe);
+    // Маркерът на снимка в заглавието (type 8, обикновено '*') не е част от заглавието:
+    // без изрязването му списъкът показва „* Авто кир./en“, а когато чертата е сложена
+    // веднага след снимката, заглавието е само „*“ и търсенето по думите не го намира.
+    // Форматите на заглавието се взимат слети (title_span + заглавната част на text_span),
+    // както при рендирането на картата (nmMergedTitleFormatString, Beta 5.199).
+    const merged = (typeof nmMergedTitleFormatString === 'function')
+        ? nmMergedTitleFormatString(note.title_span, note.text_span, pipe, titleRaw).formatString
+        : note.title_span;
+    const imageRanges = (typeof nmParseFormats === 'function' ? nmParseFormats(merged) : [])
+        .filter(f => Number(f.type) === 8);
+    const clean = (text, offset, ranges) => {
+        let out = '';
+        for (let i = 0; i < text.length; i++) {
+            const at = offset + i;
+            if (ranges.some(r => at >= Number(r.start) && at < Number(r.end))) continue;
+            out += text[i];
+        }
+        return out.replace(/\{#L\d+#\}/g, '').replace(/\s+/g, ' ').trim();
+    };
+    const title = clean(titleRaw, 0, imageRanges);
+    if (title) return title;
+    // Заглавие само от снимка: за четимо име в списъка се взима първият непразен ред
+    // на тялото (обикновено продължението на същия ред след чертата).
+    const body = raw.substring(pipe + 1);
+    const bodyImages = (typeof nmParseFormats === 'function' ? nmParseFormats(note.text_span) : [])
+        .filter(f => Number(f.type) === 8);
+    let offset = pipe + 1;
+    for (const line of body.split('\n')) {
+        const cleaned = clean(line, offset, bodyImages);
+        if (cleaned) return cleaned;
+        offset += line.length + 1;
+    }
+    return '';
 }
 function cxNoteLinkKey(note) {
     if (note && note.gdid) return 'g:' + String(note.gdid).replace(/\|/g, '');
@@ -34255,9 +34757,16 @@ function renderNoteLinkList() {
     if (!overlay || !cxNoteLinkField) return;
     const field = cxNoteLinkField;
     const filter = overlay.querySelector('.cx-link-filter');
-    const query = (filter ? filter.value : '').toLowerCase();
+    const query = (filter ? filter.value : '').toLowerCase().replace(/\s+/g, ' ').trim();
     const all = cxNoteLinkCandidates(field);
-    cxNoteLinkItems = query ? all.filter(it => it.title.toLowerCase().includes(query)) : all;
+    // Търси се по думи в заглавието и борда: „авто en“ намира „Авто кир./en“.
+    const queryWords = query ? query.split(' ') : [];
+    cxNoteLinkItems = queryWords.length
+        ? all.filter(it => {
+            const haystack = (it.title + ' ' + (it.boardTitle || '')).toLowerCase();
+            return queryWords.every(w => haystack.includes(w));
+        })
+        : all;
     if (cxNoteLinkSel >= cxNoteLinkItems.length) cxNoteLinkSel = Math.max(0, cxNoteLinkItems.length - 1);
     const list = overlay.querySelector('.cx-dict-list');
     list.innerHTML = '';
@@ -36651,7 +37160,7 @@ function saveEditedNote(forceClose = false) {
         let modalGdid = modalBodyElem.dataset.gdid;
         let modalId = parseInt(modalBodyElem.dataset.id, 10);
         let noteNumordValue = parseInt(modalBodyElem.dataset.numord, 10);
-        const modalNoteObj = allNotesData.find(n => (n.gdid && String(n.gdid) === String(modalGdid)) || (n.id && String(n.id) === String(modalId)));
+        const modalNoteObj = findNoteByGdidId(modalGdid, modalId);
 
         // 1. Get content and format
         const newText = textarea ? textarea.value : modalBodyElem.dataset.draftText;
@@ -36805,8 +37314,22 @@ function saveEditedNote(forceClose = false) {
             const newNoteSize = editorSize || (!isExpanded && windowPosition ? getNoteWindowCurrentSize(modalBodyElem) : null);
             if (isExpanded || newNoteSize) newNote.uiState = { exp: isExpanded, ...noteUiSizeKey(newNoteSize), ...noteUiPosKey(windowPosition) };
 
-            // Add to Global Data (with duplicate check)
-            const existingIdx = allNotesData.findIndex(n => (n.id && String(n.id) === String(newNote.id)));
+            // Add to Global Data. Същото id при ДРУГА бележка (различен gdid) не бива
+            // да я заменя в паметта - тя изчезва от борда, макар файлът ѝ да е в Drive.
+            // Тогава новата бележка взима следващото свободно id.
+            let existingIdx = allNotesData.findIndex(n => (n.id && String(n.id) === String(newNote.id)));
+            if (existingIdx !== -1 && String(allNotesData[existingIdx].gdid || '') !== String(newNote.gdid)) {
+                let maxId = Number(newNote.id) || 0;
+                for (const n of allNotesData) {
+                    const nid = parseInt(n.id, 10);
+                    if (!isNaN(nid) && nid > maxId) maxId = nid;
+                }
+                newNote.id = maxId + 1;
+                newNote.gdid = String(newNote.id);
+                modalId = newNote.id;
+                noteId = Math.max(noteId, newNote.id);
+                existingIdx = -1;
+            }
             if (existingIdx !== -1) {
                 allNotesData[existingIdx] = newNote;
             } else {
@@ -36839,7 +37362,7 @@ function saveEditedNote(forceClose = false) {
 
         const dateMod = Date.now();
         // 2. Update local data model (for existing notes)
-        let noteObj = allNotesData.find(n => (n.gdid && String(n.gdid) === String(modalGdid)) || (n.id && String(n.id) === String(modalId)));
+        let noteObj = findNoteByGdidId(modalGdid, modalId);
 
         if (!noteObj && !isNewNote) {
             console.error("Note object not found for saving.");
@@ -39377,8 +39900,10 @@ async function syncDirtyNotes() {
                         await bulkPutDB(NOTE_STORE_NAME, JSON.parse(JSON.stringify(note)), true);
                         await deleteFromDB(NOTE_STORE_NAME, tempGdid);
                     }
+                    // Маха се само дубликат със СЪЩИЯ gdid; бележка със същия числов id,
+                    // но друг gdid, е друга бележка и не бива да изчезва от паметта.
                     allNotesData = allNotesData.filter(obj =>
-                        !(String(obj.id) === String(note.id) && String(obj.gdid) !== String(note.gdid))
+                        !(obj !== note && note.gdid && String(obj.gdid) === String(note.gdid))
                     );
                     if (!allNotesData.includes(note)) allNotesData.push(note);
 
@@ -39732,7 +40257,11 @@ async function removeStarterBoardForArchiveLoad(folderId, boardsInStore = []) {
  */
 async function cleanupOrphanedImages() {
     if (isOffline || isLoadCancelled) return;
-    const mediaPaths = new Set(mediaData.map(m => m.path));
+    const mediaPaths = new Set(mediaData.map(m => String(m.path || '').toLowerCase()));
+    // Вградените снимки без media запис също пазят файла си, както и бележките в кошчето.
+    for (const n of (Array.isArray(allNotesData) ? allNotesData : [])) {
+        for (const name of noteInlineImageNames(n)) mediaPaths.add(name.toLowerCase());
+    }
     const mediaGdidPaths = new Set(mediaData.map(m => m.pathGD).filter(id => !!id));
     console.log(`[Cleanup] Starting orphaned images check. Known media files: ${mediaPaths.size}`);
     // --- ЛОКАЛНА ПАПКА ---
@@ -39742,7 +40271,7 @@ async function cleanupOrphanedImages() {
             if (imagesHandle) {
                 let deletedCount = 0;
                 for await (const entry of imagesHandle.values()) {
-                    if (entry.kind === 'file' && !mediaPaths.has(entry.name)) {
+                    if (entry.kind === 'file' && !mediaPaths.has(entry.name.toLowerCase())) {
                         if (entry.name.startsWith('.') || entry.name === 'media.txt') continue;
                         console.log(`[Cleanup-Local] Deleting orphaned file: ${entry.name}`);
                         await imagesHandle.removeEntry(entry.name);
@@ -39766,7 +40295,7 @@ async function cleanupOrphanedImages() {
                     const files = result.files || [];
                     let deletedCount = 0;
                     for (const file of files) {
-                        if (!mediaPaths.has(file.name) && !mediaGdidPaths.has(file.id)) {
+                        if (!mediaPaths.has(String(file.name || '').toLowerCase()) && !mediaGdidPaths.has(file.id)) {
                             console.log(`[Cleanup-GDrive] Deleting orphaned file: ${file.name} (${file.id})`);
                             if (typeof deleteGDriveFile === 'function') await deleteGDriveFile(file.id);
                             deletedCount++;
