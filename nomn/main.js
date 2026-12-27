@@ -34046,9 +34046,9 @@ function ensureNoteMdStyles() {
     style.textContent = `
 .nmd-b { -webkit-text-stroke: 0.045em currentColor; }
 .nmd-i { display: inline-block; transform: skewX(-12deg); transform-origin: 50% 80%; }
-.nmd-h { background-color: rgba(128, 128, 128, 0.22); border-bottom: 1px dashed rgba(128, 128, 128, 0.8); }
-.nmd-h2 { background-color: rgba(128, 128, 128, 0.17); }
-.nmd-h3 { background-color: rgba(128, 128, 128, 0.13); }
+.nmd-h { background-color: rgba(128, 128, 128, 0.32); border-bottom: 2px dashed #000; }
+.nmd-h2 { background-color: rgba(128, 128, 128, 0.26); }
+.nmd-h3 { background-color: rgba(128, 128, 128, 0.20); }
 .nmd-small { opacity: 0.7; }
 .nmd-other { border-bottom: 2px dashed currentColor; background-color: rgba(128, 128, 128, 0.3); }
 #note-edit-textarea::selection, #note-edit-title-textarea::selection, .note-table-split-text::selection, .note-table-field-seg > .note-table-field::selection { color: transparent; background: rgba(74, 144, 226, 0.35); }
