@@ -25669,23 +25669,25 @@ function nmMergedTitleFormatString(titleFormatString, formatString, pipeIndex, t
     return { formatString: merged.map(f => JSON.stringify(f)).join('|'), allDerived };
 }
 
-// Тялото за показване след '|': интервалите и ПЪРВИЯТ нов ред след чертата са само
-// форматиране на разделителя (заглавие| + нов ред + текст = текстът започва веднага).
-// Всеки следващ празен ред е сложен умишлено от потребителя и се запазва: заглавие| +
-// нов ред + празен ред + текст показва празен ред между заглавието и текста. lead е
-// колко знака са изрязани от началото, за да се смъкнат границите на форматите точно.
+// Тялото за показване след '|' е точно тялото от редактора: записът е заглавие + '|' +
+// тяло, без разделителен нов ред, значи нов ред веднага след чертата Е умишлен празен
+// ред в началото на тялото (в редактора се вижда като празен ред) и при показване не
+// бива да се реже — дотук (b5.208) първият нов ред се смяташе за форматиране на
+// разделителя и точно този празен ред изчезваше в прегледа и на борда, макар в
+// редактора да го има (доклад на собственика, b5.211). Махат се само интервалите пред
+// първия текст на реда; lead е колко знака са изрязани, за да се смъкнат границите на
+// форматите точно.
 function nmPipeBodyForDisplay(afterPipe) {
     const src = String(afterPipe || '');
-    const separator = /^[ \t]*(?:\r?\n)?/.exec(src)[0];
-    let lead = separator.length;
-    let body = src.slice(lead);
+    let lead = 0;
+    let body = src;
     // Интервали пред първия текст на реда са форматиране; ако редът е празен, те са
     // част от умишления празен ред и остават.
     if (!/^[ \t]*\r?\n/.test(body)) {
         const spaces = /^[ \t]+/.exec(body);
         if (spaces) {
-            lead += spaces[0].length;
-            body = body.slice(spaces[0].length);
+            lead = spaces[0].length;
+            body = body.slice(lead);
         }
     }
     return { text: body.replace(/\s+$/, ''), lead };
@@ -25724,9 +25726,9 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
     const pipeIndex = typeof window.getPipeIndex === 'function' ? window.getPipeIndex(rawContent) : rawContent.indexOf('|');
     const noTitleSplit = !!(opts && opts.noTitleSplit);
     if (pipeIndex !== -1 && !noTitleSplit) {
-        // Тялото е откъсът след чертата без форматирането на разделителя (интервали и първия
-        // нов ред), но с умишлените празни редове след него — същият откъс, който картата
-        // показва, за да съвпадат координатите на форматите в двата изгледа.
+        // Тялото е откъсът след чертата както в редактора — нов ред веднага след чертата
+        // е умишлен празен ред (b5.211), не форматиране на разделителя. Същият откъс,
+        // който картата показва, за да съвпадат координатите на форматите в двата изгледа.
         const pipeBody = nmPipeBodyForDisplay(rawContent.substring(pipeIndex + 1));
         const leadWs = pipeBody.lead;
         const rawBody = pipeBody.text;
@@ -28943,8 +28945,8 @@ async function createNoteElement(noteContent) {
             displayContent = fileContent;
         } else if (pipeIndex !== -1) {
             noteTitle = fileContent.substring(0, pipeIndex).trim();
-            // Само форматирането на разделителя се маха (интервали и първият нов ред след
-            // чертата); умишлен празен ред след него остава и на картата.
+            // Тялото е както в редактора: нов ред веднага след чертата е умишлен празен
+            // ред и остава и на картата (b5.211); махат се само интервали пред текста.
             const pipeBody = nmPipeBodyForDisplay(fileContent.substring(pipeIndex + 1));
             displayContent = pipeBody.text;
             // Колко текст е изрязан пред показаното тяло: заглавието и форматирането на
