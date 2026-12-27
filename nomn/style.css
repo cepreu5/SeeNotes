@@ -2125,6 +2125,13 @@ code {
     text-overflow: ellipsis;
 }
 
+/* Бутон заглавие+текст (b5.212): бележка със заглавие - тъмен фон и светла икона. */
+.modal-header-buttons button.nw-title-toggle-btn.nw-title-on {
+    background-color: #333;
+    border-color: #333;
+    color: #fff;
+}
+
 /* .modal-header-btn:hover { background-color: #ddd; } -- Removed to fix mobile sticky hover */
 
 .modal-close {

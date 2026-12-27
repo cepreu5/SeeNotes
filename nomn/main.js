@@ -17632,6 +17632,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     }
     ensureTtsFooterButton(footerToolbar,
         !!(currentNoteObj && getNoteUiState(currentNoteObj.uiState).sp === 1));
+    ensureTitleToggleButton(win ? win.body : modalBody);
     observeModalFooterDateVisibility(footerToolbar);
     // Прозорецът е напълнен и поставен: лентата на отворените бележки вече знае за него (заглавие,
     // снимка, кой е активен) - иначе нов прозорец се появява в лентата чак при следващото вдигане.
@@ -36518,6 +36519,7 @@ function createModalEditToolbar(modalContentBox) {
 function initNoteEditUI() {
     const contentModal = document.getElementById('content-modal');
     const modalBodyEl = document.getElementById('modal-body');
+    ensureTitleToggleButton(modalBodyEl);
     const modalContentBox = contentModal?.querySelector('.modal-content-box');
     let footerToolbar = modalContentBox?.querySelector('.modal-footer-toolbar');
     if (!footerToolbar && modalContentBox) {
@@ -37731,6 +37733,146 @@ function syncModalNoteLockBtn(btn) {
     el.dataset.nmEncLockShown = locked ? 'locked' : 'unlocked';
     el.title = locked ? (_('unlockNoteTooltip')) : (_('lockNoteTooltip'));
 }
+// Бутон заглавие+текст в горния тулбар на модала (b5.212, собственикът 27.12.2026): превключва
+// режимите „само текст“ и „заглавие и текст“, вместо разделителят | да се пише на ръка. Включването
+// прави първия ред заглавие (при запис става заглавие|тяло), изключването слива полетата обратно в
+// един текст. Когато бележката е със заглавие, бутонът е с тъмен фон — и в редакция, и при показване.
+const titleToggleIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6" stroke-width="3.2"/><line x1="4" y1="12.5" x2="20" y2="12.5" stroke-width="1.6"/><line x1="4" y1="17.5" x2="14" y2="17.5" stroke-width="1.6"/></svg>';
+function nmModalNoteObjOf(modalBodyElem) {
+    if (!modalBodyElem) return null;
+    return findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10)) || null;
+}
+function nmNoteTitleModeOn(modalBodyElem) {
+    if (!modalBodyElem) return false;
+    const box = modalBodyElem.closest('.modal-content-box');
+    if (box && box.querySelector('#note-edit-title-textarea')) return true;
+    if (modalBodyElem.dataset.previewHasTitle === 'true') return true;
+    const noteObj = nmModalNoteObjOf(modalBodyElem);
+    if (!noteObj) return false;
+    if (noteObj.pass === true) return true;
+    const text = nmEncPlainTextOf(noteObj) || '';
+    return (typeof window.getPipeIndex === 'function' ? window.getPipeIndex(text) : text.indexOf('|')) !== -1;
+}
+function syncTitleToggleButton(modalBodyElem) {
+    const body = modalBodyElem || document.getElementById('modal-body');
+    if (!body || !body.closest) return;
+    const box = body.closest('.modal-content-box');
+    const btn = box ? box.querySelector('.nw-title-toggle-btn') : null;
+    if (!btn) return;
+    const noteObj = nmModalNoteObjOf(body);
+    const usable = !!noteObj || body.dataset.isNewNote === 'true';
+    btn.style.display = usable ? '' : 'none';
+    const on = nmNoteTitleModeOn(body);
+    btn.classList.toggle('nw-title-on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const label = _('noteTitleToggleTooltip');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+}
+function ensureTitleToggleButton(modalBodyElem) {
+    const body = modalBodyElem || document.getElementById('modal-body');
+    if (!body || !body.closest) return;
+    const box = body.closest('.modal-content-box');
+    const headerButtons = box ? box.querySelector('.modal-header-buttons') : null;
+    if (!headerButtons) return;
+    if (!headerButtons.querySelector('.nw-title-toggle-btn')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'modal-header-btn nw-title-toggle-btn';
+        btn.innerHTML = titleToggleIconSvg;
+        // Както при останалите бутони в лентата: натискането не взима фокуса от редактора,
+        // каретата остава където е била и превключването я пренася в новото поле.
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleNoteTitleMode(body);
+        });
+        const expandBtn = headerButtons.querySelector('.nw-modal-expand-btn');
+        if (expandBtn) headerButtons.insertBefore(btn, expandBtn);
+        else headerButtons.appendChild(btn);
+    }
+    syncTitleToggleButton(body);
+}
+function toggleNoteTitleMode(modalBodyElem) {
+    const body = modalBodyElem || document.getElementById('modal-body');
+    if (!body) return;
+    const noteObj = nmModalNoteObjOf(body);
+    if (noteObj && noteObj.status === 1) return;
+    // Заключената бележка винаги е със заглавие (то се пази открито, тялото - шифровано):
+    // бутонът само показва състоянието, изключване няма.
+    if ((noteObj && noteObj.pass === true) || body.dataset.nmEncPending === 'lock') return;
+    if (!document.getElementById('note-edit-textarea')) {
+        // При показване натискането първо влиза в редакция, после превключва.
+        enableNoteEditing(body);
+        if (!document.getElementById('note-edit-textarea')) return;
+    }
+    const bodyEl = document.getElementById('note-edit-textarea');
+    const titleEl = document.getElementById('note-edit-title-textarea');
+    const bodyFormats = parseFormatsString(body.dataset.format);
+    let caretField = 'note-edit-textarea';
+    let caretPos = 0;
+    if (titleEl) {
+        // Заглавие+текст -> само текст: полетата се сливат с нов ред между тях, форматите на
+        // тялото се вдигат с дължината на заглавието и новия ред. Празно заглавие не добавя ред.
+        const title = titleEl.value;
+        const merged = title === '' ? bodyEl.value : title + '\n' + bodyEl.value;
+        const shift = title === '' ? 0 : title.length + 1;
+        const mergedFormats = (title === '' ? [] : parseFormatsString(body.dataset.titleFormat))
+            .concat(bodyFormats.map(f => ({ ...f, start: f.start + shift, end: f.end + shift })))
+            .filter(f => f.end > f.start);
+        caretPos = document.activeElement === titleEl
+            ? (titleEl.selectionStart || 0)
+            : shift + (bodyEl.selectionStart || 0);
+        body.dataset.draftTitle = '';
+        body.dataset.draftText = merged;
+        body.dataset.format = stringifyFormatsArray(mergedFormats);
+        body.dataset.titleFormat = '';
+    } else {
+        // Само текст -> заглавие+текст: първият ред става заглавие, останалото - тяло. Формат,
+        // който пресича новия ред, се реже на двете полета; снимка/линк (тип 8/9) в първия ред
+        // отива в заглавието. Едноредова бележка: редът става заглавие, тялото остава празно.
+        const text = bodyEl.value;
+        const nl = text.indexOf('\n');
+        const title = nl === -1 ? text : text.slice(0, nl);
+        const rest = nl === -1 ? '' : text.slice(nl + 1);
+        const titleFormats = [];
+        const restFormats = [];
+        bodyFormats.forEach(f => {
+            if (f.end <= title.length) {
+                titleFormats.push({ ...f });
+            } else if (f.start >= title.length + 1) {
+                restFormats.push({ ...f, start: f.start - title.length - 1, end: f.end - title.length - 1 });
+            } else {
+                if (f.start < title.length) titleFormats.push({ ...f, end: title.length });
+                if (f.end > title.length + 1) restFormats.push({ ...f, start: 0, end: f.end - title.length - 1 });
+            }
+        });
+        const caret = bodyEl.selectionStart || 0;
+        if (caret <= title.length) {
+            caretField = 'note-edit-title-textarea';
+            caretPos = caret;
+        } else {
+            caretPos = caret - title.length - 1;
+        }
+        body.dataset.draftTitle = title;
+        body.dataset.draftText = rest;
+        body.dataset.format = stringifyFormatsArray(restFormats.filter(f => f.end > f.start));
+        body.dataset.titleFormat = stringifyFormatsArray(titleFormats.filter(f => f.end > f.start));
+        // Празен първи ред: заглавието е празно, но полето му пак се показва.
+        body.dataset.forceTitle = 'true';
+    }
+    // Същият път като катинарчето за нова бележка: старите полета се махат и редакторът се
+    // построява наново от draftText/draftTitle и форматите в dataset.
+    body.querySelectorAll('textarea').forEach((el) => el.remove());
+    enableNoteEditing(body);
+    const field = document.getElementById(caretField) || document.getElementById('note-edit-textarea');
+    if (field) {
+        field.focus();
+        const pos = Math.max(0, Math.min(caretPos, field.value.length));
+        try { field.setSelectionRange(pos, pos); } catch (e) { /* полето може да е таблица */ }
+    }
+    syncTitleToggleButton(body);
+}
 // Поле за заглавие в отворения модал (b5.56). Решение на собственика (25.11.2026): при натискане на
 // катинарчето в нова бележка полето за заглавие се показва, а вече написаното отива в полето за
 // текст, за да не се въвежда наново. Връща true, когато полето е построено наново.
@@ -38179,6 +38321,7 @@ function disableNoteEditing(modalBodyElem) {
         updateModalFooterDateVisibility(footerToolbar);
         footerToolbar._footerDateScheduleUpdate?.();
     }
+    syncTitleToggleButton(modalBodyElem);
 }
 /**
  * Превръща MD символи във форматирани области и изчиства текста.
