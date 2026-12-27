@@ -15,6 +15,8 @@
   ударения се зарежда успоредно с гласовия, ползва се само q8 моделът и
   vocab текстът се нормализира за CRLF (Windows checkout) преди подаване
   към техния код.
+- `compare.html` — пробна страница за сравнение със стария двигател
+  bgmtts2q в `../tts-engine/` (само в `muse/`, не в `nomn/` и основната папка).
 - Панелът е `../tts.js`, кешът е в `../sw.js` — също наши.
 
 **`vendor-bgmtts3-fast/` е заменяема:** огледало на Hugging Face Space
@@ -31,11 +33,31 @@ web, а ползваме q8 варианта. `.gitattributes` също не с�
 `g2p/en_bg.tsv.gz` се копира за огледалност, макар че в момента никой код
 не го зарежда — ако нова версия започне да го ползва, ще е на мястото си.
 
-Лицензи: гласовият модел CC-BY-4.0 (Мони Дочев, fine-tune на
-SebastianBodza/Kartoffel-TinyVoca-v0.4); двигателният JS, g2p и моделът за
-ударения MIT (Мони Дочев); espeak-ng phonemizer Apache-2.0/GPL-3.0-or-later
-(виж файловете в `vendor-bgmtts3-fast/vendor/espeak-ng/`); ONNX Runtime
-Web MIT (Microsoft).
+## Лицензи / Licenses
+
+- **CC BY 4.0:** гласовият модел (`models/bgmtts3f*`), адаптиран от
+  **[Kartoffel-TinyVoca-v0.4](https://huggingface.co/SebastianBodza/Kartoffel-TinyVoca-v0.4)
+  на Sebastian Bodza** (CC BY 4.0). Промени: нови таблици със символи и
+  гласове, текстовата, прозодичната и акустичната част са дообучени,
+  flow стъпките са махнати, теглата на вокодера са непроменени,
+  експортирано в ONNX. Моделът е на Мони Дочев, проект „Глас БГ“ / BRAIN++.
+- **MIT:** моделът за ударения и двигателният JS/g2p код (Мони Дочев).
+- **GPL-3.0-or-later:** `vendor/espeak-ng/phonemizer.js` =
+  [espeak-ng](https://github.com/espeak-ng/espeak-ng), компилиран до
+  WebAssembly, непроменен от npm пакета
+  [phonemizer 1.2.1](https://www.npmjs.com/package/phonemizer/v/1.2.1)
+  (build: https://github.com/xenova/phonemizer.js, Apache-2.0), ползва се
+  само за превръщане на английски думи в IPA. Виж `NOTICE.md`.
+- **MIT:** `vendor/ort-1.20.1/` =
+  [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (Microsoft).
+
+## Благодарности / Acknowledgements
+
+Благодарим на **Sebastian Bodza** за отворения модел Kartoffel-TinyVoca.
+Моделът е обучен на **[BRAIN++](https://brainplusplus.bg/)**, българската
+AI фабрика (EuroHPC). / Thanks to **Sebastian Bodza** for the open
+Kartoffel-TinyVoca model. Trained on BRAIN++, the Bulgarian AI Factory
+(EuroHPC).
 
 ## Нова версия на модела — процедура
 
@@ -52,4 +74,5 @@ Web MIT (Microsoft).
 5. Ако новата версия е сменила формата на данните или протокола, нашият
    `worker.js` се нагажда веднъж — това се вижда веднага при теста.
 
-Първо се пробва в `muse/`; тук се пренася само след одобрение.
+Първо се пробва в `muse/`; в `nomn/` и основната папка се пренася само
+след одобрение.

@@ -1,7 +1,6 @@
-Viewed c:\dev\Projects\SeeNotes\uni\logonFlow.md:2-101
-Ran command: `git status`
+# Logon Flow
 
-Ето актуалната графика и подробно описание на обновения **Logon Flow**:
+Графика и описание на **Logon Flow** (към 2026-12-27; включва оптимистичния старт с локални данни):
 
 ```mermaid
 flowchart TD
@@ -18,9 +17,12 @@ flowchart TD
     
     CheckStoredToken -- Изтекъл + RememberMe --> SilentRefresh[Тих refresh на токена]
     SilentRefresh -- Успешен --> StartAppDirect
-    SilentRefresh -- Неуспешен --> ShowLoginPage[Показване на Логин Екран]
-    
-    CheckStoredToken -- Не --> ShowLoginPage
+    SilentRefresh -- Неуспешен --> CheckLocalData{Има ли локални данни в IndexedDB?}
+
+    CheckStoredToken -- Не --> CheckLocalData
+    CheckLocalData -- Да --> OptimisticStart["Оптимистичен старт: локалните бележки се показват веднага, синхронизацията е спряна (isSyncSuspended), повторен вход от бутона за режим"]
+    OptimisticStart --> RenderUIOnline
+    CheckLocalData -- Не --> ShowLoginPage[Показване на Логин Екран]
 
     %% Логин действие
     ShowLoginPage --> UserClicksAuth["Потребителят натиска 'Вход с Google' (handleAuthClick)"]
@@ -48,16 +50,9 @@ flowchart TD
     
     CheckCXNotes -- Не (Истински 1-ви старт) --> ShowModal["Показване на модал за избор (showInitialDataFolderModal)"]
 
-    %% Избор в модала
-    ShowModal --> ChoiceBranch{Какво избра потребителят?}
-
-    %% Опция 1: Миграция
-    ChoiceBranch -- "Мигриране от multinotes_data" --> RequestReadOnly["Искане на допълнителен scope drive.readonly"]
-    RequestReadOnly --> FetchAndMigrate["1. Извличане на данни от multinotes_data<br>2. Създаване на CX-Notes и подпапки<br>3. Паралелно прехвърляне на бележки и медия<br>4. Запис на app-config.json"]
-    FetchAndMigrate --> LoadNotes
-
-    %% Опция 2: Празна папка
-    ChoiceBranch -- "Създаване на празна CX-Notes" --> CreateEmpty["1. Създаване на CX-Notes в Drive<br>2. Създаване на начален борд Main<br>3. Запис на app-config.json"]
+    %% Избор в модала: само създаване на празна папка.
+    %% Бележки от MultiNotes се пренасят с архив (zip), не с миграция от Drive.
+    ShowModal --> CreateEmpty["Създаване на празна CX-Notes:<br>1. Създаване на CX-Notes в Drive<br>2. Създаване на начален борд Main<br>3. Запис на app-config.json"]
     CreateEmpty --> LoadNotes
 
     %% Финал
@@ -72,7 +67,9 @@ flowchart TD
    * Дори при изчистен кеш, ново устройство или инкогнито прозорец, след Google вход първо се проверяват `AppDataFolder` и наличната папка `CX-Notes`. Ако потребителят вече има настроени данни, приложението ги зарежда веднага **без да пита нищо**.
 2. **Първо вход, после избор:**
    * Модалът се показва **само и единствено** ако акаунтът никога досега не е използван с CX-Notes (няма папка `CX-Notes` и няма `app-config.json`).
-3. **Инкрементални права (Incremental Consent):**
-   * Всички потребители се логват първоначално само с безопасни базови права (`drive.file`). Допълнителното право за четене (`drive.readonly`) се изисква само при изричен избор за мигриране от `multinotes_data`.
-4. **Правилен визуален тайминг:**
-   * Логин екранът се скрива незабавно след Google входа, а целият процес по проверка/миграция се визуализира в лоудъра на приложението.
+3. **Само базови права:**
+   * Всички потребители се логват само с безопасни базови права (`drive.file`, `drive.appdata`, `userinfo.email`). Няма миграция от `multinotes_data` и не се иска `drive.readonly` — бележки от MultiNotes се пренасят с архив (zip), разопакован на устройството и зареден от Settings („Load from archive“).
+4. **Оптимистичен старт:**
+   * При изтекла сесия, но с локални данни в IndexedDB, приложението се отваря веднага с локалните бележки, синхронизацията е спряна (`isSyncSuspended`), а повторният вход става от бутона за режим — без блокиращ логин екран.
+5. **Правилен визуален тайминг:**
+   * Логин екранът се скрива незабавно след Google входа, а целият процес по проверка се визуализира в лоудъра на приложението.

@@ -1,10 +1,12 @@
 # Implementation Plan: Early IndexedDB Check, Instant UI Render, and Asynchronous Background Sync
 
+> Status (2026-12-27): implemented, in an evolved form (optimistic start + background auth/sync). Note: account ownership is not proven by the login hint — the hint is only a hint; ownership is verified in the background against the verified email (`userCheck()` / `verifyAccountInBackground()`), and a confirmed account switch prevents rendering another user's notes.
+
 Implement an **Offline-First / Stale-While-Revalidate** startup architecture in `main.js`. If notes exist in IndexedDB and the user is verified as the owner, the application renders the boards and notes immediately on boot with near-zero latency, while all authentication checks, Drive synchronization, and configuration updates happen asynchronously in the background.
 
 ---
 
-## User Review Required
+## Behavior
 
 > [!IMPORTANT]
 > **Instant Boot Behavior:**
@@ -22,7 +24,7 @@ Implement an **Offline-First / Stale-While-Revalidate** startup architecture in 
 1. **Early Boot & Ownership Verification:**
    - In the startup self-executing function `(async () => { ... })()`:
      - Check if `NOTES_DB_NAME` exists in IndexedDB.
-     - Verify ownership: compare `storedUserEmail` (`await getConfig('userEmail')`) with `currentUserEmail` (`google_login_hint` / `google_auth_email_hint`).
+     - Verify ownership: compare `storedUserEmail` (`await getConfig('userEmail')`) with the verified account email (not merely the `google_login_hint` / `google_auth_email_hint` hint).
      - If `boardsInDb.length > 0` and owner matches $\rightarrow$ launch `startApp(false)` immediately (**Fast Track**).
      - If no local data or ownership mismatch $\rightarrow$ proceed with standard auth check / login page (**Cold Track**).
 

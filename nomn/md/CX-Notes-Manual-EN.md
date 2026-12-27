@@ -2,7 +2,9 @@
 
 This manual describes the interface of **CX Notes** (the app in the `uni/` folder of `cepreu5/SeeNotes`): what every button does, every row in Settings, and the functions that are not obvious at first glance. The screenshots were taken in **demo mode** (`?demo=1`) in a real browser, at 1280×900 and at 390×844.
 
-Demo mode is fully functional with one exception: it makes no requests to Google, so the notes stay in the browser on that device only.
+Demo mode is fully functional with one exception: it makes no requests to Google, so the notes stay in the browser on that device only. (AI and Bulgarian speech, if used, are separate external requests — see below.)
+
+> **Current as of 27 Dec 2026** (nomn Beta 5.211, root Beta 1.22): the screenshots and the main description date from 30 Oct 2026 and do not show the later additions — an **AI** button in the note (Summary / Expenses to table / Translate; Bulgarian Summary and Expenses go to BgGPT, the rest and Translate to DeepSeek via OpenRouter, after approval), a **speech** (speaker) button in the note footer (BG interface: the bgmtts3-fast q8 model with six voices; EN interface: the device's own voice), a **dictionary** of `!code` abbreviations, **note links** with `%%`, and **keyboard conversion** `+б`/`+п` in the editor. There is no Smart module in nomn/root (it remains only in `muse/`).
 
 ---
 
@@ -83,9 +85,9 @@ When two or more notes are open, a bar appears at the bottom left with tiles of 
 
 Opens with a click on a card and shows the note in **Preview** mode.
 
-Top row, left to right: the title and the icons **<** previous note, **>** next note, **calculate expression**, **copy content**, **paste from clipboard**, **delete note**, **maximise** (▲) and **close** (×).
+Top row, left to right: the title and the icons **<** previous note, **>** next note, **AI**, **calculate expression**, **copy content**, **paste from clipboard**, **delete note**, **maximise** (▲) and **close** (×).
 
-Bottom row: date and time, then the round buttons **move to board**, **calendar**, **duplicate note**, **search in the note**, **edit**. In the bottom right corner is a resize handle: dragging it sets the size of *new* notes, while **Ctrl+drag** (a long press on a phone) resizes only this note.
+Bottom row: date and time, then the round buttons, the first of which is **speech** (speaker), then **move to board**, **calendar**, **duplicate note**, **search in the note** (on its own row above the icons), **edit**. In the bottom right corner is a resize handle: any drag resizes only this note and marks it as changed (saved with the ordinary "Save"); **Ctrl+drag** (a long press on a phone) only shows the "Individual size" toast.
 
 Every note opens in its own window; several can stay open at once and be moved freely around the board. **Pinning** (the circle on the card) keeps a note at the front.
 
@@ -102,6 +104,8 @@ The bottom row holds **attach file**, **save**, **preview**, **search in the not
 Editor keys: **Ctrl+Z** undo, **Ctrl+Shift+Z** or **Ctrl+Y** redo, **Ctrl+B / I / U / D** bold, italic, underline, strike.
 
 The markdown symbols (bold, italic, strike, underline, clear, bullet) are set in Settings → **Markdown symbols**.
+
+The editor also has: a **dictionary** — `!phrase!code` defines an abbreviation, `!code` plus a delimiter expands it, `!!` shows the list; **note links** — `%%` opens a picker of titled notes (with `|`) and inserts a link to the chosen one; **keyboard conversion** — `+б`/`+п` (and `-б`/`-п`) converts text between the BDS and phonetic layouts.
 
 ## 5. Search
 
@@ -174,7 +178,7 @@ The modes it can show: **Database + Google Drive**, **Database + Local folder**,
 
 ![Settings](images/en/09-settings.png)
 
-At the top is the version line — **"CX Notes ver. …"**. It is also a hidden button: **Ctrl+click** on it (or a three-second press) shows or hides **Advanced settings**. If the app cannot read the version from the service worker (`CACHE_NAME` in `sw.js`, of the form `cx-notes-b…`), the whole line is hidden.
+At the top is the version line — **"CX Notes ver. …"**. It is also a hidden button: **Ctrl+click** on it (or a three-second press) shows or hides **Advanced settings**. If the app cannot read the version from the service worker (`CACHE_NAME` in `sw.js`), the whole line is hidden.
 
 Rows in the main part:
 
@@ -184,7 +188,7 @@ Rows in the main part:
 - **Note font size (board)** and **Note font size (preview)** — for the card on the board and for the note window.
 - **Saved searches** — how many are kept.
 - **Search in trash** — adds a search field to the trash as well.
-- **Hide assistant** — removes the round assistant button.
+- **Hide assistant** — removes the round assistant button. Separately there is **Hide assistant pictures** (off by default) and a thin **Update** button that checks for a new version.
 - **Hide info messages** — stops the toasts.
 - **Notes count in board** — shows the number on the board tile.
 - **Weekly calendar** — adds the weekly view.
@@ -247,7 +251,8 @@ On a narrow screen the header folds, the board bar scrolls sideways, and the not
 - **The ← → arrows** in the editor: with **Ctrl** (or a long press) they go to the start/end of the line, and again to the start/end of the whole text.
 - **Ctrl+A** selects every note in the view; **Escape** clears the selection.
 - **Dragging a card** moves the note within the board; **dragging a board** in the reorder window reorders the boards.
-- **The handle in the note's bottom right corner** sets the size of new notes; with **Ctrl** it resizes only this one.
+- **The handle in the note's bottom right corner** resizes only this note (and marks it as changed); with **Ctrl**/a hold it only shows the "Individual size" toast.
+- **Ctrl+click or a hold on the speaker** in the footer toggles speaking the note when it is opened.
 - **The commands in the search field** (`/?` for the list).
 - **Ctrl+click on "+"** — a new board instead of a new note.
 - **Ctrl+click (or a hold) on "calculate expression"** in a note — works only on lines marked **☑**.
@@ -260,11 +265,11 @@ On a narrow screen the header folds, the board bar scrolls sideways, and the not
 
 ## 16. Demo mode
 
-The demo makes no requests to the internet: the notes are kept in the browser's database until the cache is cleared and are available on that device only. The strip under the header says so, and the way out is the **Sign out** button in the header.
+The demo does not sync notes to the internet: they are kept in the browser's database until the cache is cleared and are available on that device only. The only exceptions are an explicitly started AI request and the download of the Bulgarian TTS model on first use of speech. The strip under the header says so, and the way out is the **Sign out** button in the header.
 
 ## 17. Known quirks
 
-- **The version line** in Settings appears only when the cache name in `sw.js` is of the form `cx-notes-b…`; with any other name the line is hidden, and the gesture for Advanced settings goes with it (the visible "Advanced settings" section header still opens on its own).
+- **The version line** in Settings appears only when the version can be read from the cache name in `sw.js`; otherwise the line is hidden, and the gesture for Advanced settings goes with it (the visible "Advanced settings" section header still opens on its own).
 - **"Debug info"** in the top-left corner is a label from the assistant's tour and disappears once the tour ends.
 
 ---
