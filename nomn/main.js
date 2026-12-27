@@ -34700,6 +34700,9 @@ function cxNoteLinkCandidates(field) {
     const items = [];
     (allNotesData || []).forEach(note => {
         if (!note || note.status === 1) return;
+        // Заключените бележки не се показват в списъка (Sergey, 2026-12-27).
+        if (note.pass === true) return;
+        if (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(note.notetxt)) return;
         if (typeof noteValidityExpired === 'function' && noteValidityExpired(note)) return;
         if ((curGdid && note.gdid && String(note.gdid) === String(curGdid)) ||
             (curId && note.id !== undefined && String(note.id) === String(curId))) return;
