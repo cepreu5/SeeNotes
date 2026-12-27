@@ -4497,15 +4497,20 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Slight separation */
 }
 
-/* Base styles for individual toolbar components to ensure consistency */
+/* Base styles for individual toolbar components to ensure consistency.
+   Първият ред е със същия размер като втория (edit toolbar) — 28px кръгчета
+   (Сергей, 2026-12-27: „Направи размера на бутоните от първия ред на горния
+   тулбар като тези от втория ред - по-малки“; преди бяха 32px). Правилото е
+   ограничено до хедъра на бележката, за да не пипа .modal-header-btn /
+   .modal-nav-btn в други модали. */
 .modal-header-buttons button,
 .modal-header-toolbar>.modal-close,
-.modal-nav-btn,
-.modal-header-btn {
+.modal-header-buttons .modal-nav-btn,
+.modal-header-buttons .modal-header-btn {
     position: static !important;
     /* Override absolute positioning */
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
     display: flex;
     justify-content: center;
@@ -4516,6 +4521,36 @@ body.selection-locked .note.active-selection-note .note-content {
     border: 1px solid #aaa;
     flex-shrink: 0;
     color: inherit;
+}
+
+/* Иконките и глифовете в първия ред се намаляват пропорционално на кръгчетата
+   (32 -> 28px): SVG иконките бяха 20px, стават 18px; копирането беше 24px
+   (!important по-долу), става 21px; глифовете < > и × бяха 24px, стават 21px.
+   AI надписът си е 14px inline, както глифовете във втория ред. */
+.modal-header-buttons svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.modal-header-buttons :is(#copy-modal-btn, .nw-copy-modal-btn) svg {
+    width: 21px !important;
+    height: 21px !important;
+}
+
+.modal-header-buttons .modal-nav-btn {
+    font-size: 21px;
+}
+
+.modal-header-buttons button {
+    font-size: 14px;
+    line-height: 1;
+}
+
+.modal-header-toolbar>.modal-close {
+    font-size: 21px;
+    line-height: 1;
+    padding-top: 2px;
 }
 
 .modal-footer-btn {
@@ -4729,8 +4764,8 @@ body.selection-locked .note.active-selection-note .note-content {
 
 
 
-/* The two list buttons are older elements carrying .modal-nav-btn, which the shared rule sizes at
-   32px: inside the strip they take its size, so all the buttons are one row of 28px circles. */
+/* The two list buttons are older elements carrying .modal-nav-btn: inside the strip they take
+   its size, so all the buttons are one row of 28px circles (the header row is 28px too). */
 .modal-edit-toolbar .modal-nav-btn {
     width: 28px;
     height: 28px;
