@@ -15727,11 +15727,23 @@ function wireNoteWindow(win) {
     const copyButton = win.copyBtn;
     if (copyButton) {
         copyButton.innerHTML = copyIconSvg;
+        // Pressing the button must not take the focus out of the editor field: on a phone the
+        // keyboard then hides, which is inconvenient right after marking text to copy (owner,
+        // 28.12.2026). Same guard as the cut button and the edit toolbar buttons.
+        copyButton.addEventListener('mousedown', (e) => e.preventDefault());
         copyButton.addEventListener('click', () => {
             if (!navigator.clipboard) return;
-            const selection = window.getSelection();
             let textToCopy = '';
-            if (selection && selection.rangeCount > 0 && selection.toString().trim() !== '') {
+            // Marking in an editor field: the marked text is the field's own selection, which the
+            // document selection does not carry. The field still has the focus (guard above), so
+            // the marking also stays visible after copying.
+            const field = document.activeElement;
+            if (field && body.contains(field) && typeof field.selectionStart === 'number'
+                && field.selectionEnd > field.selectionStart) {
+                textToCopy = field.value.slice(field.selectionStart, field.selectionEnd);
+            }
+            const selection = window.getSelection();
+            if (textToCopy === '' && selection && selection.rangeCount > 0 && selection.toString().trim() !== '') {
                 const range = selection.getRangeAt(0);
                 if (body.contains(range.commonAncestorContainer)) textToCopy = selection.toString();
             }
