@@ -34651,27 +34651,63 @@ function showDictList(field, pos) {
     overlay.classList.add('show');
 }
 
-// Кодът се хваща още в beforeinput, преди разделителят да влезе в полето: клавиатурата
-// на телефона може при интервала да замени непознат код с позната дума (нт -> вх) и
-// обработчикът на input би прочел вече заменения текст. Тук се пази написаното от потребителя.
+// Кодът се хваща при всяко въвеждане, докато се пише, а не чак при разделителя:
+// клавиатурата на телефона при интервала заменя непознат код с позната дума
+// (нт -> вх, дб -> да) и замяната на съставяната дума може да стане още преди
+// beforeinput за интервала - тогава в полето вече стои замененият текст и
+// захващане в beforeinput чете него. Затова тук се пази написаното от потребителя
+// от последното въвеждане преди разделителя, включително по време на съставяне
+// (isComposing), когато текстът в полето е още както е написан.
 let cxDictPending = null;
-document.addEventListener('beforeinput', (e) => {
-    cxDictPending = null;
-    if (noteMdApplying || e.isComposing || !isNoteMdField(e.target)) return;
-    if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
-    if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(e.data)) return;
-    const field = e.target;
-    if (field.selectionStart !== field.selectionEnd) return;
+// Захванатата стойност отговаря ли на мястото в полето, където кодът свършва на
+// codeEnd. Автокорекцията може да замени кода с дума с друга дължина, затова
+// краят може да се е изместил малко; формата на текста на мястото трябва да е същата.
+function cxDictPendingMatches(field, codeEnd) {
+    if (!cxDictPending || cxDictPending.field !== field) return false;
+    if (Math.abs(cxDictPending.end - codeEnd) > Math.max(2, cxDictPending.code.length)) return false;
+    const slice = field.value.slice(cxDictPending.start, codeEnd);
+    return cxDictPending.phrase !== null
+        ? /^![^!]+![\p{L}\p{N}]+$/u.test(slice)
+        : /^![\p{L}\p{N}]+$/u.test(slice);
+}
+function cxDictCapture(field) {
+    if (!field || field.selectionStart !== field.selectionEnd) return;
     const caret = field.selectionStart;
+    // Разделителят току-що е влязъл след кода: пазим захванатата стойност.
+    if (/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(field.value[caret - 1] || '') &&
+        cxDictPendingMatches(field, caret - 1)) return;
     const from = Math.max(0, caret - 2000);
     const before = field.value.slice(from, caret);
     const def = /(^|[^\p{L}\p{N}!])!([^!]+)!([\p{L}\p{N}]+)$/u.exec(before);
     if (def && def[2].trim()) {
-        cxDictPending = { field, start: from + def.index + def[1].length, phrase: def[2].trim(), code: def[3].toLowerCase() };
+        cxDictPending = { field, start: from + def.index + def[1].length, end: caret, phrase: def[2].trim(), code: def[3].toLowerCase() };
         return;
     }
     const inv = /(^|[^\p{L}\p{N}!])!([\p{L}\p{N}]+)$/u.exec(before);
-    if (inv) cxDictPending = { field, start: from + inv.index + inv[1].length, phrase: null, code: inv[2].toLowerCase() };
+    if (inv) {
+        cxDictPending = { field, start: from + inv.index + inv[1].length, end: caret, phrase: null, code: inv[2].toLowerCase() };
+        return;
+    }
+    cxDictPending = null;
+}
+document.addEventListener('input', (e) => {
+    if (noteMdApplying || !isNoteMdField(e.target)) return;
+    cxDictCapture(e.target);
+});
+document.addEventListener('compositionupdate', (e) => {
+    if (noteMdApplying || !isNoteMdField(e.target)) return;
+    cxDictCapture(e.target);
+});
+document.addEventListener('beforeinput', (e) => {
+    if (noteMdApplying || !isNoteMdField(e.target)) return;
+    if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
+    if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(e.data)) return;
+    const field = e.target;
+    if (field.selectionStart !== field.selectionEnd) return;
+    // Ако кодът е захванат както е написан, не го презаписваме с текста в полето:
+    // автокорекцията може вече да го е заменила. Иначе хващаме от полето (десктоп).
+    if (cxDictPendingMatches(field, field.selectionStart)) return;
+    cxDictCapture(field);
 });
 
 // Извикване, дефиниция и списък при писане. Връща true, ако е обработено.
@@ -34684,7 +34720,7 @@ function applyDictInput(field, caret) {
         return true;
     }
     if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(ch)) return false;
-    const pending = (cxDictPending && cxDictPending.field === field) ? cxDictPending : null;
+    const pending = cxDictPendingMatches(field, caret - 1) ? cxDictPending : null;
     cxDictPending = null;
     if (pending && pending.phrase !== null) {
         // Фразата и кодът са както са написани, преди евентуална автокорекция на клавиатурата;
