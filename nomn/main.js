@@ -25398,10 +25398,12 @@ const YT_CARD_PLACEHOLDER = '\uE003';
 const IMG_CARD_PLACEHOLDER = '\uE005';
 // Ред, който започва с „/-“, е разделител в Преглед (решение на собственика, 19.11.2026):
 //   /-                тънка линия
-//   /--  /=  /-+      пунктирана, двойна, дебела линия
+//   /--  /-=  /-+     пунктирана, двойна, дебела линия
 //   /- текст          линия със заглавие по средата
 //   /-< текст         линия със заглавие отляво
 //   /-> текст         линия със заглавие отдясно
+// За съвместимост със стандартния Markdown самостоятелен ред само от три или повече еднакви
+// знака „---“, „***“ или „___“ също чертае тънката линия като „/-“.
 // В режим Редактиране текстът си остава „/-“ - там се рисува друг проход (renderNoteEditBackdrop),
 // затова тук се пипа само Прегледът: модалът и картата на борда минават през processNoteContent.
 // Редът се заменя с ЕДИН символ, за да не го обвие списъчен блок. Видът и заглавието пътуват
@@ -25409,6 +25411,7 @@ const IMG_CARD_PLACEHOLDER = '\uE005';
 const MD_HR_PLACEHOLDER = '\uE003';
 const MD_HR_END = '\uE004';
 const MD_HR_LINE = /^[ \t]*\/-([-=+]?)[ \t]*$/;
+const MD_STD_HR_LINE = /^[ \t]*([-*_])\1{2,}[ \t]*$/;
 const MD_HR_TITLE_LINE = /^[ \t]*\/-(&lt;|&gt;|<|>)?[ \t]+(.*\S)[ \t]*$/;
 
 function buildCodeBlockHtml(block) {
@@ -26347,6 +26350,7 @@ function processNoteContent(text, isForModal = false, skipLineBlocks = false, li
     const lines = escapedText.split('\n').map(line => {
         const plain = MD_HR_LINE.exec(line);
         if (plain) return buildMdHrMarker(plain[1], '');
+        if (MD_STD_HR_LINE.test(line)) return buildMdHrMarker('', '');
         // Тук текстът вече е HTML-екраниран, затова знаците „<“ и „>“ идват като &lt; и &gt;.
         const titled = MD_HR_TITLE_LINE.exec(line);
         if (titled) {
