@@ -4497,20 +4497,15 @@ body.selection-locked .note.active-selection-note .note-content {
     /* Slight separation */
 }
 
-/* Base styles for individual toolbar components to ensure consistency.
-   Първият ред е със същия размер като втория (edit toolbar) — 28px кръгчета
-   (Сергей, 2026-12-27: „Направи размера на бутоните от първия ред на горния
-   тулбар като тези от втория ред - по-малки“; преди бяха 32px). Правилото е
-   ограничено до хедъра на бележката, за да не пипа .modal-header-btn /
-   .modal-nav-btn в други модали. */
+/* Base styles for individual toolbar components to ensure consistency. */
 .modal-header-buttons button,
-.modal-header-toolbar>.modal-close,
-.modal-header-buttons .modal-nav-btn,
-.modal-header-buttons .modal-header-btn {
+.modal-close,
+.modal-nav-btn,
+.modal-header-btn {
     position: static !important;
     /* Override absolute positioning */
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     display: flex;
     justify-content: center;
@@ -4523,14 +4518,28 @@ body.selection-locked .note.active-selection-note .note-content {
     color: inherit;
 }
 
-/* Иконките и глифовете в първия ред се намаляват пропорционално на кръгчетата
-   (32 -> 28px): SVG иконките бяха 20px, стават 18px; копирането беше 24px
-   (!important по-долу), става 21px; глифовете < > и × бяха 24px, стават 21px.
-   AI надписът си е 14px inline, както глифовете във втория ред. */
+.modal-header-buttons svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+}
+
+/* Първият ред на горния тулбар е 28px като втория (edit toolbar), не 32px
+   (Сергей, 2026-12-27). Само размерът и пропорционално иконките/глифовете в
+   този ред; общото правило отгоре не се пипа — на него разчитат бутоните от
+   втория ред (.modal-edit-toolbar-btn.modal-header-btn, списъците
+   .modal-nav-btn) и .modal-close в другите модали. Капката за цвят в реда е
+   div.modal-header-btn, затова е посочена изрично. */
+.modal-header-buttons button,
+.modal-header-buttons .modal-header-btn,
+.modal-header-toolbar>.modal-close {
+    width: 28px;
+    height: 28px;
+}
+
 .modal-header-buttons svg {
     width: 18px;
     height: 18px;
-    flex-shrink: 0;
 }
 
 .modal-header-buttons :is(#copy-modal-btn, .nw-copy-modal-btn) svg {
@@ -4538,18 +4547,12 @@ body.selection-locked .note.active-selection-note .note-content {
     height: 21px !important;
 }
 
-.modal-header-buttons .modal-nav-btn {
+.modal-header-buttons .modal-nav-btn,
+.modal-header-toolbar>.modal-close {
     font-size: 21px;
-}
-
-.modal-header-buttons button {
-    font-size: 14px;
-    line-height: 1;
 }
 
 .modal-header-toolbar>.modal-close {
-    font-size: 21px;
-    line-height: 1;
     padding-top: 2px;
 }
 
