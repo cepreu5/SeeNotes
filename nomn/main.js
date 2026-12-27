@@ -38238,8 +38238,15 @@ function previewEditedNote() {
     const textarea = document.getElementById('note-edit-textarea');
     const titleTextarea = document.getElementById('note-edit-title-textarea');
     if (!modalBodyElem || !textarea) return;
-    const maxTextareaScroll = textarea.scrollHeight - textarea.clientHeight;
-    const scrollRatio = maxTextareaScroll > 0 ? (textarea.scrollTop / maxTextareaScroll) : 0;
+    // Позиционираме прегледа по реда на курсора, а не по scrollTop на textarea:
+    // натискането на бутона „Око“ може да премести фокуса, а scrollTop не винаги
+    // отразява реда, върху който е поставен курсорът.
+    const caretIndex = Number.isFinite(textarea.selectionStart) ? textarea.selectionStart : 0;
+    const linesBeforeCaret = textarea.value.slice(0, caretIndex).split('\\n').length - 1;
+    const totalEditorLines = Math.max(1, textarea.value.split('\\n').length);
+    const caretLineRatio = totalEditorLines > 1
+        ? Math.max(0, Math.min(1, linesBeforeCaret / (totalEditorLines - 1)))
+        : 0;
     const newText = textarea.value;
     const titleText = titleTextarea ? titleTextarea.value : "";
     const formatStr = modalBodyElem.dataset.format || "";
@@ -38323,11 +38330,11 @@ function previewEditedNote() {
             if (modalBodyElem.dataset.baseNote) newModalBodyElem.dataset.baseNote = modalBodyElem.dataset.baseNote;
             if (modalBodyElem.dataset.isExpanded !== undefined) newModalBodyElem.dataset.isExpanded = modalBodyElem.dataset.isExpanded;
             if (modalBodyElem.dataset.editorSize !== undefined) newModalBodyElem.dataset.editorSize = modalBodyElem.dataset.editorSize;
-            if (scrollRatio > 0) {
+            if (caretLineRatio > 0) {
                 const applyPreviewScroll = () => {
                     const maxModalScroll = newModalBodyElem.scrollHeight - newModalBodyElem.clientHeight;
                     if (maxModalScroll > 0) {
-                        newModalBodyElem.scrollTop = Math.round(scrollRatio * maxModalScroll);
+                        newModalBodyElem.scrollTop = Math.round(caretLineRatio * maxModalScroll);
                     }
                 };
                 applyPreviewScroll();
