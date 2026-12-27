@@ -15729,8 +15729,12 @@ function wireNoteWindow(win) {
         copyButton.innerHTML = copyIconSvg;
         // Pressing the button must not take the focus out of the editor field: on a phone the
         // keyboard then hides, which is inconvenient right after marking text to copy (owner,
-        // 28.12.2026). Same guard as the cut button and the edit toolbar buttons.
+        // 28.12.2026). Same guard as the cut/paste buttons and the edit toolbar buttons:
+        // touch takes the focus already at pointerdown, before the synthesized mousedown.
         copyButton.addEventListener('mousedown', (e) => e.preventDefault());
+        copyButton.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse') e.preventDefault();
+        });
         copyButton.addEventListener('click', () => {
             if (!navigator.clipboard) return;
             let textToCopy = '';
@@ -15762,6 +15766,14 @@ function wireNoteWindow(win) {
     const pasteModalBtn = pick('paste-modal-btn');
     if (pasteModalBtn) {
         pasteModalBtn.style.display = 'none';
+        // Pressing the button must not take the focus out of the editor field, same as copy
+        // above and the edit toolbar buttons: on a phone the keyboard then hides and the
+        // handler's focus() brings it back — an unpleasant flicker (owner, 28.12.2026).
+        // Touch takes the focus already at pointerdown, before the synthesized mousedown.
+        pasteModalBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        pasteModalBtn.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse') e.preventDefault();
+        });
         pasteModalBtn.addEventListener('click', async () => {
             const textarea = getActiveModalEditor();
             if (!textarea) return;
@@ -15782,7 +15794,12 @@ function wireNoteWindow(win) {
     const cutModalBtn = pick('cut-modal-btn');
     if (cutModalBtn) {
         cutModalBtn.style.display = 'none';
+        // Same focus guard as paste above: touch takes the focus already at pointerdown,
+        // before the synthesized mousedown (owner, 28.12.2026).
         cutModalBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        cutModalBtn.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse') e.preventDefault();
+        });
         cutModalBtn.addEventListener('click', async () => {
             const textarea = getActiveModalEditor();
             if (!textarea) return;
