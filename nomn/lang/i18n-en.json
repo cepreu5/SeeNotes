@@ -661,6 +661,7 @@
   "alarmVoiceUnknown": "The voice state cannot be checked — if it is not loaded, speech may not start by itself {when}. Read a note manually with 🔊 first.",
   "lockNoteTooltip": "Lock note",
   "unlockNoteTooltip": "Unlock note",
+  "noteTitleToggleTooltip": "Title and text / text only",
   "passSet": "Password for locked notes (remember it — without it the note cannot be recovered):",
   "passAsk": "Password for locked notes:",
   "passWrong": "Wrong password.",
