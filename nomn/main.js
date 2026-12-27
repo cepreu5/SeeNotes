@@ -34722,13 +34722,17 @@ function applyDictInput(field, caret) {
 }
 
 
-// --- Преобразуване кирилица/латиница (дума+б, дума+п, дума-б, дума-п, дума+, дума++) ---
+// --- Преобразуване кирилица/латиница (дума+б, дума+п, дума-б, дума-п, дума+, дума++, дума#) ---
 // Схемите са в languages.json (секция kbSchemes): зареждат се при стартиране и се пазят в паметта.
 // +б/+b е БДС кирилица->латиница, +п/+p е Phonetic, -б/-b и -п/-p са обратните.
 // Последната използвана схема (семейство bds/phonetic) се пази в localStorage:
 // само + с разделител след него преобразува по правата схема на запомненото семейство,
 // ++ по обратната. Самото + не задейства нищо - чака следващия знак, затова ударението
 // за TTS (мър+зи), "+ " в началото на ред (mdBullet) и числа (5+) остават непокътнати.
+// Дума с български букви и # отзад (дума#) се преобразува по схемата alphabet
+// (абцдефгхижклмнопярстювшщуз -> abcdefghijklmnopqrstuvwxyz), # се маха; тя не се
+// запомня като последна схема. # в началото на ред (заглавие) и след дума без
+// български букви (C#) не задейства нищо.
 // Ако файлът не се зареди или още няма избрана схема, при опит се показва
 // „Няма заредена схема“ и текстът остава както е написан.
 let cxKbSchemes = null;
@@ -34740,9 +34744,9 @@ async function loadKbSchemes() {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const data = (await response.json())?.kbSchemes;
         const schemes = {};
-        for (const family of ['bds', 'phonetic']) {
+        for (const family of ['bds', 'phonetic', 'alphabet']) {
             schemes[family] = {};
-            for (const direction of ['forward', 'reverse']) {
+            for (const direction of (family === 'alphabet' ? ['forward'] : ['forward', 'reverse'])) {
                 const pair = data && data[family] && data[family][direction];
                 if (!pair || typeof pair.from !== 'string' || typeof pair.to !== 'string' ||
                     pair.from.length !== pair.to.length || !pair.from.length) throw new Error('languages.json kbSchemes');
@@ -34785,7 +34789,11 @@ function cxKbDetect(text, caret) {
     const before = text.slice(0, caret);
     let family = null, direction = null, suffixLen = 0, keepDelimiter = '', explicit = false;
     const exp = /([+\-])([бБbBпПpP])$/.exec(before);
-    if (exp) {
+    if (before.endsWith('#')) {
+        direction = 'forward';
+        family = 'alphabet';
+        suffixLen = 1;
+    } else if (exp) {
         explicit = true;
         direction = exp[1] === '+' ? 'forward' : 'reverse';
         family = /[бb]/i.test(exp[2]) ? 'bds' : 'phonetic';
