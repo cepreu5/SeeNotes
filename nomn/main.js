@@ -8739,13 +8739,11 @@ function initApp() {
             if (val.startsWith('/')) {
                 const handled = await handleSearchCommand(val);
                 if (handled) {
-                    if (val !== '/?' && val !== '/help') {
-                        searchBox.value = '';
-                        clearSearchBtn.style.display = 'none';
-                        saveSearchBtn.style.display = 'none';
-                        const popup = document.getElementById('saved-searches-popup');
-                        if (popup) popup.style.display = 'none';
-                    }
+                    searchBox.value = '';
+                    clearSearchBtn.style.display = 'none';
+                    saveSearchBtn.style.display = 'none';
+                    const popup = document.getElementById('saved-searches-popup');
+                    if (popup) popup.style.display = 'none';
                     return;
                 }
             }
@@ -18158,10 +18156,10 @@ function initHeaderFullscreen() {
     }
 }
 
-// b5.30: списъкът с командите се показва още при самото „/“, а не едва при „?“ или „/help“.
+// b5.30: списъкът с командите се показва още при самото „/“ (b5.224: командата „/?“/„/help“ е махната като излишна).
 function isCommandsHelpInput(value) {
     const v = (value || '').trim();
-    return v === '/' || v === '/?' || v === '/help';
+    return v === '/';
 }
 
 // b5.220: менюто с командите се ограничава до видимата площ (над клавиатурата), за да
@@ -18257,10 +18255,6 @@ async function handleSearchCommand(commandText) {
     const trimmed = commandText.trim();
     if (!trimmed.startsWith('/')) return false;
     const cmd = trimmed.toLowerCase();
-    if (cmd === '/?' || cmd === '/help') {
-        renderCommandsHelpPopup();
-        return true;
-    }
     // b2.20: /9, /adv и /lex не са еднократно действие, а режим на търсенето — връщаме false, за да остане
     // командата в полето и извикващият да пусне обикновеното търсене (applyFilters разпознава командата).
     if (parseSearchQuery(trimmed).lex) return false;
