@@ -13034,9 +13034,17 @@ function updateSingleNoteOverlay() {
     const layer = document.getElementById('note-windows-layer');
     if (!layer) return;
     let overlay = document.getElementById('single-note-overlay');
-    // Скритите бележки не участват в режима „единична бележка": няма видим прозорец - няма и сянка.
+    // Блурът остава и когато всички отворени бележки са минимизирани (скрити) (Сергей,
+    // 28.12.2026: „ако минимизиране отворените бележки blur-а изчезва видимо, а има овърлей,
+    // който не позволява отваряне на нови бележки - да не изчезва блура"). Преди слоят се
+    // сваляше, щом няма видим прозорец, но състоянието на блура оставаше вдигнато и картите
+    // пак не се отваряха (пазачът isNoteShadeOn в handleNoteClick) - бордът изглеждаше
+    // свободен, а не беше. Затова слоят стои, докато блурът е активен и има отворена
+    // бележка, видима или скрита; пада, когато бележките се затворят всички (тогава
+    // refreshOpenNotesBar сваля и самото състояние) или блурът се свали от лентата.
     const top = noteShadeActive() ? getTopVisibleNoteWindow() : null;
-    if (!top) {
+    const anyOpen = noteShadeActive() && getOpenNoteWindows().length > 0;
+    if (!top && !anyOpen) {
         overlay?.classList.remove('visible');
         return;
     }
@@ -13047,7 +13055,10 @@ function updateSingleNoteOverlay() {
             e.preventDefault();
             e.stopPropagation();
             const win = getTopVisibleNoteWindow();
-            if (!win) return;
+            // Всички бележки са минимизирани: натискането върху блура ги връща на екрана,
+            // вместо да не прави нищо (лентата също ги връща, но в режим „единична бележка"
+            // лента няма и това е единственият път обратно).
+            if (!win) { showAllNoteWindows(); return; }
             activateNoteWindow(win, true);
             win.el.querySelector('.modal-close')?.click();
         });
@@ -13057,10 +13068,18 @@ function updateSingleNoteOverlay() {
     // този на най-долната видима бележка, а възелът се слага точно преди нея: със същия z-index и
     // по-рано в DOM-а остава зад нея, значи всяка отворена бележка е над блура и се натиска.
     const visible = getOpenNoteWindows().filter(w => !w.hidden && w.el.isConnected);
-    const lowest = visible.reduce((low, w) =>
-        (Number(w.el.style.zIndex) || 0) < (Number(low.el.style.zIndex) || 0) ? w : low, visible[0] || top);
-    overlay.style.zIndex = lowest.el.style.zIndex || String(NOTE_WINDOW_Z_BASE);
-    if (overlay.parentNode !== layer || overlay.nextSibling !== lowest.el) layer.insertBefore(overlay, lowest.el);
+    if (visible.length) {
+        const lowest = visible.reduce((low, w) =>
+            (Number(w.el.style.zIndex) || 0) < (Number(low.el.style.zIndex) || 0) ? w : low, visible[0]);
+        overlay.style.zIndex = lowest.el.style.zIndex || String(NOTE_WINDOW_Z_BASE);
+        if (overlay.parentNode !== layer || overlay.nextSibling !== lowest.el) layer.insertBefore(overlay, lowest.el);
+    } else {
+        // Няма видима бележка (всички са минимизирани): слоят стои най-отдолу в слоя на
+        // прозорците - над борда, под лентата на отворените бележки (тя е с много по-голям
+        // z-index и последна в DOM-а), значи от лентата бележките се връщат и блурът се сваля.
+        overlay.style.zIndex = String(NOTE_WINDOW_Z_BASE);
+        if (overlay.parentNode !== layer || layer.firstElementChild !== overlay) layer.insertBefore(overlay, layer.firstElementChild);
+    }
     overlay.classList.add('visible');
 }
 
