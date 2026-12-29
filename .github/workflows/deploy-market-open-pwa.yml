@@ -3,9 +3,10 @@ name: Deploy SeeNotes Widgets Lab to GitHub Pages
 
 on:
   push:
-    branches: [cx-notes]
+    branches: [cx-notes, widgets-lab]
     paths:
       - ".github/workflows/deploy-market-open-pwa.yml"
+      - "nomn-widgets/**"
   workflow_dispatch:
 
 permissions:
