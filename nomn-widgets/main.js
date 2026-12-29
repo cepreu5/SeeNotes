@@ -41655,13 +41655,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         const note = findCurrentWidgetNote(body);
         if (note && note.widget && note.widget.enabled) renderWidgetMode(note, body);
         else {
+            // Ordinary notes retain the original SeeNotes interface.
+            // Widget-specific controls are shown only inside notes with Widget mode enabled.
             const parent = body.parentElement;
-            const note = findCurrentWidgetNote(body);
-            if (parent && note) {
-                const oldBar = parent.querySelector(':scope > .cxw-note-toolbar');
-                if (oldBar) oldBar.remove();
-                renderWidgetFloatingControl(parent, note, body, false);
-            } else if (parent) {
+            if (parent) {
                 parent.querySelector(':scope > .cxw-note-toolbar')?.remove();
                 parent.querySelector(':scope > .cxw-widget-fab-wrap')?.remove();
             }
