@@ -6214,7 +6214,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
         if (reminderLink) {
             // b5.32: същото правило като изгледа - изтеклата по „Валидност“ бележка не се показва
             // в борда, значи не влиза и в броя му (иначе броят не съвпада с картите).
-            const reminderNoteCount = allNotesData.filter(n => n.timer && n.timer > 0 && n.status !== 1 && !noteValidityExpired(n)).length;
+            const reminderNoteCount = allNotesData.filter(n => n.timer && n.timer > 0 && Number(n.status) !== 1 && !noteValidityExpired(n)).length;
             reminderLink.textContent = showCount && reminderNoteCount > 0 ? `${_('reminder')} (${reminderNoteCount})` : _('reminder');
         }
         return;
@@ -6246,7 +6246,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
         const expiredLink = document.querySelector('.board-filter-link[data-boardid="expired"]');
         if (expiredLink) {
             const title = _('expiredBoardTitle');
-            const expiredNoteCount = allNotesData.filter(n => n.status !== 1 && noteValidityExpired(n)).length;
+            const expiredNoteCount = allNotesData.filter(n => Number(n.status) !== 1 && noteValidityExpired(n)).length;
             expiredLink.textContent = (showCount && expiredNoteCount > 0) ? `${title} (${expiredNoteCount})` : title;
         }
         return;
@@ -6258,7 +6258,7 @@ function updateBoardCounterUI(boardIdOrGdid) {
     if (boardButton) {
         // Изтекла бележка не се показва в борда си, значи не бива да влиза и в броя му (b3.54) -
         // иначе броят на борда не съвпада с картите, които той показва.
-        const noteCount = allNotesData.filter(n => String(n.boardid) === String(key) && n.status !== 1 && !noteValidityExpired(n)).length;
+        const noteCount = allNotesData.filter(n => String(n.boardid) === String(key) && Number(n.status) !== 1 && !noteValidityExpired(n)).length;
         const title = boardData.title;
         boardButton.textContent = (showCount && noteCount > 0) ? `${title} (${noteCount})` : title;
     }
@@ -21735,12 +21735,12 @@ async function runBulkMove(keys, newBoardId) {
     const toMove = [];
     const now = Date.now();
     for (const b of before) {
-        if (String(b.note.boardid) === String(newBoardId) && b.note.status !== 1) {
+        if (String(b.note.boardid) === String(newBoardId) && b.Number(note.status) !== 1) {
             skipped++;
             continue;
         }
         b.note.boardid = newBoardId;
-        if (b.note.status === 1) b.note.status = 0;
+        if (b.Number(note.status) === 1) b.note.status = 0;
         b.note.datemod = now;
         syncCardDataset(b.note);
         toMove.push(b);
@@ -30180,9 +30180,9 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
         allNotesData.forEach(note => {
             // b3.54: изтекла бележка не се показва в борда си, значи не влиза и в броя му - иначе
             // броят на борда не съвпада с картите в него. „Невалидни“ ги брои отделно.
-            const isNoteInTrash = note.status === 1 || trashedBoardIds.has(String(note.boardid));
+            const isNoteInTrash = Number(note.status) === 1 || trashedBoardIds.has(String(note.boardid));
             const isExpiredNote = !isNoteInTrash && noteValidityExpired(note);
-            if (note.status === 1) {
+            if (Number(note.status) === 1) {
                 extraCounts.trashCount++;
             } else if (!isNoteInTrash && !isExpiredNote) {
                 const boardId = String(note.boardid);
@@ -35152,7 +35152,7 @@ function cxFindNoteByLinkKey(key) {
 }
 function cxNoteLinkActive(key) {
     const note = cxFindNoteByLinkKey(key);
-    return !!note && note.status !== 1 && !!cxNoteRealTitle(note);
+    return !!note && Number(note.status) !== 1 && !!cxNoteRealTitle(note);
 }
 function cxNoteLinkCandidates(field) {
     const ctx = getNoteEditContext(field);
@@ -35160,7 +35160,7 @@ function cxNoteLinkCandidates(field) {
     const curId = ctx && ctx.modalBody ? ctx.modalBody.dataset.id : '';
     const items = [];
     (allNotesData || []).forEach(note => {
-        if (!note || note.status === 1) return;
+        if (!note || Number(note.status) === 1) return;
         // Заключените бележки не се показват в списъка (Sergey, 2026-12-27).
         if (note.pass === true) return;
         if (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(note.notetxt)) return;
@@ -41571,6 +41571,11 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
         delete win._cxWidgetSaveBtn;
         delete win._cxWidgetSaveHandler;
+        if (win._cxWidgetCloseBtn && win._cxWidgetCloseHandler) {
+            win._cxWidgetCloseBtn.removeEventListener('click', win._cxWidgetCloseHandler, true);
+        }
+        delete win._cxWidgetCloseBtn;
+        delete win._cxWidgetCloseHandler;
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
             if (win._cxWidgetOriginalBodyStyle) win.body.setAttribute('style', win._cxWidgetOriginalBodyStyle);
             else win.body.removeAttribute('style');
@@ -41679,7 +41684,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     // с код.
     function openWidgetEditor(note, win) {
         if (!note || !win || !win.body) return;
-        if (note.pass === true || note.status === 1) { showToast(_('widgetLockedOrTrash')); return; }
+        if (note.pass === true || Number(note.status) === 1) { showToast(_('widgetLockedOrTrash')); return; }
         activateNoteWindow(win, true);
         const body = win.body;
         markWidgetWindow(win, body);
@@ -41701,7 +41706,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         ensureWidgetHeaderButton(win, note);
         const save = async () => {
             const html = area.value;
-            if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return; }
+            if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return false; }
             // Записва се само widget частта; notetxt (името/текстът) не се пипа.
             const before = {
                 widget: note.widget, datemod: note.datemod, version: note.version
@@ -41723,17 +41728,32 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 await refreshNoteCard(note);
                 rerenderNote(note, win);
                 showToast(_('widgetSaved'));
+                return true;
             } catch (e) {
                 Object.assign(note, before);
                 console.error('[Widgets] Save failed', e);
                 showToast(_('widgetSaveError'));
                 saving = false;
+                return false;
             }
         };
         // Записът става с дискетата на нормалния редактор: докато трае HTML
         // редакцията, кликът ѝ се прихваща тук (capture, преди стария
         // обработчик) и записва само widget.html. Отказ е бутонът 🧩 горе.
-        const diskBtn = win.box ? win.box.querySelector('#note-save-btn') : null;
+        let diskBtn = win.box ? win.box.querySelector('#note-save-btn') : null;
+        if (!diskBtn && win.box) {
+            // Дискетата на нормалния редактор се създава чак при текстова
+            // редакция; за HTML редакцията я създаваме тук, в същия футър.
+            const toolbar = win.box.querySelector('.modal-footer-toolbar');
+            if (toolbar) {
+                diskBtn = document.createElement('div');
+                diskBtn.id = 'note-save-btn';
+                diskBtn.className = 'modal-footer-btn cx-widget-save-btn';
+                diskBtn.innerHTML = diskIconSvg;
+                diskBtn.title = _('widgetSaveHtml');
+                toolbar.appendChild(diskBtn);
+            }
+        }
         if (diskBtn) {
             diskBtn.style.display = 'flex';
             const handler = (e) => {
@@ -41745,6 +41765,27 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             win._cxWidgetSaveBtn = diskBtn;
             win._cxWidgetSaveHandler = handler;
         }
+        // Затварянето с X пита за запис на HTML-а, не на текста: стария
+        // път (checkUnsavedChanges -> saveEditedNote) не познава widget.html.
+        const closeBtn = win.el ? win.el.querySelector('.modal-close') : null;
+        if (closeBtn) {
+            const closeHandler = async (e) => {
+                if (win.body.dataset.cxWidgetEditing !== 'true') return;
+                e.stopPropagation();
+                e.preventDefault();
+                const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
+                if (area.value !== initial && confirm(_('widgetSaveOnClose'))) {
+                    if (!(await save())) return; // грешка: редакторът остава отворен
+                    closeBtn.click();
+                    return;
+                }
+                rerenderNote(note, win);
+                closeBtn.click();
+            };
+            closeBtn.addEventListener('click', closeHandler, true);
+            win._cxWidgetCloseBtn = closeBtn;
+            win._cxWidgetCloseHandler = closeHandler;
+        }
         editor.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
@@ -41754,48 +41795,6 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             }
         });
         area.focus();
-    }
-
-    // „Бележка ↔ Widget“: слагането на widget частта изтрива текста на
-    // бележката (остава само заглавието като име, след предупреждение в
-    // панела) — widget-ът показва HTML резултата, не текста. Махането
-    // изтрива HTML-а. Цвят и борд не се пипат.
-    async function setWidgetPart(note, body, add) {
-        if (!note) { showToast(_('widgetNoActiveNote')); return false; }
-        if (note.pass === true || note.status === 1) { showToast(_('widgetLockedOrTrash')); return false; }
-        const win = body ? windowForBody(body) : findNoteWindow(note.id, note.gdid);
-        const before = { widget: note.widget, widgetLibrary: note.widgetLibrary,
-            notetxt: note.notetxt, text_span: note.text_span, title_span: note.title_span,
-            datemod: note.datemod, version: note.version };
-        if (add) {
-            note.notetxt = noteTitle(note);
-            note.text_span = '';
-            note.title_span = '';
-            note.widget = {
-                enabled: true, html: defaultWidgetHtml(),
-                width: 480, height: 400, version: 1
-            };
-        } else {
-            delete note.widget;
-            delete note.widgetLibrary;
-        }
-        note.datemod = Date.now();
-        note.version = (Number(note.version) || 0) + 1;
-        try {
-            await writeNoteToSources(note, body || (win && win.body) || null);
-            notifyWidgetsChanged();
-            await refreshNoteCard(note);
-            if (win && win.open) rerenderNote(note, win);
-            showToast(add ? _('widgetPartAdded') : _('widgetPartRemoved'));
-            return true;
-        } catch (e) {
-            Object.assign(note, before);
-            if (before.widget === undefined) delete note.widget;
-            if (before.widgetLibrary === undefined) delete note.widgetLibrary;
-            console.error('[Widgets] Widget part switch failed', e);
-            showToast(_('widgetModeError'));
-            return false;
-        }
     }
 
     // Wrapper-и (не копиране): оригиналите вършат цялата обикновена работа.
@@ -41865,7 +41864,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     function refreshWidgetCards() {
         document.querySelectorAll('.note[data-g], .note[data-i]').forEach(card => {
             const note = findNoteByGdidId(card.dataset.g, card.dataset.i);
-            const has = hasWidgetPart(note) && note.status !== 1;
+            const has = hasWidgetPart(note) && Number(note.status) !== 1;
             let badge = card.querySelector(':scope > .cx-widget-badge');
             if (has && !badge) {
                 badge = document.createElement('span');
@@ -41909,29 +41908,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             makeElementDraggable(element, storageKey);
             return true;
         },
-        activeNoteHasWidgetPart() {
-            const win = activeNoteWindow;
-            return hasWidgetPart(findNote(win && win.body));
-        },
-        activeNoteHasTextBeyondTitle() {
-            const win = activeNoteWindow;
-            const note = findNote(win && win.body);
-            if (!note) return false;
-            const text = String(note.notetxt || '');
-            return text.trim() !== '' && text.trim() !== noteTitle(note);
-        },
-        refreshWidgetCards() { refreshWidgetCards(); },
-        async toggleActiveNoteMode() {
-            const win = activeNoteWindow;
-            const body = win && win.body;
-            const note = findNote(body);
-            if (!note) { showToast(_('widgetSelectSavedNote')); return false; }
-            return setWidgetPart(note, body, !hasWidgetPart(note));
-        },
         // Всички бележки с widget част — и тези по бордовете, и тези извън борд.
         listWidgetNotes() {
             return allNotesData
-                .filter(n => n && hasWidgetPart(n) && n.status !== 1)
+                .filter(n => n && hasWidgetPart(n) && Number(n.status) !== 1)
                 .map(widgetItem);
         },
         widgetNoteKeys() {
@@ -41991,14 +41971,17 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!openNoteByData(note)) throw new Error(_('widgetOpenError'));
             return findNoteWindow(note.id, note.gdid);
         },
-        // × в панела: за бележка в борд маха само widget частта, бележката остава;
-        // за бележка извън борд изтрива целия запис (иначе остава недостижима).
+        // × в панела изтрива widget-бележката: в борд отива в кошчето като
+        // всяка бележка и изчезва от панела; извън борд се трие окончателно,
+        // защото кошчето е за бележки от бордове.
         async removeWidgetNote(id) {
             const note = widgetNote(id);
             if (!note) return false;
             if (String(note.boardid || '') !== HIDDEN_WIDGET_BOARD) {
-                const win = findNoteWindow(note.id, note.gdid);
-                return setWidgetPart(note, win && win.body, false);
+                const ok = await moveNoteToTrash(note.gdid, note.id);
+                if (!ok) throw new Error(_('widgetDeleteError'));
+                notifyWidgetsChanged();
+                return true;
             }
             const result = await permanentlyDeleteNote(note.gdid, note.id, true);
             if (!result || !result.ok) throw (result && result.error) || new Error(_('widgetDeleteError'));
