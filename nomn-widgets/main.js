@@ -41632,7 +41632,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         if (note && note.widget && note.widget.enabled) renderWidgetMode(note, body);
         else {
             const parent = body.parentElement;
-            if (parent) {
+            const note = findCurrentWidgetNote(body);
+            if (parent && note) {
                 let bar = parent.querySelector(':scope > .cxw-note-toolbar');
                 if (!bar) {
                     bar = document.createElement('div');
@@ -41646,11 +41647,12 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 label.style.cssText = 'color:#fff;margin-right:auto;font-size:13px;';
                 const enable = document.createElement('button');
                 enable.type = 'button'; enable.textContent = 'Включи Widget режим';
-                const note = findCurrentWidgetNote(body);
-                enable.disabled = !note;
-                enable.title = note ? 'Преобразувай бележката в Widget' : 'Първо запази новата бележка';
+                enable.title = 'Преобразувай бележката в Widget';
                 enable.onclick = () => setWidgetMode(note, body, true);
                 bar.append(label, enable);
+            } else if (parent) {
+                const bar = parent.querySelector(':scope > .cxw-note-toolbar');
+                if (bar) bar.remove();
             }
             body.style.padding = '';
             body.style.height = '';
