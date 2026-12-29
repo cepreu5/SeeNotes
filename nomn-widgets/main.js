@@ -41528,8 +41528,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             'textarea::placeholder,input::placeholder{color:#666!important;-webkit-text-fill-color:#666!important;opacity:1!important;}' +
             '</style>';
         let html = String(source || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
-        if (/<\\/body\\s*>/i.test(html)) return html.replace(/<\\/body\\s*>/i, editorStyle + '</body>');
-        if (/<\\/html\\s*>/i.test(html)) return html.replace(/<\\/html\\s*>/i, editorStyle + '</html>');
+        const bodyEnd = new RegExp('</body\\s*>', 'i');
+        const htmlEnd = new RegExp('</html\\s*>', 'i');
+        if (bodyEnd.test(html)) return html.replace(bodyEnd, editorStyle + '</body>');
+        if (htmlEnd.test(html)) return html.replace(htmlEnd, editorStyle + '</html>');
         return html + editorStyle;
     }
     function makeWidgetFrame(body, widget, title, noteColor) {
