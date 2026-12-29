@@ -41516,7 +41516,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         return findNoteByGdidId(body.dataset.gdid, body.dataset.id);
     }
 
-    function makeWidgetFrame(body, widget, title) {
+    function makeWidgetFrame(body, widget, title, noteColor) {
         body.replaceChildren();
         body.style.padding = '0';
         body.style.overflow = 'hidden';
@@ -41525,8 +41525,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.title = String(title || 'Widget');
         frame.setAttribute('sandbox', 'allow-scripts allow-forms');
         frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.style.cssText = 'display:block;width:100%;height:100%;min-height:320px;border:0;background:#fff;';
-        frame.srcdoc = String(widget.html || '<!doctype html><meta charset="utf-8"><p>Empty widget</p>');
+        const noteBg = noteColor || '#FFB347';
+        frame.style.cssText = `display:block;width:100%;height:100%;min-height:320px;border:0;background:${noteBg};`;
+        frame.srcdoc = String(widget.html || `<!doctype html><html lang="bg"><meta charset="utf-8"><style>html,body{min-height:100%;margin:0;background:${noteBg};color:#111}</style><body><p>Empty widget</p></body></html>`);
         body.appendChild(frame);
     }
 
@@ -41538,6 +41539,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         overlay.innerHTML = '<section class="cxw-dialog" style="width:min(900px,96vw);height:min(85vh,760px);display:flex;flex-direction:column;background:#202632;color:#fff;border-radius:12px;padding:14px;gap:10px"><header style="display:flex;justify-content:space-between;align-items:center"><strong>Редактор на Widget</strong><button type="button" data-close>×</button></header><label style="display:flex;flex-direction:column;gap:5px">HTML / CSS / JavaScript<textarea data-html spellcheck="false" style="flex:1;min-height:0;width:100%;resize:none;font:13px/1.45 monospace;padding:10px;box-sizing:border-box"></textarea></label><footer style="display:flex;justify-content:flex-end;gap:8px"><button type="button" data-cancel>Отказ</button><button type="button" data-save>Запази</button></footer></section>';
         document.body.appendChild(overlay);
         const area = overlay.querySelector('[data-html]');
+        const noteBg = getNoteColorCss(note.color) || '#FFB347';
+        area.style.backgroundColor = noteBg;
+        area.style.color = '#111';
+        area.style.colorScheme = 'light';
         area.value = String(current.html || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
         const close = () => overlay.remove();
         overlay.querySelector('[data-close]').onclick = close;
@@ -41615,7 +41620,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         edit.onclick = () => openWidgetEditor(note, body);
         normal.onclick = () => setWidgetMode(note, body, false);
         bar.append(label, edit, normal);
-        makeWidgetFrame(body, note.widget, note.notetxt ? String(note.notetxt).split('|')[0] : 'Widget');
+        makeWidgetFrame(body, note.widget, note.notetxt ? String(note.notetxt).split('|')[0] : 'Widget', getNoteColorCss(note.color));
         body.style.height = 'min(65vh,600px)';
         body.style.minHeight = '320px';
         body.dataset.cxWidgetMode = 'true';
