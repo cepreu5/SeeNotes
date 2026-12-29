@@ -41894,8 +41894,28 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return false; }
             // Записва се само widget частта; notetxt (името/текстът) не се пипа.
             const before = {
-                widget: note.widget, datemod: note.datemod, version: note.version
+                widget: note.widget, datemod: note.datemod, version: note.version,
+                uiState: note.uiState
             };
+            // Както при обикновения запис: разпъването на цял екран, собственият
+            // размер и мястото на прозореца се записват в uiState, за да се
+            // отвори бележката следващия път така, както е оставена.
+            try {
+                const storedUiState = normalizeNoteUiState(note.uiState);
+                const isExpanded = !!(win.body && win.body.dataset.isExpanded === 'true');
+                const movedPosition = win.body ? getMovedNoteWindowPosition(win.body) : null;
+                const editorSize = win.body ? getModalEditorSize(win.body) : null;
+                const windowPosition = movedPosition || getValidWindowPosition(storedUiState);
+                const savedSize = editorSize || (!isExpanded && windowPosition && win.body
+                    ? getNoteWindowCurrentSize(win.body) : null);
+                note.uiState = {
+                    ...storedUiState,
+                    exp: isExpanded,
+                    ...noteUiSizeKey(savedSize),
+                    ...noteUiPosKey(windowPosition)
+                };
+                if (movedPosition && win.body) setNoteWindowBaseGeometry(win.body);
+            } catch (e) { console.warn('[Widgets] uiState save', e); }
             const current = widgetOf(note) || {};
             note.widget = {
                 ...current, enabled: true, html,
