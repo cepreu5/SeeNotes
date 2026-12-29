@@ -41518,17 +41518,19 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
 
     // Keep editable fields inside sandboxed Widgets readable like the native note editor.
     // The iframe has its own document, so the app's note-editor colors cannot reach its controls.
-    function prepareWidgetHtml(source) {
-        const editorStyle = '<style id="cx-widget-editor-contrast">' +
-            'textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,[contenteditable="true"],[contenteditable=""] {' +
+    // Append the Widget editor styles after its own styles so the note color and readable fields win.
+    function prepareWidgetHtml(source, backgroundColor = null) {
+        const bg = backgroundColor ? 'html,body{background-color:' + backgroundColor + '!important;color:#111!important;min-height:100%;}' : '';
+        const editorStyle = '<style id="cx-widget-editor-contrast">' + bg +
+            'textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,[contenteditable="true"],[contenteditable=""],[role="textbox"] {' +
             'box-sizing:border-box!important;background-color:#fff!important;color:#111!important;' +
             '-webkit-text-fill-color:#111!important;caret-color:#111!important;color-scheme:light;}' +
             'textarea::placeholder,input::placeholder{color:#666!important;-webkit-text-fill-color:#666!important;opacity:1!important;}' +
             '</style>';
         let html = String(source || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
-        if (/<\/head\s*>/i.test(html)) return html.replace(/<\/head\s*>/i, editorStyle + '</head>');
-        if (/<body(?:\s[^>]*)?>/i.test(html)) return html.replace(/<body(?:\s[^>]*)?>/i, match => '<head>' + editorStyle + '</head>' + match);
-        return editorStyle + html;
+        if (/<\\/body\\s*>/i.test(html)) return html.replace(/<\\/body\\s*>/i, editorStyle + '</body>');
+        if (/<\\/html\\s*>/i.test(html)) return html.replace(/<\\/html\\s*>/i, editorStyle + '</html>');
+        return html + editorStyle;
     }
     function makeWidgetFrame(body, widget, title, noteColor) {
         body.replaceChildren();
@@ -41541,7 +41543,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.setAttribute('referrerpolicy', 'no-referrer');
         const noteBg = noteColor || '#FFB347';
         frame.style.cssText = `display:block;width:100%;height:100%;min-height:320px;border:0;background:${noteBg};`;
-        frame.srcdoc = prepareWidgetHtml(widget.html || `<!doctype html><html lang="bg"><meta charset="utf-8"><style>html,body{min-height:100%;margin:0;background:${noteBg};color:#111}</style><body><p>Empty widget</p></body></html>`);
+        frame.srcdoc = prepareWidgetHtml(widget.html || `<!doctype html><html lang="bg"><meta charset="utf-8"><body><p>Empty widget</p></body></html>`, noteBg);
         body.appendChild(frame);
     }
 
@@ -41708,6 +41710,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!result || !result.ok) throw (result && result.error) || new Error('Widget не можа да бъде изтрит.');
             return true;
         },
+        openLibraryWidget(id) {
+            const note = allNotesData.find(n => n && n.widgetLibrary === true && String(n.gdid || n.id) === String(id));
+            if (!note) throw new Error('Записът на Widget не е намерен.');
+            if (!note.widget || !note.widget.enabled) throw new Error('Widget режимът не е включен за този запис.');
+            if (!openNoteByData(note)) throw new Error('Widget не можа да бъде отворен.');
+            return findNoteWindow(note.id, note.gdid);
+        },
         openWindow(title, html, options = {}) {
             if (typeof showModal !== 'function' || typeof createNoteWindow !== 'function') {
                 throw new Error('SeeNotes note-window system is not ready.');
@@ -41724,12 +41733,6 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!win || !win.body || !win.open) throw new Error('Could not open a SeeNotes window.');
             win.el.classList.add('cx-widget-window');
             win.body.classList.add('cx-widget-body');
-            if (win.box) {
-                win.box.style.width = 'min(92vw, 760px)';
-                win.box.style.maxWidth = '92vw';
-                win.box.style.height = 'min(78vh, 720px)';
-                win.box.style.maxHeight = '78vh';
-            }
             win.body.style.height = 'calc(100% - 0px)';
             win.body.style.minHeight = '0';
             win.body.replaceChildren();
