@@ -813,7 +813,7 @@
   "widgetPartDisabled": "widget part is off",
   "widgetCancelEdit": "Cancel HTML editing",
   "widgetShowHtml": "Show the HTML result",
-  "widgetShowText": "Show the text",
+  "widgetShowText": "Show the note text",
   "widgetSaveHtml": "Save the HTML code",
   "widgetSaveOnClose": "Save the changes to the HTML code?",
   "widgetDeleteToTrashConfirm": "Move the widget note “{name}” to the trash?",
