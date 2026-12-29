@@ -41631,8 +41631,27 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         const note = findCurrentWidgetNote(body);
         if (note && note.widget && note.widget.enabled) renderWidgetMode(note, body);
         else {
-            const bar = body.parentElement && body.parentElement.querySelector(':scope > .cxw-note-toolbar');
-            if (bar) bar.remove();
+            const parent = body.parentElement;
+            if (parent) {
+                let bar = parent.querySelector(':scope > .cxw-note-toolbar');
+                if (!bar) {
+                    bar = document.createElement('div');
+                    bar.className = 'cxw-note-toolbar';
+                    bar.style.cssText = 'display:flex;gap:7px;align-items:center;padding:6px 8px;background:rgba(30,41,59,.96);border-bottom:1px solid #64748b;position:relative;z-index:2;';
+                    parent.insertBefore(bar, body);
+                }
+                bar.replaceChildren();
+                const label = document.createElement('strong');
+                label.textContent = 'Бележка';
+                label.style.cssText = 'color:#fff;margin-right:auto;font-size:13px;';
+                const enable = document.createElement('button');
+                enable.type = 'button'; enable.textContent = 'Включи Widget режим';
+                const note = findCurrentWidgetNote(body);
+                enable.disabled = !note;
+                enable.title = note ? 'Преобразувай бележката в Widget' : 'Първо запази новата бележка';
+                enable.onclick = () => setWidgetMode(note, body, true);
+                bar.append(label, enable);
+            }
             body.style.padding = '';
             body.style.height = '';
             body.style.minHeight = '';
