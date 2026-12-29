@@ -127,6 +127,22 @@
             finally { button.disabled=false; }
         });
         document.body.appendChild(button);
+
+        // Reuse the original SeeNotes floating-button behavior without modifying it.
+        // The Widgets launcher has its own saved position, independent from other FABs.
+        if (typeof window.makeElementDraggable === 'function') {
+            window.makeElementDraggable(button, 'cxWidgetLauncherPosition');
+            if (!localStorage.getItem('cxWidgetLauncherPosition')) {
+                // Start at mid-left so it does not overlap the existing yellow menu FAB.
+                button.style.setProperty('left', '5px', 'important');
+                button.style.setProperty('right', 'auto', 'important');
+                button.style.setProperty('top', 'calc(50% - 23px)', 'important');
+                button.style.setProperty('bottom', 'auto', 'important');
+                button.style.setProperty('transform', 'none', 'important');
+            }
+        } else {
+            console.warn('[Widgets] Original draggable-button helper is not available.');
+        }
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
