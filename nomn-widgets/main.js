@@ -41573,7 +41573,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     }
 
     async function setWidgetMode(note, body, enabled) {
-        if (!note) { showToast('Първо запази бележката, за да добавиш Widget.'); return; }
+        if (!note || !body) { showToast('Няма активна бележка.'); return; }
+        const win = noteWindows.find(w => w && w.body === body) || activeNoteWindow;
         if (enabled) {
             const current = note.widget && typeof note.widget === 'object' ? note.widget : {};
             note.widget = { enabled: true, html: current.html || '<!doctype html><html lang="bg"><meta charset="utf-8"><body><h2>Моят Widget</h2></body></html>', width: current.width || 480, height: current.height || 400, version: 1 };
@@ -41583,13 +41584,15 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         note.datemod = Date.now();
         try {
             await writeNoteToSources(note, body);
-            originalRenderNoteWindow({
-                raw: note.notetxt, format: note.text_span, titleFormat: note.title_span,
-                color: getNoteColorCss(note.color), boardId: note.boardid,
-                id: note.id, gdid: note.gdid, datemod: note.datemod,
-                uiState: note.uiState, noteWindow: activeNoteWindow
-            }, null, activeNoteWindow, false);
-            if (enabled) renderWidgetMode(note, document.getElementById('modal-body'));
+            withNoteWindow(win, () => {
+                originalRenderNoteWindow({
+                    raw: note.notetxt, format: note.text_span, titleFormat: note.title_span,
+                    color: getNoteColorCss(note.color), boardId: note.boardid,
+                    id: note.id, gdid: note.gdid, datemod: note.datemod,
+                    uiState: note.uiState, noteWindow: win
+                }, null, win, false);
+                if (enabled) renderWidgetMode(note, win.body);
+            });
             showToast(enabled ? 'Включен е Widget режим.' : 'Върнат е режимът на обикновена бележка.');
         } catch (e) {
             console.error('[Widgets] Mode switch failed', e);
@@ -41639,46 +41642,33 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         if (!parent) return;
         const oldBar = parent.querySelector(':scope > .cxw-note-toolbar');
         if (oldBar) oldBar.remove();
-        renderWidgetFloatingControl(parent, note, body, true);
+        // Keep the note's saved size and position. Only replace the content area.
         makeWidgetFrame(body, note.widget, note.notetxt ? String(note.notetxt).split('|')[0] : 'Widget', getNoteColorCss(note.color));
-        body.style.height = 'min(68vh,680px)';
-        body.style.minHeight = '280px';
+        body.style.height = '100%';
+        body.style.minHeight = '0';
         body.dataset.cxWidgetMode = 'true';
-        body._clickListener && body.removeEventListener('click', body._clickListener, { capture: true });
         if (gen !== widgetUiGeneration) return;
     }
 
     renderNoteWindow = function(options, noteElement = null, win = activeNoteWindow, fresh = false) {
+        // Original SeeNotes owns every ordinary-note path. The bridge is a no-op unless
+        // this exact note has Widget mode enabled.
         originalRenderNoteWindow(options, noteElement, win, fresh);
-        const body = document.getElementById('modal-body');
+        const body = win && win.body ? win.body : null;
         if (!body) return;
         const note = findCurrentWidgetNote(body);
         if (note && note.widget && note.widget.enabled) renderWidgetMode(note, body);
-        else {
-            // Ordinary notes retain the original SeeNotes interface.
-            // Widget-specific controls are shown only inside notes with Widget mode enabled.
-            const parent = body.parentElement;
-            if (parent) {
-                parent.querySelector(':scope > .cxw-note-toolbar')?.remove();
-                // Normal notes keep their original toolbar; the floating menu is the only
-                // Widget entry point and offers "Включи HTML".
-                const noteWindow = body.closest('.note-window');
-                if (noteWindow) noteWindow.classList.remove('cx-widget-window');
-                body.classList.remove('cx-widget-body');
-                // Не пипаме inline width/height: те вече са приложени от оригиналния
-                // механизъм според uiState.size. Изчистването им тук обезсилва запазения размер.
-                parent.querySelector(':scope > .cxw-widget-fab-wrap')?.remove();
-            }
-            body.style.padding = '';
-            body.style.height = '';
-            body.style.minHeight = '';
-            body.style.overflow = '';
-            body.style.background = '';
-            delete body.dataset.cxWidgetMode;
-        }
     };
 
     window.CXNotesWidgetHost = Object.freeze({
+        async toggleActiveNoteMode() {
+            const win = activeNoteWindow;
+            const body = win && win.body;
+            const note = findCurrentWidgetNote(body);
+            if (!note) { showToast('Избери и запази бележка, за да смениш режима.'); return false; }
+            await setWidgetMode(note, body, !(note.widget && note.widget.enabled));
+            return true;
+        },
         listLibraryWidgets() {
             return allNotesData.filter(n => n && n.widgetLibrary === true && n.widget && n.widget.html !== undefined)
                 .map(n => ({ id: String(n.gdid || n.id), noteId: n.id, gdid: n.gdid, name: String(n.widget.name || n.notetxt || 'HTML Widget'), html: String(n.widget.html || ''), width: Number(n.widget.width) || 480, height: Number(n.widget.height) || 400 }));
