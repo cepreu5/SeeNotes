@@ -6,7 +6,6 @@
     const STORE = 'cxNotesWidgetsLab.v1';
     const catalog = [
         { id:'calculator', name:'Calculator', description:'Бързи аритметични сметки.', icon:'🧮', width:340, height:390, html: calculatorHtml() },
-        { id:'quick-note', name:'Quick Note', description:'Самостоятелен временен бележник.', icon:'📝', width:360, height:330, html: quickNoteHtml() },
         { id:'html-custom', name:'HTML Widget', description:'Собствен HTML/CSS/JavaScript в изолиран прозорец.', icon:'</>', width:480, height:400, custom:true }
     ];
     function calculatorHtml() {
@@ -27,11 +26,6 @@
         if(v==='C')expr='';else if(v==='back')expr=expr.slice(0,-1);else if(v==='='){try{if(!/^[0-9+*/(). %\-]+$/.test(expr))throw 0;const n=Function('"use strict";return ('+expr+')')();if(!Number.isFinite(n))throw 0;expr=String(Number(n.toFixed(10)));}catch(_){expr='Error';}}
         else if(expr==='Error')expr=v;else expr+=v;s.textContent=expr||'0';});
         </script></html>`;
-    }
-    function quickNoteHtml() {
-        return `<!doctype html><html lang="bg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-        body{margin:0;padding:14px;background:#111827;color:#e5e7eb;font:14px system-ui}textarea{width:100%;height:230px;resize:vertical;background:#1f2937;color:#fff;border:1px solid #475569;border-radius:10px;padding:12px;font:14px system-ui}
-        p{color:#94a3b8;margin:0 0 10px}</style><p>Временна бележка за тази сесия на Widget.</p><textarea placeholder="Запиши нещо..."></textarea></html>`;
     }
     function readCustom() {
         const raw = localStorage.getItem(STORE);
