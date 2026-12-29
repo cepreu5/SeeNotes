@@ -41876,10 +41876,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             return;
         }
         const note = findNote(modalBodyElem);
-        // Моливът редактира HTML-а, когато бележката има widget част и тя е
-        // включена; изключената част не пречи на обикновената редакция на текста.
-        if (isWidgetEnabled(note)) {
-            openWidgetEditor(note, windowForBody(modalBodyElem));
+        const win = windowForBody(modalBodyElem);
+        // Редактиране следва прегледа: показва ли се текстът — стандартен
+        // текстов редактор; показва ли се HTML резултатът — редактор за код.
+        const showingText = !!(win && win._cxWidgetShowText &&
+            win._cxWidgetTextFor === String(note && (note.gdid || note.id)));
+        if (isWidgetEnabled(note) && !showingText) {
+            openWidgetEditor(note, win);
             return;
         }
         originalEnableNoteEditing(modalBodyElem, charIndex, clickAnchor);
