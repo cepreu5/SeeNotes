@@ -81,10 +81,22 @@
         root.innerHTML=`<div class="cxw-head"><div><strong>Widgets</strong><small>Експериментална библиотека</small></div><button type="button" data-close aria-label="Затвори">×</button></div>
         <div class="cxw-list">${catalog.map(x=>`<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${x.name}</b><small>${x.description}</small></div><button type="button" data-open="${x.id}">Отвори</button></article>`).join('')}
         ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button><button type="button" data-edit="${x.id}" aria-label="Редактирай ${escapeText(x.name)}">✎</button><button type="button" data-delete="${x.id}" aria-label="Изтрий ${escapeText(x.name)}">×</button></article>`).join('')}</div>
-        <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-help>За Widgets</button></div>
+        <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-mode>Note ↔ Widget</button><button type="button" data-help>За Widgets</button></div>
         <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Персоналните Widgets се пазят като специални бележки.</p>`;
         root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
         root.querySelector('[data-add]').onclick=openCustomEditor;
+        root.querySelector('[data-mode]').onclick=async()=>{
+            const host=hostApi();
+            if(!host || typeof host.toggleActiveNoteMode!=='function'){
+                alert('Widget режимът още не е готов. Презареди SeeNotes и опитай отново.');
+                return;
+            }
+            const modeButton=root.querySelector('[data-mode]');
+            modeButton.disabled=true;
+            try { await host.toggleActiveNoteMode(); }
+            catch(e) { console.error('[Widgets] Mode toggle failed',e); alert('Смяната на режима не успя: '+(e.message||e)); }
+            finally { modeButton.disabled=false; }
+        };
         root.querySelector('[data-help]').onclick=()=>alert('Персоналните HTML Widgets се съхраняват като специални бележки чрез избрания в Настройки източник за запис.');
         root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
             const item=catalog.find(x=>x.id===b.dataset.open);
@@ -115,16 +127,11 @@
         const button=document.createElement('button');button.id='cx-widget-launcher';button.type='button';button.title='Widgets';button.textContent='▦';
         button.title='Направи активната бележка Widget / Направи активния Widget обикновена бележка';
         button.setAttribute('aria-label',button.title);
-        button.addEventListener('click',async()=>{
-            const host=window.CXNotesWidgetHost;
-            if(!host || typeof host.toggleActiveNoteMode!=='function'){
-                alert('Widget режимът още не е готов. Презареди SeeNotes и опитай отново.');
-                return;
-            }
-            button.disabled=true;
-            try { await host.toggleActiveNoteMode(); }
-            catch(e) { console.error('[Widgets] Mode toggle failed',e); alert('Смяната на режима не успя: '+(e.message||e)); }
-            finally { button.disabled=false; }
+        // The launcher keeps its original primary action: open/close the Widgets panel.
+        // Note ↔ Widget conversion remains available as an explicit action inside that panel.
+        button.addEventListener('click',()=>{
+            const panel=document.getElementById('cx-widget-manager');
+            if(panel) panel.classList.toggle('is-open');
         });
         document.body.appendChild(button);
 
