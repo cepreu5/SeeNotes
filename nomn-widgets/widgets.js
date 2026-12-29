@@ -63,14 +63,29 @@
             const items=readCustom();
             let item;
             if (existingItem) {
-                item = items.find(x=>x.id===existingItem.id);
-                if (!item) { alert('Този Widget вече не съществува.'); close(); render(); return; }
+                const existingId = String(existingItem.id || '');
+                item = items.find(x=>String(x.id || '')===existingId);
+                // Възможно е каталогът в localStorage да е бил презаписан между
+                // отварянето на редактора и натискането на Save (друг прозорец/таб).
+                // В такъв случай възстановяваме редактирания запис, вместо да губим промените.
+                if (!item) {
+                    item = { ...existingItem, id: existingId || ('custom-'+Date.now()) };
+                    items.push(item);
+                }
                 item.name = name; item.html = html;
             } else {
                 item = {id:'custom-'+Date.now(),name,html,width:480,height:400};
                 items.push(item);
             }
-            writeCustom(items);close();openItem(item);render();
+            try {
+                writeCustom(items);
+                close();
+                openItem(item);
+                render();
+            } catch (e) {
+                console.error('[Widgets] Could not save custom widget', e);
+                alert('Записът не успя. Провери свободното място в браузъра и опитай отново.');
+            }
         };
     }
     function render() {
