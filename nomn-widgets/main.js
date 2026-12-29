@@ -41665,19 +41665,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 const noteWindow = body.closest('.note-window');
                 if (noteWindow) noteWindow.classList.remove('cx-widget-window');
                 body.classList.remove('cx-widget-body');
-                if (noteWindow) {
-                    const box = noteWindow.querySelector('.modal-content-box');
-                    if (box) {
-                        box.style.width = '';
-                        box.style.maxWidth = '';
-                        box.style.height = '';
-                        box.style.maxHeight = '';
-                        box.style.display = '';
-                        box.style.flexDirection = '';
-                        box.style.overflow = '';
-                    }
-                }
-                renderWidgetFloatingControl(parent, note, body, false);
+                // Не пипаме inline width/height: те вече са приложени от оригиналния
+                // механизъм според uiState.size. Изчистването им тук обезсилва запазения размер.
+                parent.querySelector(':scope > .cxw-widget-fab-wrap')?.remove();
             }
             body.style.padding = '';
             body.style.height = '';
