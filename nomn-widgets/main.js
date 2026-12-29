@@ -41660,11 +41660,30 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             const parent = body.parentElement;
             if (parent) {
                 parent.querySelector(':scope > .cxw-note-toolbar')?.remove();
-                parent.querySelector(':scope > .cxw-widget-fab-wrap')?.remove();
+                // Normal notes keep their original toolbar; the floating menu is the only
+                // Widget entry point and offers "Включи HTML".
+                const noteWindow = body.closest('.note-window');
+                if (noteWindow) noteWindow.classList.remove('cx-widget-window');
+                body.classList.remove('cx-widget-body');
+                if (noteWindow) {
+                    const box = noteWindow.querySelector('.modal-content-box');
+                    if (box) {
+                        box.style.width = '';
+                        box.style.maxWidth = '';
+                        box.style.height = '';
+                        box.style.maxHeight = '';
+                        box.style.display = '';
+                        box.style.flexDirection = '';
+                        box.style.overflow = '';
+                    }
+                }
+                renderWidgetFloatingControl(parent, note, body, false);
             }
             body.style.padding = '';
             body.style.height = '';
             body.style.minHeight = '';
+            body.style.overflow = '';
+            body.style.background = '';
             delete body.dataset.cxWidgetMode;
         }
     };
