@@ -1,4 +1,5 @@
 name: Deploy SeeNotes Widgets Lab to GitHub Pages
+# Pages deployment is authorized from cx-notes; app files are checked out from widgets-lab.
 
 on:
   push:
