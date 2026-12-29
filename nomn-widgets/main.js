@@ -41506,9 +41506,140 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
 
 /* === SeeNotes Widgets host bridge: keep this entire integration block together. === */
 (function installSeeNotesWidgetHost() {
-    // This bridge is deliberately kept in one block at the end of main.js.
-    // It is the only integration point that knows about the private note-window
-    // implementation. widgets.js talks only to this public, stable interface.
+    // Stable integration boundary for widgets.js. Widget data lives on the note object,
+    // so the normal Drive/local-folder/IndexedDB persistence path remains authoritative.
+    const originalRenderNoteWindow = renderNoteWindow;
+    let widgetUiGeneration = 0;
+
+    function findCurrentWidgetNote(body) {
+        if (!body) return null;
+        return findNoteByGdidId(body.dataset.gdid, body.dataset.id);
+    }
+
+    function makeWidgetFrame(body, widget, title) {
+        body.replaceChildren();
+        body.style.padding = '0';
+        body.style.overflow = 'hidden';
+        const frame = document.createElement('iframe');
+        frame.className = 'cx-widget-frame';
+        frame.title = String(title || 'Widget');
+        frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.style.cssText = 'display:block;width:100%;height:100%;min-height:320px;border:0;background:#fff;';
+        frame.srcdoc = String(widget.html || '<!doctype html><meta charset="utf-8"><p>Empty widget</p>');
+        body.appendChild(frame);
+    }
+
+    function openWidgetEditor(note, body) {
+        const overlay = document.createElement('div');
+        overlay.className = 'cxw-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:1000000;display:flex;align-items:center;justify-content:center;background:#000b;padding:12px;';
+        const current = note.widget && typeof note.widget === 'object' ? note.widget : {};
+        overlay.innerHTML = '<section class="cxw-dialog" style="width:min(900px,96vw);height:min(85vh,760px);display:flex;flex-direction:column;background:#202632;color:#fff;border-radius:12px;padding:14px;gap:10px"><header style="display:flex;justify-content:space-between;align-items:center"><strong>Редактор на Widget</strong><button type="button" data-close>×</button></header><label style="display:flex;flex-direction:column;gap:5px">HTML / CSS / JavaScript<textarea data-html spellcheck="false" style="flex:1;min-height:0;width:100%;resize:none;font:13px/1.45 monospace;padding:10px;box-sizing:border-box"></textarea></label><footer style="display:flex;justify-content:flex-end;gap:8px"><button type="button" data-cancel>Отказ</button><button type="button" data-save>Запази</button></footer></section>';
+        document.body.appendChild(overlay);
+        const area = overlay.querySelector('[data-html]');
+        area.value = String(current.html || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
+        const close = () => overlay.remove();
+        overlay.querySelector('[data-close]').onclick = close;
+        overlay.querySelector('[data-cancel]').onclick = close;
+        overlay.querySelector('[data-save]').onclick = async () => {
+            const html = area.value;
+            if (!html.trim()) { showToast('HTML съдържанието не може да е празно.'); return; }
+            note.widget = { enabled: true, html, width: current.width || 480, height: current.height || 400, version: 1 };
+            note.datemod = Date.now();
+            try {
+                await writeNoteToSources(note, body);
+                close();
+                const win = activeNoteWindow;
+                originalRenderNoteWindow({
+                    raw: note.notetxt, format: note.text_span, titleFormat: note.title_span,
+                    color: getNoteColorCss(note.color), boardId: note.boardid,
+                    id: note.id, gdid: note.gdid, datemod: note.datemod,
+                    uiState: note.uiState, noteWindow: win
+                }, null, win, false);
+                renderWidgetMode(note, document.getElementById('modal-body'));
+                showToast('Widget е запазен.');
+            } catch (e) {
+                console.error('[Widgets] Save failed', e);
+                showToast('Грешка при запис на Widget.');
+            }
+        };
+        area.focus();
+    }
+
+    async function setWidgetMode(note, body, enabled) {
+        if (!note) { showToast('Първо запази бележката, за да добавиш Widget.'); return; }
+        if (enabled) {
+            const current = note.widget && typeof note.widget === 'object' ? note.widget : {};
+            note.widget = { enabled: true, html: current.html || '<!doctype html><html lang="bg"><meta charset="utf-8"><body><h2>Моят Widget</h2></body></html>', width: current.width || 480, height: current.height || 400, version: 1 };
+        } else if (note.widget) {
+            note.widget.enabled = false;
+        }
+        note.datemod = Date.now();
+        try {
+            await writeNoteToSources(note, body);
+            originalRenderNoteWindow({
+                raw: note.notetxt, format: note.text_span, titleFormat: note.title_span,
+                color: getNoteColorCss(note.color), boardId: note.boardid,
+                id: note.id, gdid: note.gdid, datemod: note.datemod,
+                uiState: note.uiState, noteWindow: activeNoteWindow
+            }, null, activeNoteWindow, false);
+            if (enabled) renderWidgetMode(note, document.getElementById('modal-body'));
+            showToast(enabled ? 'Включен е Widget режим.' : 'Върнат е режимът на обикновена бележка.');
+        } catch (e) {
+            console.error('[Widgets] Mode switch failed', e);
+            showToast('Грешка при смяна на режима.');
+        }
+    }
+
+    function renderWidgetMode(note, body) {
+        if (!note || !body || !note.widget || !note.widget.enabled) return;
+        const gen = ++widgetUiGeneration;
+        const parent = body.parentElement;
+        if (!parent) return;
+        let bar = parent.querySelector(':scope > .cxw-note-toolbar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'cxw-note-toolbar';
+            bar.style.cssText = 'display:flex;gap:7px;align-items:center;padding:6px 8px;background:rgba(30,41,59,.96);border-bottom:1px solid #64748b;position:relative;z-index:2;';
+            parent.insertBefore(bar, body);
+        }
+        bar.replaceChildren();
+        const label = document.createElement('strong');
+        label.textContent = 'Widget';
+        label.style.cssText = 'color:#fff;margin-right:auto;font-size:13px;';
+        const edit = document.createElement('button');
+        edit.type = 'button'; edit.textContent = 'Редактирай HTML';
+        const normal = document.createElement('button');
+        normal.type = 'button'; normal.textContent = 'Обикновена бележка';
+        edit.onclick = () => openWidgetEditor(note, body);
+        normal.onclick = () => setWidgetMode(note, body, false);
+        bar.append(label, edit, normal);
+        makeWidgetFrame(body, note.widget, note.notetxt ? String(note.notetxt).split('|')[0] : 'Widget');
+        body.style.height = 'min(65vh,600px)';
+        body.style.minHeight = '320px';
+        body.dataset.cxWidgetMode = 'true';
+        // Prevent the ordinary click-to-edit handler from treating the widget surface as note text.
+        body._clickListener && body.removeEventListener('click', body._clickListener, { capture: true });
+        if (gen !== widgetUiGeneration) return;
+    }
+
+    renderNoteWindow = function(options, noteElement = null, win = activeNoteWindow, fresh = false) {
+        originalRenderNoteWindow(options, noteElement, win, fresh);
+        const body = document.getElementById('modal-body');
+        if (!body) return;
+        const note = findCurrentWidgetNote(body);
+        if (note && note.widget && note.widget.enabled) renderWidgetMode(note, body);
+        else {
+            const bar = body.parentElement && body.parentElement.querySelector(':scope > .cxw-note-toolbar');
+            if (bar) bar.remove();
+            body.style.padding = '';
+            body.style.height = '';
+            body.style.minHeight = '';
+            delete body.dataset.cxWidgetMode;
+        }
+    };
+
     window.CXNotesWidgetHost = Object.freeze({
         openWindow(title, html, options = {}) {
             if (typeof showModal !== 'function' || typeof createNoteWindow !== 'function') {
