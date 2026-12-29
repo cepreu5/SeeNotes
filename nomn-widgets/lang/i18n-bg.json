@@ -817,5 +817,6 @@
   "widgetSaveHtml": "Запази HTML кода",
   "widgetSaveOnClose": "Да запазя ли промените в HTML кода?",
   "widgetDeleteToTrashConfirm": "Да преместя ли widget-бележката „{name}“ в кошчето?",
-  "widgetDebugJsonTitle": "Покажи JSON на бележката"
+  "widgetDebugJsonTitle": "Покажи JSON на бележката",
+  "widgetHideButtons": "Скрий бутоните при отваряне"
 }

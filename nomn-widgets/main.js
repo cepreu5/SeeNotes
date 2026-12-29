@@ -41560,6 +41560,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     function clearWidgetWindowState(win) {
         if (!win || !win.body) return;
         win.el.classList.remove('cx-widget-window');
+        win.el.classList.remove('cx-widget-hide-buttons');
         win.body.classList.remove('cx-widget-body');
         delete win.body.dataset.cxWidgetMode;
         delete win.body.dataset.cxWidgetEphemeral;
@@ -41581,6 +41582,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win._cxWidgetCloseHandler;
         delete win._cxWidgetEditorSave;
         delete win._cxWidgetEditorArea;
+        delete win._cxWidgetEditorHideButtons;
         delete win._cxWidgetEditorNote;
         if (win._cxWidgetSaveBtn) win._cxWidgetSaveBtn.style.display = 'none';
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
@@ -41677,7 +41679,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (editingHtml && win._cxWidgetEditorSave && win._cxWidgetEditorArea) {
                 const area = win._cxWidgetEditorArea;
                 const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
-                if (area.value !== initial && confirm(_('widgetSaveOnClose'))) {
+                const hideChanged = win._cxWidgetEditorHideButtons &&
+                    win._cxWidgetEditorHideButtons.checked !== ((widgetOf(note) || {}).hideButtons === true);
+                if ((area.value !== initial || hideChanged) && confirm(_('widgetSaveOnClose'))) {
                     if (!(await win._cxWidgetEditorSave())) return;
                 } else {
                     rerenderNote(note, win);
@@ -41695,6 +41699,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         if (!note || !body || !isWidgetEnabled(note) || note.pass === true) return;
         const win = windowForBody(body);
         markWidgetWindow(win, body);
+        // „Скрий бутоните“: ключ в widget записа; важи само за HTML резултата.
+        if (widgetOf(note).hideButtons === true) win.el.classList.add('cx-widget-hide-buttons');
         makeWidgetFrame(body, widgetOf(note), noteTitle(note), getNoteColorCss(note.color));
     }
     function rerenderNote(note, win) {
@@ -41742,6 +41748,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         area.value = String((widgetOf(note) || {}).html || defaultWidgetHtml());
         htmlLabel.appendChild(area);
         editor.append(htmlLabel);
+        const hideLabel = document.createElement('label');
+        hideLabel.className = 'cx-widget-hide-option';
+        const hideCheckbox = document.createElement('input');
+        hideCheckbox.type = 'checkbox';
+        hideCheckbox.checked = (widgetOf(note) || {}).hideButtons === true;
+        hideLabel.append(hideCheckbox, document.createTextNode(_('widgetHideButtons')));
+        editor.append(hideLabel);
         body.appendChild(editor);
         ensureWidgetHeaderButton(win, note);
         win._cxWidgetEditorNote = note;
@@ -41763,6 +41776,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 version: (Number(current.version) || 0) + 1
             };
             delete note.widget.name;
+            if (hideCheckbox.checked) note.widget.hideButtons = true;
+            else delete note.widget.hideButtons;
             note.datemod = Date.now();
             note.version = (Number(note.version) || 0) + 1;
             saveBtn.disabled = true;
@@ -41815,6 +41830,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
         win._cxWidgetEditorSave = save;
         win._cxWidgetEditorArea = area;
+        win._cxWidgetEditorHideButtons = hideCheckbox;
         editor.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
