@@ -42059,6 +42059,20 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             }
             ensureWidgetHeaderButton(win, note);
             ensureWidgetCloseHandler(win, note);
+            // Стрелката »/« за скрол на хедъра първоначално се мери преди
+            // лентата да е легнала и излиза по-нагоре; прецентрира се след
+            // рендера, без да се чака първо кликване.
+            const recenterArrows = () => {
+                if (!win.box) return;
+                const bar = win.box.querySelector('.modal-header-toolbar');
+                const btn = bar ? bar.querySelector('.modal-header-buttons button') : null;
+                if (!bar || !btn) return;
+                const br = btn.getBoundingClientRect();
+                const pr = bar.getBoundingClientRect();
+                if (br.height > 0) bar.style.setProperty('--hdr-btn-cy', ((br.top + br.height / 2) - pr.top) + 'px');
+            };
+            requestAnimationFrame(recenterArrows);
+            setTimeout(recenterArrows, 350);
             if (!win._cxWidgetShowText) renderWidgetMode(note, win.body);
         }
     };

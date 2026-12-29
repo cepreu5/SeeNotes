@@ -7607,6 +7607,7 @@ header.title-hidden>div:first-child {
 .cx-widget-editor .cx-widget-hide-option input { width: auto; }
 .cx-widget-editor .cx-widget-board-option {
     display: flex; flex-direction: row; align-items: center; gap: 14px; font-size: 13px;
+    margin-top: -6px;
 }
 .cx-widget-editor .cx-widget-board-option label {
     flex-direction: row; align-items: center; gap: 6px; cursor: pointer;
