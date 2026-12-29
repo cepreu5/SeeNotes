@@ -41910,6 +41910,27 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             } else if (!has && badge) {
                 badge.remove();
             }
+            // {} като на часовника и миникалендара: отваря записа в debug
+            // режим (JSON). Само при включен debug флаг, както при тях.
+            let debugBtn = card.querySelector(':scope > .cx-widget-debug-json');
+            const showDebug = has && typeof debug !== 'undefined' && debug &&
+                typeof card._showNoteDebugJson === 'function';
+            if (showDebug && !debugBtn) {
+                debugBtn = document.createElement('button');
+                debugBtn.type = 'button';
+                debugBtn.className = 'note-debug-json-btn cx-widget-debug-json';
+                debugBtn.textContent = '{}';
+                debugBtn.title = _('widgetDebugJsonTitle');
+                debugBtn.setAttribute('aria-label', debugBtn.title);
+                debugBtn.addEventListener('click', event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    card._showNoteDebugJson();
+                });
+                card.appendChild(debugBtn);
+            } else if (!showDebug && debugBtn) {
+                debugBtn.remove();
+            }
             const showHtml = has && isWidgetEnabled(note) && note.pass !== true;
             let frame = card.querySelector(':scope > .cx-widget-card-frame');
             const wrapper = card.querySelector(':scope > .note-content-wrapper');

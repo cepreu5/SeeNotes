@@ -7601,4 +7601,10 @@ header.title-hidden>div:first-child {
     border: 0; border-radius: inherit; pointer-events: none;
 }
 .cx-widget-header-btn { font-size: 15px; }
+/* {} debug бутон на widget картата: долу вдясно, до 🧩 маркера. */
+.cx-widget-debug-json {
+    position: absolute; bottom: 6px; right: 40px; z-index: 30;
+    height: 28px; min-width: 28px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+}
 .cxw-item button[data-board] { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
