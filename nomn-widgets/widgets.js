@@ -37,8 +37,13 @@
             alert('Widget Engine още не е готов. Презареди SeeNotes и опитай отново.');
             return;
         }
-        try { host.openWindow(item.name, item.html, { width:item.width, height:item.height }); }
-        catch (e) { console.error('[Widgets]',e); alert('Widget не можа да бъде отворен: '+e.message); }
+        try {
+            if (item && item.noteId !== undefined && typeof host.openLibraryWidget === 'function') {
+                host.openLibraryWidget(item.id);
+            } else {
+                host.openWindow(item.name, item.html, { width:item.width, height:item.height });
+            }
+        } catch (e) { console.error('[Widgets]',e); alert('Widget не можа да бъде отворен: '+e.message); }
     }
     function openCustomEditor(existingItem = null) {
         const overlay=document.createElement('div');overlay.className='cxw-overlay';
