@@ -786,7 +786,7 @@
   "widgetDelete": "Delete",
   "widgetAddHtml": "New widget note",
   "widgetAbout": "About Widgets",
-  "widgetAboutText": "A widget is a note that shows a small program instead of text — for example a clock, a calendar or a currency rate. You create it from this panel and it first stays here only; the “To board” button puts it on the open board, where it looks like an ordinary note. The panel shows widgets that are not on a board, and the “Show all” checkbox also shows those already on a board. An ordinary note cannot become a widget, nor a widget an ordinary note.",
+  "widgetAboutText": "A widget is a note that shows a small program instead of text — for example a clock, a calendar or a currency rate. You create it from this panel and it first stays here only; the “To board” button puts it on the open board, where it looks like an ordinary note. The panel shows widgets that are not on a board, and the “Show all” checkbox also shows those already on a board.",
   "widgetPanelFoot": "Widgets run separately and have no access to your other notes. You can tell them by the 🧩 sign.",
   "widgetNotReady": "The Widget system is not ready yet. Reload SeeNotes and try again.",
   "widgetOpenError": "The Widget could not be opened:",
