@@ -41591,7 +41591,14 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                     id: note.id, gdid: note.gdid, datemod: note.datemod,
                     uiState: note.uiState, noteWindow: win
                 }, null, win, false);
-                if (enabled) renderWidgetMode(note, win.body);
+                if (enabled) {
+                    renderWidgetMode(note, win.body);
+                } else if (win && win._cxWidgetOriginalBodyStyle !== undefined) {
+                    if (win._cxWidgetOriginalBodyStyle) win.body.setAttribute('style', win._cxWidgetOriginalBodyStyle);
+                    else win.body.removeAttribute('style');
+                    delete win._cxWidgetOriginalBodyStyle;
+                    delete win.body.dataset.cxWidgetMode;
+                }
             });
             showToast(enabled ? 'Включен е Widget режим.' : 'Върнат е режимът на обикновена бележка.');
         } catch (e) {
@@ -41640,6 +41647,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         const gen = ++widgetUiGeneration;
         const parent = body.parentElement;
         if (!parent) return;
+        const win = noteWindows.find(w => w && w.body === body) || activeNoteWindow;
+        if (win && !win._cxWidgetOriginalBodyStyle) {
+            win._cxWidgetOriginalBodyStyle = body.getAttribute('style') || '';
+        }
         const oldBar = parent.querySelector(':scope > .cxw-note-toolbar');
         if (oldBar) oldBar.remove();
         // Keep the note's saved size and position. Only replace the content area.
