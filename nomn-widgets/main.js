@@ -41517,7 +41517,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             const safeTitle = String(title || 'Widget').slice(0, 100);
             showModal({
                 raw: safeTitle,
-                color: options.color || getDefaultNoteBgValue(),
+                color: options.color || hexToColorInt('#FFB347'),
                 fontSize: 14,
                 width: options.width || 420,
                 height: options.height || 320
