@@ -3,7 +3,6 @@
  */
 (function () {
     'use strict';
-    const STORE = 'cxNotesWidgetsLab.v1';
     const catalog = [
         { id:'calculator', name:'Calculator', description:'Бързи аритметични сметки.', icon:'🧮', width:340, height:390, html: calculatorHtml() },
         { id:'html-custom', name:'HTML Widget', description:'Собствен HTML/CSS/JavaScript в изолиран прозорец.', icon:'</>', width:480, height:400, custom:true }
@@ -27,12 +26,11 @@
         else if(expr==='Error')expr=v;else expr+=v;s.textContent=expr||'0';});
         </script></html>`;
     }
+    function hostApi() { return window.CXNotesWidgetHost || null; }
     function readCustom() {
-        const raw = localStorage.getItem(STORE);
-        try { const data = raw ? JSON.parse(raw) : {}; return Array.isArray(data.custom) ? data.custom : []; }
-        catch (_) { return []; }
+        const host = hostApi();
+        return host && typeof host.listLibraryWidgets === 'function' ? host.listLibraryWidgets() : [];
     }
-    function writeCustom(items) { localStorage.setItem(STORE, JSON.stringify({ custom:items })); }
     function openItem(item) {
         const host = window.CXNotesWidgetHost;
         if (!host || typeof host.openWindow !== 'function') {
@@ -56,39 +54,27 @@
         }
         const close=()=>overlay.remove();
         overlay.querySelector('[data-close]').onclick=close;overlay.querySelector('[data-cancel]').onclick=close;
-        overlay.querySelector('[data-save]').onclick=()=>{
-            const name=overlay.querySelector('[data-name]').value.trim()||'My HTML Widget';
-            const html=overlay.querySelector('[data-html]').value.trim();
-            if(!html){alert('Въведи HTML съдържание.');return;}
-            const items=readCustom();
-            let item;
-            if (existingItem) {
-                const existingId = String(existingItem.id || '');
-                item = items.find(x=>String(x.id || '')===existingId);
-                // Възможно е каталогът в localStorage да е бил презаписан между
-                // отварянето на редактора и натискането на Save (друг прозорец/таб).
-                // В такъв случай възстановяваме редактирания запис, вместо да губим промените.
-                if (!item) {
-                    item = { ...existingItem, id: existingId || ('custom-'+Date.now()) };
-                    items.push(item);
-                }
-                item.name = name; item.html = html;
-            } else {
-                item = {id:'custom-'+Date.now(),name,html,width:480,height:400};
-                items.push(item);
-            }
+        overlay.querySelector('[data-save]').onclick=async()=>{
+            const name=overlay.querySelector('[data-name]').value.trim()||'HTML Widget';
+            const html=overlay.querySelector('[data-html]').value;
+            if(!html.trim()){alert('Въведи HTML съдържание.');return;}
+            const host=hostApi();
+            if(!host || typeof host.saveLibraryWidget!=='function'){alert('Системата за запис на бележки още не е готова.');return;}
+            const saveButton=overlay.querySelector('[data-save]');
+            saveButton.disabled=true;
             try {
-                writeCustom(items);
+                const item=await host.saveLibraryWidget({name,html,width:existingItem?.width,height:existingItem?.height},existingItem?.id);
                 close();
                 openItem(item);
-                render();
-            } catch (e) {
-                console.error('[Widgets] Could not save custom widget', e);
-                alert('Записът не успя. Провери свободното място в браузъра и опитай отново.');
+                await render();
+            } catch(e) {
+                console.error('[Widgets] Could not save widget note',e);
+                alert('Записът не успя: '+(e.message||e));
+                saveButton.disabled=false;
             }
         };
     }
-    function render() {
+    async function render() {
         let root=document.getElementById('cx-widget-manager');
         if(!root){root=document.createElement('aside');root.id='cx-widget-manager';root.className='cxw-manager';document.body.appendChild(root);}
         const custom=readCustom();
@@ -96,10 +82,10 @@
         <div class="cxw-list">${catalog.map(x=>`<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${x.name}</b><small>${x.description}</small></div><button type="button" data-open="${x.id}">Отвори</button></article>`).join('')}
         ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button><button type="button" data-edit="${x.id}" aria-label="Редактирай ${escapeText(x.name)}">✎</button><button type="button" data-delete="${x.id}" aria-label="Изтрий ${escapeText(x.name)}">×</button></article>`).join('')}</div>
         <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-help>За Widgets</button></div>
-        <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Данните от тази лабораторна версия се пазят локално в браузъра.</p>`;
+        <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Персоналните Widgets се пазят като специални бележки.</p>`;
         root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
         root.querySelector('[data-add]').onclick=openCustomEditor;
-        root.querySelector('[data-help]').onclick=()=>alert('Това е първа експериментална версия. Засега Widgets са отделни прозорци, а персоналните HTML шаблони се пазят локално.');
+        root.querySelector('[data-help]').onclick=()=>alert('Персоналните HTML Widgets се съхраняват като специални бележки чрез избрания в Настройки източник за запис.');
         root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
             const item=catalog.find(x=>x.id===b.dataset.open);
             root.classList.remove('is-open');
@@ -117,15 +103,17 @@
         root.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
             const item=custom.find(x=>x.id===b.dataset.delete);
             if(!item || !confirm('Да изтрия ли Widget „'+item.name+'“?')) return;
-            writeCustom(readCustom().filter(x=>x.id!==item.id));
-            render();
+            const host=hostApi();
+            if(!host || typeof host.deleteLibraryWidget!=='function') return;
+            b.disabled=true;
+            host.deleteLibraryWidget(item.id).then(()=>render()).catch(e=>{b.disabled=false;alert('Изтриването не успя: '+(e.message||e));});
         });
     }
     function escapeText(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
     function init() {
         render();
         const button=document.createElement('button');button.id='cx-widget-launcher';button.type='button';button.title='Widgets';button.textContent='▦';
-        button.addEventListener('click',()=>document.getElementById('cx-widget-manager').classList.toggle('is-open'));
+        button.addEventListener('click',async()=>{const root=document.getElementById('cx-widget-manager');if(root.classList.contains('is-open'))root.classList.remove('is-open');else{await render();root.classList.add('is-open');}});
         document.body.appendChild(button);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
