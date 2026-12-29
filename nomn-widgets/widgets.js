@@ -36,11 +36,19 @@
         console.error('[Widgets]', e);
         alert(t('widgetOpenError') + ' ' + ((e && e.message) || e));
     }
-    function openCatalogItem(item) {
+    async function openCatalogItem(item) {
         const host = hostApi();
         if (!host) { alert(t('widgetNotReady')); return; }
-        try { host.openWindow(t('widgetCalculatorName'), item.html, { width: item.width, height: item.height }); }
-        catch (e) { fail(e); }
+        try {
+            // Каталогът е само шаблон: при първо отваряне се създава собствена
+            // widget-бележка с този код, после се отваря тя — редактира се и
+            // мястото/размерът ѝ се записват като при всеки widget.
+            const existing = host.listWidgetNotes().find(x => x.catalogId === item.id);
+            if (existing) host.openWidgetNote(existing.id);
+            else await host.createWidgetNote({ catalogId: item.id,
+                name: t('widgetCalculatorName'), html: item.html,
+                width: item.width, height: item.height, openOnly: true });
+        } catch (e) { fail(e); }
     }
     function itemSubtitle(x) {
         const where = x.inBoard

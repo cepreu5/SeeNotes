@@ -42232,7 +42232,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             id: String(note.gdid || note.id), noteId: note.id, gdid: note.gdid,
             name: noteTitle(note), html: String(widget.html || ''),
             width: Number(widget.width) || 480, height: Number(widget.height) || 400,
-            enabled: !!widget.enabled, inBoard, boardName: inBoard ? boardNameOf(note) : ''
+            enabled: !!widget.enabled, catalogId: widget.catalogId || null,
+            inBoard, boardName: inBoard ? boardNameOf(note) : ''
         };
     }
 
@@ -42325,7 +42326,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         },
         // Нов widget = нова обикновена бележка с widget част, извън борд, докато
         // не бъде добавена изрично в борд от панела.
-        async createWidgetNote() {
+        async createWidgetNote(template = null) {
             const now = Date.now();
             let maxId = Number(noteId) || 0;
             let maxOrd = Number(noteNumord) || 0;
@@ -42338,12 +42339,17 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             const note = {
                 alarm_type: -1, boardid: HIDDEN_WIDGET_BOARD, calendarDate: 0,
                 color: hexToColorInt(DEFAULT_WIDGET_COLOR), date: now, datemod: now,
-                eventId: 0, gdid: String(noteId), id: noteId, notetxt: _('widgetNewName'),
+                eventId: 0, gdid: String(noteId), id: noteId, notetxt: template && template.name ? String(template.name).slice(0, 100) : _('widgetNewName'),
                 numord: noteNumord, pass: false, sellist: 0, status: 0,
                 text_span: '', title_span: '', timer: 0, timer_type: -1,
                 timer_val: 1, type: 0, version: 1,
-                widget: { enabled: true, html: defaultWidgetHtml(),
-                    width: 480, height: 400, version: 1 }
+                widget: { enabled: true,
+                    html: template && template.html ? template.html : defaultWidgetHtml(),
+                    width: Number(template && template.width) || 480,
+                    height: Number(template && template.height) || 400, version: 1,
+                    ...(template && template.catalogId ? { catalogId: template.catalogId } : {}) },
+                ...(template && template.width && template.height
+                    ? { uiState: { size: { w: Number(template.width), h: Number(template.height) } } } : {})
             };
             allNotesData.push(note);
             try {
@@ -42353,7 +42359,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 throw e;
             }
             notifyWidgetsChanged();
-            this.editWidgetNote(note.gdid);
+            if (template && template.openOnly) this.openWidgetNote(note.gdid);
+            else this.editWidgetNote(note.gdid);
             return widgetItem(note);
         },
         editWidgetNote(id) {
