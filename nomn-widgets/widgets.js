@@ -113,7 +113,19 @@
     function init() {
         render();
         const button=document.createElement('button');button.id='cx-widget-launcher';button.type='button';button.title='Widgets';button.textContent='▦';
-        button.addEventListener('click',async()=>{const root=document.getElementById('cx-widget-manager');if(root.classList.contains('is-open'))root.classList.remove('is-open');else{await render();root.classList.add('is-open');}});
+        button.title='Направи активната бележка Widget / Направи активния Widget обикновена бележка';
+        button.setAttribute('aria-label',button.title);
+        button.addEventListener('click',async()=>{
+            const host=window.CXNotesWidgetHost;
+            if(!host || typeof host.toggleActiveNoteMode!=='function'){
+                alert('Widget режимът още не е готов. Презареди SeeNotes и опитай отново.');
+                return;
+            }
+            button.disabled=true;
+            try { await host.toggleActiveNoteMode(); }
+            catch(e) { console.error('[Widgets] Mode toggle failed',e); alert('Смяната на режима не успя: '+(e.message||e)); }
+            finally { button.disabled=false; }
+        });
         document.body.appendChild(button);
     }
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
