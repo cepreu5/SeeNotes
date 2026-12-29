@@ -41597,34 +41597,53 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
     }
 
+    function renderWidgetFloatingControl(parent, note, body, enabled) {
+        let control = parent.querySelector(':scope > .cxw-widget-fab-wrap');
+        if (!control) {
+            control = document.createElement('div');
+            control.className = 'cxw-widget-fab-wrap';
+            parent.appendChild(control);
+        }
+        control.replaceChildren();
+        const fab = document.createElement('button');
+        fab.type = 'button';
+        fab.className = 'cxw-widget-fab';
+        fab.textContent = '▦';
+        fab.title = enabled ? 'Настройки на Widget' : 'Включи Widget режим';
+        fab.setAttribute('aria-label', fab.title);
+        const panel = document.createElement('div');
+        panel.className = 'cxw-widget-fab-panel';
+        panel.hidden = true;
+        const addAction = (label, action) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.onclick = () => { panel.hidden = true; action(); };
+            panel.appendChild(button);
+        };
+        if (enabled) {
+            addAction('Редактирай HTML', () => openWidgetEditor(note, body));
+            addAction('Обикновена бележка', () => setWidgetMode(note, body, false));
+        } else {
+            addAction('Включи Widget режим', () => setWidgetMode(note, body, true));
+        }
+        fab.onclick = () => { panel.hidden = !panel.hidden; };
+        control.append(panel, fab);
+        return control;
+    }
+
     function renderWidgetMode(note, body) {
         if (!note || !body || !note.widget || !note.widget.enabled) return;
         const gen = ++widgetUiGeneration;
         const parent = body.parentElement;
         if (!parent) return;
-        let bar = parent.querySelector(':scope > .cxw-note-toolbar');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.className = 'cxw-note-toolbar';
-            bar.style.cssText = 'display:flex;gap:7px;align-items:center;padding:6px 8px;background:rgba(30,41,59,.96);border-bottom:1px solid #64748b;position:relative;z-index:2;';
-            parent.insertBefore(bar, body);
-        }
-        bar.replaceChildren();
-        const label = document.createElement('strong');
-        label.textContent = 'Widget';
-        label.style.cssText = 'color:#fff;margin-right:auto;font-size:13px;';
-        const edit = document.createElement('button');
-        edit.type = 'button'; edit.textContent = 'Редактирай HTML';
-        const normal = document.createElement('button');
-        normal.type = 'button'; normal.textContent = 'Обикновена бележка';
-        edit.onclick = () => openWidgetEditor(note, body);
-        normal.onclick = () => setWidgetMode(note, body, false);
-        bar.append(label, edit, normal);
+        const oldBar = parent.querySelector(':scope > .cxw-note-toolbar');
+        if (oldBar) oldBar.remove();
+        renderWidgetFloatingControl(parent, note, body, true);
         makeWidgetFrame(body, note.widget, note.notetxt ? String(note.notetxt).split('|')[0] : 'Widget', getNoteColorCss(note.color));
-        body.style.height = 'min(65vh,600px)';
-        body.style.minHeight = '320px';
+        body.style.height = 'min(68vh,680px)';
+        body.style.minHeight = '280px';
         body.dataset.cxWidgetMode = 'true';
-        // Prevent the ordinary click-to-edit handler from treating the widget surface as note text.
         body._clickListener && body.removeEventListener('click', body._clickListener, { capture: true });
         if (gen !== widgetUiGeneration) return;
     }
@@ -41639,25 +41658,12 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             const parent = body.parentElement;
             const note = findCurrentWidgetNote(body);
             if (parent && note) {
-                let bar = parent.querySelector(':scope > .cxw-note-toolbar');
-                if (!bar) {
-                    bar = document.createElement('div');
-                    bar.className = 'cxw-note-toolbar';
-                    bar.style.cssText = 'display:flex;gap:7px;align-items:center;padding:6px 8px;background:rgba(30,41,59,.96);border-bottom:1px solid #64748b;position:relative;z-index:2;';
-                    parent.insertBefore(bar, body);
-                }
-                bar.replaceChildren();
-                const label = document.createElement('strong');
-                label.textContent = 'Бележка';
-                label.style.cssText = 'color:#fff;margin-right:auto;font-size:13px;';
-                const enable = document.createElement('button');
-                enable.type = 'button'; enable.textContent = 'Включи Widget режим';
-                enable.title = 'Преобразувай бележката в Widget';
-                enable.onclick = () => setWidgetMode(note, body, true);
-                bar.append(label, enable);
+                const oldBar = parent.querySelector(':scope > .cxw-note-toolbar');
+                if (oldBar) oldBar.remove();
+                renderWidgetFloatingControl(parent, note, body, false);
             } else if (parent) {
-                const bar = parent.querySelector(':scope > .cxw-note-toolbar');
-                if (bar) bar.remove();
+                parent.querySelector(':scope > .cxw-note-toolbar')?.remove();
+                parent.querySelector(':scope > .cxw-widget-fab-wrap')?.remove();
             }
             body.style.padding = '';
             body.style.height = '';
@@ -41732,6 +41738,14 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!win || !win.body || !win.open) throw new Error('Could not open a SeeNotes window.');
             win.el.classList.add('cx-widget-window');
             win.body.classList.add('cx-widget-body');
+            if (win.box) {
+                win.box.style.width = 'min(92vw, 760px)';
+                win.box.style.maxWidth = '92vw';
+                win.box.style.height = 'min(78vh, 720px)';
+                win.box.style.maxHeight = '78vh';
+            }
+            win.body.style.height = 'calc(100% - 0px)';
+            win.body.style.minHeight = '0';
             win.body.replaceChildren();
             const frame = document.createElement('iframe');
             frame.className = 'cx-widget-frame';
