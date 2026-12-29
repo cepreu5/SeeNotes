@@ -41761,7 +41761,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         // Вече сме в режим Редактиране: моливът се скрива.
         const editBtn = win.box ? win.box.querySelector('#note-edit-btn, .nw-note-edit-btn') : null;
         if (editBtn) { editBtn.style.display = 'none'; win._cxWidgetEditBtnHidden = true; }
+        let saving = false;
         const save = async () => {
+            if (saving) return false;
             const html = area.value;
             if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return false; }
             // Записва се само widget частта; notetxt (името/текстът) не се пипа.
@@ -41780,18 +41782,28 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             else delete note.widget.hideButtons;
             note.datemod = Date.now();
             note.version = (Number(note.version) || 0) + 1;
-            saveBtn.disabled = true;
+            saving = true;
+            showToast(_('savingChanges'), 2000);
             try {
                 await writeNoteToSources(note, body);
-                notifyWidgetsChanged();
+                // Картата в борда се обновява веднага с новото съдържание.
                 await refreshNoteCard(note);
+                if (typeof applyFilters === 'function') applyFilters();
+                refreshWidgetCards();
+                notifyWidgetsChanged();
                 rerenderNote(note, win);
-                showToast(_('widgetSaved'));
+                // Настройката Close after save важи и за widget редактора.
+                if (localStorage.getItem('closeAfterSave') !== 'false') {
+                    win.el.classList.remove('visible');
+                    win.el.classList.remove('popup-mode');
+                }
+                showToast(_('widgetSaved'), 3000);
+                saving = false;
                 return true;
             } catch (e) {
                 Object.assign(note, before);
                 console.error('[Widgets] Save failed', e);
-                showToast(_('widgetSaveError'));
+                showToast(_('widgetSaveError'), 3000);
                 saving = false;
                 return false;
             }
