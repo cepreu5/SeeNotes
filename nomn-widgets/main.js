@@ -42070,7 +42070,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 const br = btn.getBoundingClientRect();
                 const pr = bar.getBoundingClientRect();
                 if (br.height > 0) bar.style.setProperty('--hdr-btn-cy', ((br.top + br.height / 2) - pr.top) + 'px');
+                bar.querySelectorAll('.modal-header-scroll-arrow').forEach(a => a.classList.add('cx-arrow-ready'));
             };
+            recenterArrows();
             requestAnimationFrame(recenterArrows);
             setTimeout(recenterArrows, 350);
             if (!win._cxWidgetShowText) renderWidgetMode(note, win.body);

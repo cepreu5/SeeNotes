@@ -7639,3 +7639,8 @@ header.title-hidden>div:first-child {
     background: transparent; box-shadow: none;
 }
 .cxw-item button[data-board] { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
+
+/* Стрелката за скрол на хедъра се показва чак когато е центрирана,
+   за да не премигва първо по-нагоре. */
+.modal-header-scroll-arrow { opacity: 0; }
+.modal-header-scroll-arrow.cx-arrow-ready { opacity: 1; }
