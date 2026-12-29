@@ -41567,6 +41567,17 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win.body.dataset.cxWidgetEditing;
         if (win.box) win.box.querySelectorAll('.cx-widget-header-btn').forEach(b => b.remove());
         if (win.box) win.box.querySelectorAll('.cx-widget-save-btn').forEach(b => b.remove());
+        if (win.box) win.box.querySelectorAll('.cx-widget-preview-btn').forEach(b => b.remove());
+        if (win._cxWidgetPreviewBtn && win._cxWidgetPreviewHandler) {
+            win._cxWidgetPreviewBtn.removeEventListener('click', win._cxWidgetPreviewHandler, true);
+        }
+        delete win._cxWidgetPreviewBtn;
+        delete win._cxWidgetPreviewHandler;
+        if (win._cxWidgetEditBtn && win._cxWidgetEditReturnHandler) {
+            win._cxWidgetEditBtn.removeEventListener('click', win._cxWidgetEditReturnHandler, true);
+        }
+        delete win._cxWidgetEditBtn;
+        delete win._cxWidgetEditReturnHandler;
         const editBtn = win.box ? win.box.querySelector('#note-edit-btn, .nw-note-edit-btn') : null;
         if (editBtn && win._cxWidgetEditBtnHidden) editBtn.style.display = '';
         delete win._cxWidgetEditBtnHidden;
@@ -41864,6 +41875,67 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             diskBtn.addEventListener('click', handler, true);
             win._cxWidgetSaveBtn = diskBtn;
             win._cxWidgetSaveHandler = handler;
+        }
+        // Преглед („око“, както при текстовите бележки): показва HTML
+        // резултата от незаписания код; моливът връща в редактора, дискетата
+        // записва и от прегледа.
+        let previewFrame = null;
+        const setPreview = (on) => {
+            if (on && !previewFrame) {
+                previewFrame = document.createElement('iframe');
+                previewFrame.className = 'cx-widget-frame';
+                previewFrame.title = noteTitle(note);
+                previewFrame.setAttribute('sandbox', 'allow-scripts allow-forms');
+                previewFrame.setAttribute('referrerpolicy', 'no-referrer');
+                previewFrame.srcdoc = prepareWidgetHtml(area.value, getNoteColorCss(note.color));
+                body.appendChild(previewFrame);
+                editor.style.display = 'none';
+            } else if (!on && previewFrame) {
+                previewFrame.remove();
+                previewFrame = null;
+                editor.style.display = '';
+                area.focus();
+            }
+            if (previewBtn) previewBtn.style.display = on ? 'none' : 'flex';
+            if (editBtn) editBtn.style.display = on ? 'flex' : 'none';
+        };
+        let previewBtn = win.box ? win.box.querySelector('#note-preview-btn') : null;
+        if (!previewBtn && win.box) {
+            const toolbar = win.box.querySelector('.modal-footer-toolbar');
+            if (toolbar) {
+                previewBtn = document.createElement('div');
+                previewBtn.id = 'note-preview-btn';
+                previewBtn.className = 'modal-footer-btn cx-widget-preview-btn';
+                previewBtn.innerHTML = eyeIconSvg;
+                previewBtn.style.backgroundColor = '#4a90e2';
+                previewBtn.title = _('previewTooltip');
+                toolbar.appendChild(previewBtn);
+            }
+        }
+        if (previewBtn) {
+            win.box.querySelectorAll('#note-preview-btn').forEach(b => {
+                if (b !== previewBtn) b.remove();
+            });
+            previewBtn.style.display = 'flex';
+            const previewHandler = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setPreview(true);
+            };
+            previewBtn.addEventListener('click', previewHandler, true);
+            win._cxWidgetPreviewBtn = previewBtn;
+            win._cxWidgetPreviewHandler = previewHandler;
+        }
+        if (editBtn) {
+            const returnHandler = (e) => {
+                if (!previewFrame) return;
+                e.stopPropagation();
+                e.preventDefault();
+                setPreview(false);
+            };
+            editBtn.addEventListener('click', returnHandler, true);
+            win._cxWidgetEditBtn = editBtn;
+            win._cxWidgetEditReturnHandler = returnHandler;
         }
         win._cxWidgetEditorSave = save;
         win._cxWidgetEditorArea = area;
