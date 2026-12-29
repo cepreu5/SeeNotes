@@ -7612,6 +7612,11 @@ header.title-hidden>div:first-child {
     flex-direction: row; align-items: center; gap: 6px; cursor: pointer;
 }
 .cx-widget-editor .cx-widget-board-option input { width: auto; }
+.cx-widget-editor .cx-widget-format-btn {
+    margin-left: auto; padding: 5px 12px; cursor: pointer;
+    border: 1px solid rgba(0,0,0,.35); border-radius: 8px;
+    background: rgba(255,255,255,.55); color: #111; font-size: 13px;
+}
 /* „Скрий бутоните“ (widget.hideButtons): HTML резултатът заема целия
    прозорец; остават само 🧩 и X, полупрозрачни в горните ъгли. */
 .note-window.cx-widget-hide-buttons .modal-content-box { padding: 0; }

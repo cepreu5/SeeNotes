@@ -41739,6 +41739,67 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
     }
 
+
+    // Елементарно форматиране на HTML за четимост: блоковите тагове на
+    // отделни редове с отстъп, inline таговете и текстът остават в реда,
+    // съдържанието на script/style/pre/textarea не се пипа.
+    function formatWidgetHtml(source) {
+        const BLOCK = new Set(('html head body div section article header footer main nav aside ' +
+            'ul ol li dl dt dd table thead tbody tfoot tr td th form fieldset figure figcaption ' +
+            'blockquote h1 h2 h3 h4 h5 h6 p pre script style select option button label meta link title').split(' '));
+        const VOID = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
+        const RAW = new Set(['script', 'style', 'pre', 'textarea']);
+        const tokens = String(source || '').match(/<!--[\s\S]*?-->|<![^>]*>|<\/?[a-zA-Z][^>]*?>|[^<]+/g) || [];
+        const lines = [];
+        let indent = 0;
+        let line = '';
+        const pad = () => '  '.repeat(Math.max(0, indent));
+        const flush = () => { if (line.trim()) lines.push(line.replace(/\s+$/, '')); line = ''; };
+        for (let i = 0; i < tokens.length; i++) {
+            const token = tokens[i];
+            const tagMatch = token.match(/^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)/);
+            if (!tagMatch) {
+                if (/^<!/.test(token)) { flush(); lines.push(pad() + token.trim()); continue; }
+                const text = token.replace(/\s+/g, ' ');
+                if (!text.trim()) continue;
+                if (!line) line = pad();
+                line += (line.trim() && !line.endsWith('>') && !line.endsWith(' ') ? ' ' : '') + text.trim();
+                continue;
+            }
+            const closing = tagMatch[1] === '/';
+            const name = tagMatch[2].toLowerCase();
+            const selfClosing = /\/>$/.test(token) || VOID.has(name);
+            if (!closing && RAW.has(name) && !selfClosing) {
+                flush();
+                let raw = '';
+                while (++i < tokens.length && !new RegExp('^</' + name + '\\s*>', 'i').test(tokens[i])) raw += tokens[i];
+                lines.push(pad() + token.trim());
+                raw.replace(/^\n+|\n+$/g, '').split('\n').forEach(l => {
+                    if (l.trim()) lines.push(pad() + '  ' + l.trim());
+                });
+                lines.push(pad() + '</' + name + '>');
+                continue;
+            }
+            if (BLOCK.has(name)) {
+                if (closing) {
+                    indent = Math.max(0, indent - 1);
+                    if (line.trim() && !/<\/[a-zA-Z]/.test(line)) { line += token.trim(); flush(); }
+                    else { flush(); lines.push(pad() + token.trim()); }
+                } else {
+                    flush();
+                    line = pad() + token.trim();
+                    if (!selfClosing) indent++;
+                    else flush();
+                }
+            } else {
+                if (!line) line = pad();
+                line += token.trim();
+            }
+        }
+        flush();
+        return lines.join('\n');
+    }
+
     // Единственият редактор на HTML: в тялото на същия прозорец, върху цвета на
     // бележката. Записва само note.widget.html (и името), notetxt не се презаписва
     // с код.
@@ -41788,6 +41849,16 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             label.append(radio, document.createTextNode(_(key)));
             boardRow.appendChild(label);
         });
+        const formatBtn = document.createElement('button');
+        formatBtn.type = 'button';
+        formatBtn.className = 'cx-widget-format-btn';
+        formatBtn.textContent = _('widgetFormatHtml');
+        formatBtn.onclick = () => {
+            const formatted = formatWidgetHtml(area.value);
+            if (formatted && formatted !== area.value) area.value = formatted;
+            area.focus();
+        };
+        boardRow.appendChild(formatBtn);
         editor.append(boardRow);
         body.appendChild(editor);
         ensureWidgetHeaderButton(win, note);

@@ -821,5 +821,6 @@
   "widgetHideButtons": "Скрий бутоните при отваряне",
   "widgetBoardShow": "В борда се показва:",
   "widgetBoardShowHtml": "HTML резултатът",
-  "widgetBoardShowText": "Текстът"
+  "widgetBoardShowText": "Текстът",
+  "widgetFormatHtml": "Форматирай"
 }

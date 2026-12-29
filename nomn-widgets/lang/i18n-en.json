@@ -821,5 +821,6 @@
   "widgetHideButtons": "Hide the buttons when opening",
   "widgetBoardShow": "On the board show:",
   "widgetBoardShowHtml": "The HTML result",
-  "widgetBoardShowText": "The text"
+  "widgetBoardShowText": "The text",
+  "widgetFormatHtml": "Format"
 }
