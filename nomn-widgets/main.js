@@ -41861,6 +41861,21 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         boardRow.appendChild(formatBtn);
         editor.append(boardRow);
         body.appendChild(editor);
+        // Същият редактор като при отваряне от борда: стандартният долен
+        // тулбар се строи и когато widget-ът идва от панела (свеж прозорец
+        // без бутони). Форматиращият тулбар и бутоните за прикачване/
+        // заключване са за текст, не за код — махат се.
+        win.el.classList.remove('cx-widget-hide-buttons');
+        if (typeof initNoteEditUI === 'function') {
+            try { withNoteWindow(win, () => initNoteEditUI()); } catch (e) { console.warn('[Widgets] initNoteEditUI', e); }
+        }
+        if (win.box) {
+            win.box.querySelectorAll('.modal-edit-toolbar').forEach(t => t.remove());
+            win.box.classList.remove('has-edit-toolbar');
+            win.box.querySelectorAll('#note-attach-btn, #note-lock-btn').forEach(b => { b.style.display = 'none'; });
+            const footer = win.box.querySelector('.modal-footer-toolbar');
+            if (footer) footer.style.display = '';
+        }
         ensureWidgetHeaderButton(win, note);
         win._cxWidgetEditorNote = note;
         // Вече сме в режим Редактиране: моливът се скрива.
