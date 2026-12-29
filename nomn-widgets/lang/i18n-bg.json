@@ -794,7 +794,6 @@
   "widgetDeleteConfirm": "Да изтрия ли цялата widget-бележка „{name}“? Тя не е в борд.",
   "widgetDeleteError": "Изтриването не успя:",
   "widgetHtmlLabel": "HTML / CSS / JavaScript",
-  "widgetSave": "Запази",
   "widgetSaved": "Widget е запазен.",
   "widgetSaveError": "Грешка при запис на Widget.",
   "widgetHtmlEmpty": "HTML съдържанието не може да е празно.",
@@ -819,5 +818,9 @@
   "widgetPartRemoved": "Widget частта е махната от записа.",
   "widgetRemovePart": "Махни widget частта",
   "widgetRemovePartConfirm": "Да махна ли widget частта от активната бележка? HTML кодът в нея ще се изтрие, бележката остава.",
-  "widgetRemovePartConfirmNamed": "Да махна ли widget частта от „{name}“? HTML кодът ще се изтрие, бележката остава в борда."
+  "widgetRemovePartConfirmNamed": "Да махна ли widget частта от „{name}“? HTML кодът ще се изтрие, бележката остава в борда.",
+  "widgetCancelEdit": "Отказ от HTML редакцията",
+  "widgetConvertConfirm": "Да превърна ли бележката в Widget? Текстът ѝ ще се изтрие и ще остане само заглавието като име.",
+  "widgetShowHtml": "Покажи HTML резултата",
+  "widgetShowText": "Покажи текста на бележката"
 }

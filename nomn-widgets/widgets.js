@@ -75,6 +75,8 @@
         root.querySelector('[data-mode]').onclick = async (e) => {
             if (!host) { alert(t('widgetNotReady')); return; }
             if (host.activeNoteHasWidgetPart() && !confirm(t('widgetRemovePartConfirm'))) return;
+            if (!host.activeNoteHasWidgetPart() && host.activeNoteHasTextBeyondTitle() &&
+                !confirm(t('widgetConvertConfirm'))) return;
             e.currentTarget.disabled = true;
             try { closePanel(); await host.toggleActiveNoteMode(); }
             catch (err) { fail(err); }
@@ -112,24 +114,12 @@
                 .catch(err => { b.disabled = false; alert(t('widgetDeleteError') + ' ' + ((err && err.message) || err)); });
         });
     }
-    // 🧩 в горния десен ъгъл на картата на всяка бележка с widget част.
+    // След стандартното рендиране widget кодът минава през картите на борда
+    // и слага 🧩 маркера и HTML резултата директно в DOM (Host Bridge).
     let badgeTimer = 0;
     function refreshBadges() {
         const host = hostApi();
-        const keys = new Set(host ? host.widgetNoteKeys() : []);
-        document.querySelectorAll('.note[data-g], .note[data-i]').forEach(card => {
-            const has = keys.has(String(card.dataset.g || '')) || keys.has(String(card.dataset.i || ''));
-            let badge = card.querySelector(':scope > .cx-widget-badge');
-            if (has && !badge) {
-                badge = document.createElement('span');
-                badge.className = 'cx-widget-badge';
-                badge.textContent = '🧩';
-                badge.title = t('widgetBadgeTitle');
-                card.appendChild(badge);
-            } else if (!has && badge) {
-                badge.remove();
-            }
-        });
+        if (host && host.refreshWidgetCards) host.refreshWidgetCards();
     }
     function scheduleBadges() {
         clearTimeout(badgeTimer);

@@ -40123,7 +40123,7 @@ async function showNewBoardModal() {
             if (selectedBackground === -1 && customBgBlob) {
                 const originalBtnHtml = saveBtn.innerHTML;
                 saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" style="display:inline-block;width:1rem;height:1rem;border:0.2em solid currentColor;border-right-color:transparent;border-radius:50%;animation:spinner-border .75s linear infinite;"></span> ' + (_('uploadingBackground'));
-                saveBtn.disabled = true;
+                let saving = true;
                 try {
                     const arrayBuffer = await customBgBlob.arrayBuffer();
                     const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
@@ -41564,8 +41564,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win.body.dataset.cxWidgetMode;
         delete win.body.dataset.cxWidgetEphemeral;
         delete win.body.dataset.cxWidgetEditing;
-        const badge = win.box ? win.box.querySelector('.cx-widget-badge-window') : null;
-        if (badge) badge.remove();
+        const headerBtn = win.box ? win.box.querySelector('.cx-widget-header-btn') : null;
+        if (headerBtn) headerBtn.remove();
+        if (win._cxWidgetSaveBtn && win._cxWidgetSaveHandler) {
+            win._cxWidgetSaveBtn.removeEventListener('click', win._cxWidgetSaveHandler, true);
+        }
+        delete win._cxWidgetSaveBtn;
+        delete win._cxWidgetSaveHandler;
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
             if (win._cxWidgetOriginalBodyStyle) win.body.setAttribute('style', win._cxWidgetOriginalBodyStyle);
             else win.body.removeAttribute('style');
@@ -41615,14 +41620,30 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.srcdoc = prepareWidgetHtml(widget && widget.html, noteColor);
         body.appendChild(frame);
     }
-    // 🧩 в горния десен ъгъл: бележката има widget част (и когато е изключена).
-    function updateWidgetBadge(win, note) {
+    // 🧩 като първи бутон в горния тулбар на прозореца: превключва между
+    // HTML резултата и текста на бележката; по време на HTML редакция е отказ.
+    function ensureWidgetHeaderButton(win, note) {
         if (!win || !win.box || !hasWidgetPart(note)) return;
-        const badge = document.createElement('span');
-        badge.className = 'cx-widget-badge cx-widget-badge-window';
-        badge.textContent = '🧩';
-        badge.title = _('widgetBadgeTitle');
-        win.box.appendChild(badge);
+        const row = win.box.querySelector('.modal-header-buttons');
+        if (!row) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'modal-nav-btn cx-widget-header-btn';
+        btn.textContent = '🧩';
+        const editing = win.body && win.body.dataset.cxWidgetEditing === 'true';
+        btn.title = editing ? _('widgetCancelEdit')
+            : (win._cxWidgetShowText ? _('widgetShowHtml') : _('widgetShowText'));
+        btn.onclick = (e) => {
+            e.stopPropagation();
+            if (win.body && win.body.dataset.cxWidgetEditing === 'true') {
+                rerenderNote(note, win);
+                return;
+            }
+            win._cxWidgetShowText = !win._cxWidgetShowText;
+            win._cxWidgetTextFor = String(note.gdid || note.id);
+            rerenderNote(note, win);
+        };
+        row.prepend(btn);
     }
     function renderWidgetMode(note, body) {
         // Заключената бележка не показва widget-а си: HTML-ът не е шифрован.
@@ -41675,19 +41696,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         area.spellcheck = false;
         area.value = String((widgetOf(note) || {}).html || defaultWidgetHtml());
         htmlLabel.appendChild(area);
-        const footer = document.createElement('footer');
-        const cancelBtn = document.createElement('button');
-        cancelBtn.type = 'button';
-        cancelBtn.textContent = _('cancel');
-        const saveBtn = document.createElement('button');
-        saveBtn.type = 'button';
-        saveBtn.className = 'primary';
-        saveBtn.textContent = _('widgetSave');
-        footer.append(cancelBtn, saveBtn);
-        editor.append(htmlLabel, footer);
+        editor.append(htmlLabel);
         body.appendChild(editor);
-
-        cancelBtn.onclick = () => rerenderNote(note, win);
+        ensureWidgetHeaderButton(win, note);
         const save = async () => {
             const html = area.value;
             if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return; }
@@ -41716,28 +41727,50 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 Object.assign(note, before);
                 console.error('[Widgets] Save failed', e);
                 showToast(_('widgetSaveError'));
-                saveBtn.disabled = false;
+                saving = false;
             }
         };
-        saveBtn.onclick = save;
+        // Записът става с дискетата на нормалния редактор: докато трае HTML
+        // редакцията, кликът ѝ се прихваща тук (capture, преди стария
+        // обработчик) и записва само widget.html. Отказ е бутонът 🧩 горе.
+        const diskBtn = win.box ? win.box.querySelector('#note-save-btn') : null;
+        if (diskBtn) {
+            diskBtn.style.display = 'flex';
+            const handler = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                save();
+            };
+            diskBtn.addEventListener('click', handler, true);
+            win._cxWidgetSaveBtn = diskBtn;
+            win._cxWidgetSaveHandler = handler;
+        }
         editor.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
                 save();
+            } else if (e.key === 'Escape') {
+                rerenderNote(note, win);
             }
         });
         area.focus();
     }
 
-    // „Бележка ↔ Widget“ слага/маха само widget частта в записа. Нищо друго
-    // (текст, цвят, борд) не се променя.
+    // „Бележка ↔ Widget“: слагането на widget частта изтрива текста на
+    // бележката (остава само заглавието като име, след предупреждение в
+    // панела) — widget-ът показва HTML резултата, не текста. Махането
+    // изтрива HTML-а. Цвят и борд не се пипат.
     async function setWidgetPart(note, body, add) {
         if (!note) { showToast(_('widgetNoActiveNote')); return false; }
         if (note.pass === true || note.status === 1) { showToast(_('widgetLockedOrTrash')); return false; }
         const win = body ? windowForBody(body) : findNoteWindow(note.id, note.gdid);
         const before = { widget: note.widget, widgetLibrary: note.widgetLibrary,
+            notetxt: note.notetxt, text_span: note.text_span, title_span: note.title_span,
             datemod: note.datemod, version: note.version };
         if (add) {
+            note.notetxt = noteTitle(note);
+            note.text_span = '';
+            note.title_span = '';
             note.widget = {
                 enabled: true, html: defaultWidgetHtml(),
                 width: 480, height: 400, version: 1
@@ -41771,8 +41804,12 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         originalRenderNoteWindow(options, noteElement, win, fresh);
         if (win && win.body) {
             const note = findNote(win.body);
-            updateWidgetBadge(win, note);
-            renderWidgetMode(note, win.body);
+            if (win._cxWidgetTextFor !== String(note && (note.gdid || note.id))) {
+                win._cxWidgetShowText = false;
+                win._cxWidgetTextFor = String(note && (note.gdid || note.id));
+            }
+            ensureWidgetHeaderButton(win, note);
+            if (!win._cxWidgetShowText) renderWidgetMode(note, win.body);
         }
     };
     enableNoteEditing = function (modalBodyElem, charIndex = -1, clickAnchor = null) {
@@ -41822,6 +41859,50 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         };
     }
 
+    // Пас през картите на борда след стандартното рендиране, без да се пипа
+    // рендирането на бележките: картата на включен widget показва HTML
+    // резултата, а всяка бележка с widget част получава 🧩 в кръгче долу вдясно.
+    function refreshWidgetCards() {
+        document.querySelectorAll('.note[data-g], .note[data-i]').forEach(card => {
+            const note = findNoteByGdidId(card.dataset.g, card.dataset.i);
+            const has = hasWidgetPart(note) && note.status !== 1;
+            let badge = card.querySelector(':scope > .cx-widget-badge');
+            if (has && !badge) {
+                badge = document.createElement('span');
+                badge.className = 'cx-widget-badge';
+                badge.textContent = '🧩';
+                badge.title = _('widgetBadgeTitle');
+                card.appendChild(badge);
+            } else if (!has && badge) {
+                badge.remove();
+            }
+            const showHtml = has && isWidgetEnabled(note) && note.pass !== true;
+            let frame = card.querySelector(':scope > .cx-widget-card-frame');
+            const wrapper = card.querySelector(':scope > .note-content-wrapper');
+            if (showHtml) {
+                const html = prepareWidgetHtml(widgetOf(note).html, getNoteColorCss(note.color));
+                if (!frame) {
+                    frame = document.createElement('iframe');
+                    frame.className = 'cx-widget-card-frame';
+                    frame.title = noteTitle(note);
+                    frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+                    frame.setAttribute('referrerpolicy', 'no-referrer');
+                    card.appendChild(frame);
+                }
+                if (frame.dataset.cxHtml !== html) {
+                    frame.dataset.cxHtml = html;
+                    frame.srcdoc = html;
+                }
+                if (wrapper) wrapper.style.display = 'none';
+                card.classList.add('cx-widget-card');
+            } else {
+                if (frame) frame.remove();
+                if (wrapper && card.classList.contains('cx-widget-card')) wrapper.style.display = '';
+                card.classList.remove('cx-widget-card');
+            }
+        });
+    }
+
     window.CXNotesWidgetHost = Object.freeze({
         makeDraggable(element, storageKey) {
             if (typeof makeElementDraggable !== 'function') return false;
@@ -41832,6 +41913,14 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             const win = activeNoteWindow;
             return hasWidgetPart(findNote(win && win.body));
         },
+        activeNoteHasTextBeyondTitle() {
+            const win = activeNoteWindow;
+            const note = findNote(win && win.body);
+            if (!note) return false;
+            const text = String(note.notetxt || '');
+            return text.trim() !== '' && text.trim() !== noteTitle(note);
+        },
+        refreshWidgetCards() { refreshWidgetCards(); },
         async toggleActiveNoteMode() {
             const win = activeNoteWindow;
             const body = win && win.body;
