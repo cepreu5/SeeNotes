@@ -1,35 +1,45 @@
-name: Deploy Market Open PWA
+name: Deploy SeeNotes Widgets Lab to GitHub Pages
+
 on:
   push:
-    branches: [cx-notes]
+    branches: [widgets-lab]
     paths:
-      - "market-open-pwa/**"
+      - "nomn-widgets/**"
       - ".github/workflows/deploy-market-open-pwa.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
-  group: "pages"
+  group: pages
   cancel-in-progress: true
+
 jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}market-open-pwa/
+      url: ${{ steps.deployment.outputs.page_url }}nomn-widgets/
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout widgets-lab
         uses: actions/checkout@v4
-      - name: Prepare site with app in its own directory
+        with:
+          ref: widgets-lab
+
+      - name: Prepare site
         run: |
-          mkdir -p dist/market-open-pwa
-          cp -R market-open-pwa/. dist/market-open-pwa/
+          mkdir -p dist/nomn-widgets
+          cp -a nomn-widgets/. dist/nomn-widgets/
+          touch dist/.nojekyll
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
