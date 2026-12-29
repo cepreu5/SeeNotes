@@ -41667,6 +41667,55 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     };
 
     window.CXNotesWidgetHost = Object.freeze({
+        listLibraryWidgets() {
+            return allNotesData.filter(n => n && n.widgetLibrary === true && n.widget && n.widget.html !== undefined)
+                .map(n => ({ id: String(n.gdid || n.id), noteId: n.id, gdid: n.gdid, name: String(n.widget.name || n.notetxt || 'HTML Widget'), html: String(n.widget.html || ''), width: Number(n.widget.width) || 480, height: Number(n.widget.height) || 400 }));
+        },
+        async saveLibraryWidget(data, existingId) {
+            const name = String(data.name || 'HTML Widget').trim().slice(0, 60) || 'HTML Widget';
+            const html = String(data.html || '');
+            if (!html.trim()) throw new Error('HTML съдържанието не може да е празно.');
+            let note = existingId ? allNotesData.find(n => n && n.widgetLibrary === true && String(n.gdid || n.id) === String(existingId)) : null;
+            const now = Date.now();
+            if (!note) {
+                let maxId = Number(noteId) || 0;
+                let maxOrd = Number(noteNumord) || 0;
+                for (const n of allNotesData) {
+                    maxId = Math.max(maxId, Number(n.id) || 0);
+                    maxOrd = Math.max(maxOrd, Number(n.numord) || 0);
+                }
+                noteId = maxId + 1;
+                noteNumord = maxOrd + 1;
+                note = {
+                    alarm_type: -1, boardid: '__widgets__', calendarDate: 0,
+                    color: hexToColorInt('#FFB347'), date: now, datemod: now,
+                    eventId: 0, gdid: String(noteId), id: noteId, notetxt: name,
+                    numord: noteNumord, pass: false, sellist: 0, status: 0,
+                    text_span: '', title_span: '', timer: 0, timer_type: -1,
+                    timer_val: 1, type: 0, version: 1, widgetLibrary: true
+                };
+                allNotesData.push(note);
+            }
+            note.notetxt = name;
+            note.widgetLibrary = true;
+            note.widget = {
+                enabled: true, name, html,
+                width: Number(data.width) || note.widget?.width || 480,
+                height: Number(data.height) || note.widget?.height || 400,
+                version: (Number(note.widget?.version) || 0) + 1
+            };
+            note.datemod = now;
+            note.version = (Number(note.version) || 0) + 1;
+            await writeNoteToSources(note, null);
+            return { id: String(note.gdid || note.id), noteId: note.id, gdid: note.gdid, name, html, width: note.widget.width, height: note.widget.height };
+        },
+        async deleteLibraryWidget(id) {
+            const note = allNotesData.find(n => n && n.widgetLibrary === true && String(n.gdid || n.id) === String(id));
+            if (!note) return false;
+            const result = await permanentlyDeleteNote(note.gdid, note.id, true);
+            if (!result || !result.ok) throw (result && result.error) || new Error('Widget не можа да бъде изтрит.');
+            return true;
+        },
         openWindow(title, html, options = {}) {
             if (typeof showModal !== 'function' || typeof createNoteWindow !== 'function') {
                 throw new Error('SeeNotes note-window system is not ready.');
