@@ -2,9 +2,8 @@ name: Deploy SeeNotes Widgets Lab to GitHub Pages
 
 on:
   push:
-    branches: [widgets-lab]
+    branches: [cx-notes]
     paths:
-      - "nomn-widgets/**"
       - ".github/workflows/deploy-market-open-pwa.yml"
   workflow_dispatch:
 
@@ -18,10 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}nomn-widgets/
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout widgets-lab
@@ -40,6 +36,13 @@ jobs:
         with:
           path: dist
 
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}nomn-widgets/
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
