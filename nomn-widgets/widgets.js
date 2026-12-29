@@ -57,10 +57,15 @@
             document.body.appendChild(root);
         }
         const host = hostApi();
-        const custom = host ? host.listWidgetNotes() : [];
+        const allCustom = host ? host.listWidgetNotes() : [];
+        // По подразбиране панелът показва само widget-ите извън борд (тези в
+        // борд вече се виждат там); „Покажи всички“ ги връща в списъка.
+        const showAll = localStorage.getItem('cxWidgetShowAll') === '1';
+        const custom = showAll ? allCustom : allCustom.filter(x => !x.inBoard);
         root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
         <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t('widgetCalculatorName'))}</b><small>${escapeText(t('widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
         ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? '' : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
+        <label class="cxw-show-all"><input type="checkbox" data-show-all ${showAll ? 'checked' : ''}> ${escapeText(t('widgetShowAll'))}</label>
         <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
         <p class="cxw-foot">${escapeText(t('widgetPanelFoot'))}</p>`;
         const closePanel = () => root.classList.remove('is-open');
@@ -71,6 +76,10 @@
             try { closePanel(); await host.createWidgetNote(); }
             catch (err) { fail(err); }
             finally { render(); }
+        };
+        root.querySelector('[data-show-all]').onchange = (e) => {
+            localStorage.setItem('cxWidgetShowAll', e.currentTarget.checked ? '1' : '0');
+            render();
         };
         root.querySelector('[data-help]').onclick = () => alert(t('widgetAboutText'));
         root.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {

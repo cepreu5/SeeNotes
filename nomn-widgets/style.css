@@ -7523,11 +7523,11 @@ header.title-hidden>div:first-child {
 .cxw-manager {
     position: fixed; right: 18px; bottom: 76px; z-index: 99991;
     width: min(410px, calc(100vw - 28px)); max-height: min(76vh, 680px);
-    display: none; overflow: auto; background: rgba(14,22,37,.97); color: #eaf2ff;
+    display: none; overflow: hidden; background: rgba(14,22,37,.97); color: #eaf2ff;
     border: 1px solid rgba(111,194,255,.32); border-radius: 18px;
     box-shadow: 0 18px 60px #0009; backdrop-filter: blur(18px); font: 14px system-ui;
 }
-.cxw-manager.is-open { display: block; }
+.cxw-manager.is-open { display: flex; flex-direction: column; }
 .cxw-head {
     display: flex; justify-content: space-between; align-items: center;
     padding: 17px; border-bottom: 1px solid #ffffff20;
@@ -7535,7 +7535,9 @@ header.title-hidden>div:first-child {
 .cxw-head strong { display: block; font-size: 19px; }
 .cxw-head small, .cxw-item small { display: block; color: #9eafc6; margin-top: 3px; }
 .cxw-head button { font-size: 24px; background: none; border: 0; color: #dcecff; cursor: pointer; }
-.cxw-list { padding: 8px 12px; }
+.cxw-head, .cxw-show-all, .cxw-actions, .cxw-foot { flex: none; }
+.cxw-list { padding: 8px 12px; overflow-y: auto; min-height: 0; }
+.cxw-show-all { display: flex; align-items: center; gap: 7px; padding: 10px 16px 0; cursor: pointer; }
 .cxw-item {
     display: flex; align-items: center; gap: 11px; padding: 11px 4px;
     border-bottom: 1px solid #ffffff12;

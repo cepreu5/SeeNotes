@@ -823,5 +823,6 @@
   "widgetBoardShowHtml": "HTML резултатът",
   "widgetBoardShowText": "Текстът",
   "widgetFormatHtml": "Форматирай",
-  "widgetShowTextInBoard": "Показване на текста"
+  "widgetShowTextInBoard": "Показване на текста",
+  "widgetShowAll": "Покажи всички"
 }

@@ -823,5 +823,6 @@
   "widgetBoardShowHtml": "The HTML result",
   "widgetBoardShowText": "The text",
   "widgetFormatHtml": "Format",
-  "widgetShowTextInBoard": "Show the text"
+  "widgetShowTextInBoard": "Show the text",
+  "widgetShowAll": "Show all"
 }
