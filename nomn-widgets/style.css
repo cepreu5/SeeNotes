@@ -7520,7 +7520,7 @@ header.title-hidden>div:first-child {
 
 /* Widgets Lab: floating widget controls and correctly sized widget windows. */
 .note-window .cxw-widget-fab-wrap{
-    position:absolute;right:-18px;top:50%;transform:translateY(-50%);
+    position:fixed;right:12px;top:50%;transform:translateY(-50%);
     z-index:10020;display:flex;flex-direction:column;align-items:flex-end;gap:8px;
     pointer-events:none;
 }
@@ -7553,7 +7553,7 @@ header.title-hidden>div:first-child {
     display:block;width:100%;height:100%;min-height:0;border:0;background:#111827;
 }
 @media(max-width:600px){
-    .note-window .cxw-widget-fab-wrap{right:-10px}
+    .note-window .cxw-widget-fab-wrap{right:10px}
     .note-window .cxw-widget-fab{width:54px;height:54px;font-size:29px}
     .note-window.cx-widget-window .modal-content-box{width:94vw!important;max-width:94vw!important;height:76vh!important;max-height:76vh!important}
 }
