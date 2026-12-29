@@ -42,21 +42,35 @@
         try { host.openWindow(item.name, item.html, { width:item.width, height:item.height }); }
         catch (e) { console.error('[Widgets]',e); alert('Widget не можа да бъде отворен: '+e.message); }
     }
-    function openCustomEditor() {
+    function openCustomEditor(existingItem = null) {
         const overlay=document.createElement('div');overlay.className='cxw-overlay';
-        overlay.innerHTML=`<section class="cxw-dialog"><header><strong>Нов HTML Widget</strong><button type="button" data-close>×</button></header>
+        overlay.innerHTML=`<section class="cxw-dialog"><header><strong>${existingItem ? 'Редакция на HTML Widget' : 'Нов HTML Widget'}</strong><button type="button" data-close>×</button></header>
         <label>Име<input data-name maxlength="60" placeholder="Например: Моето табло"></label>
         <label>HTML / CSS / JavaScript<textarea data-html spellcheck="false" placeholder="<!doctype html>..."></textarea></label>
         <footer><button type="button" data-cancel>Отказ</button><button type="button" data-save class="primary">Запази и отвори</button></footer></section>`;
         document.body.appendChild(overlay);
+        if (existingItem) {
+            overlay.querySelector('[data-name]').value = existingItem.name || '';
+            overlay.querySelector('[data-html]').value = existingItem.html || '';
+            overlay.querySelector('[data-save]').textContent = 'Запази промените';
+        }
         const close=()=>overlay.remove();
         overlay.querySelector('[data-close]').onclick=close;overlay.querySelector('[data-cancel]').onclick=close;
         overlay.querySelector('[data-save]').onclick=()=>{
             const name=overlay.querySelector('[data-name]').value.trim()||'My HTML Widget';
             const html=overlay.querySelector('[data-html]').value.trim();
             if(!html){alert('Въведи HTML съдържание.');return;}
-            const items=readCustom();const item={id:'custom-'+Date.now(),name,html,width:480,height:400};
-            items.push(item);writeCustom(items);close();openItem(item);render();
+            const items=readCustom();
+            let item;
+            if (existingItem) {
+                item = items.find(x=>x.id===existingItem.id);
+                if (!item) { alert('Този Widget вече не съществува.'); close(); render(); return; }
+                item.name = name; item.html = html;
+            } else {
+                item = {id:'custom-'+Date.now(),name,html,width:480,height:400};
+                items.push(item);
+            }
+            writeCustom(items);close();openItem(item);render();
         };
     }
     function render() {
@@ -65,7 +79,7 @@
         const custom=readCustom();
         root.innerHTML=`<div class="cxw-head"><div><strong>Widgets</strong><small>Експериментална библиотека</small></div><button type="button" data-close aria-label="Затвори">×</button></div>
         <div class="cxw-list">${catalog.map(x=>`<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${x.name}</b><small>${x.description}</small></div><button type="button" data-open="${x.id}">Отвори</button></article>`).join('')}
-        ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button></article>`).join('')}</div>
+        ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button><button type="button" data-edit="${x.id}" aria-label="Редактирай ${escapeText(x.name)}">✎</button><button type="button" data-delete="${x.id}" aria-label="Изтрий ${escapeText(x.name)}">×</button></article>`).join('')}</div>
         <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-help>За Widgets</button></div>
         <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Данните от тази лабораторна версия се пазят локално в браузъра.</p>`;
         root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
@@ -80,6 +94,16 @@
             const item=custom.find(x=>x.id===b.dataset.custom);
             root.classList.remove('is-open');
             openItem(item);
+        });
+        root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
+            const item=custom.find(x=>x.id===b.dataset.edit);
+            if(item) openCustomEditor(item);
+        });
+        root.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
+            const item=custom.find(x=>x.id===b.dataset.delete);
+            if(!item || !confirm('Да изтрия ли Widget „'+item.name+'“?')) return;
+            writeCustom(readCustom().filter(x=>x.id!==item.id));
+            render();
         });
     }
     function escapeText(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
