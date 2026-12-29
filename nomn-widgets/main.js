@@ -41564,8 +41564,11 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win.body.dataset.cxWidgetMode;
         delete win.body.dataset.cxWidgetEphemeral;
         delete win.body.dataset.cxWidgetEditing;
-        const headerBtn = win.box ? win.box.querySelector('.cx-widget-header-btn') : null;
-        if (headerBtn) headerBtn.remove();
+        if (win.box) win.box.querySelectorAll('.cx-widget-header-btn').forEach(b => b.remove());
+        if (win.box) win.box.querySelectorAll('.cx-widget-save-btn').forEach(b => b.remove());
+        const editBtn = win.box ? win.box.querySelector('#note-edit-btn, .nw-note-edit-btn') : null;
+        if (editBtn && win._cxWidgetEditBtnHidden) editBtn.style.display = '';
+        delete win._cxWidgetEditBtnHidden;
         if (win._cxWidgetSaveBtn && win._cxWidgetSaveHandler) {
             win._cxWidgetSaveBtn.removeEventListener('click', win._cxWidgetSaveHandler, true);
         }
@@ -41576,6 +41579,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
         delete win._cxWidgetCloseBtn;
         delete win._cxWidgetCloseHandler;
+        delete win._cxWidgetEditorSave;
+        delete win._cxWidgetEditorArea;
+        delete win._cxWidgetEditorNote;
+        if (win._cxWidgetSaveBtn) win._cxWidgetSaveBtn.style.display = 'none';
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
             if (win._cxWidgetOriginalBodyStyle) win.body.setAttribute('style', win._cxWidgetOriginalBodyStyle);
             else win.body.removeAttribute('style');
@@ -41631,6 +41638,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         if (!win || !win.box || !hasWidgetPart(note)) return;
         const row = win.box.querySelector('.modal-header-buttons');
         if (!row) return;
+        row.querySelectorAll('.cx-widget-header-btn').forEach(b => b.remove());
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'modal-nav-btn cx-widget-header-btn';
@@ -41649,6 +41657,38 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             rerenderNote(note, win);
         };
         row.prepend(btn);
+    }
+    // Затварянето с X на widget прозорец не минава през текстовия път за
+    // незапазени промени: той не познава widget.html и пита безкрайно.
+    // В HTML редакция се пита за HTML-а; в преглед се затваря направо.
+    function ensureWidgetCloseHandler(win, note) {
+        if (!win || !win.el || !hasWidgetPart(note)) return;
+        const closeBtn = win.el.querySelector('.modal-close');
+        if (!closeBtn) return;
+        if (win._cxWidgetCloseBtn && win._cxWidgetCloseHandler) {
+            win._cxWidgetCloseBtn.removeEventListener('click', win._cxWidgetCloseHandler, true);
+        }
+        const handler = async (e) => {
+            const editingHtml = win.body && win.body.dataset.cxWidgetEditing === 'true';
+            const editingText = win.body && win.body.querySelector('#note-edit-textarea');
+            if (!editingHtml && editingText) return; // текстова редакция: старият път
+            e.stopPropagation();
+            e.preventDefault();
+            if (editingHtml && win._cxWidgetEditorSave && win._cxWidgetEditorArea) {
+                const area = win._cxWidgetEditorArea;
+                const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
+                if (area.value !== initial && confirm(_('widgetSaveOnClose'))) {
+                    if (!(await win._cxWidgetEditorSave())) return;
+                } else {
+                    rerenderNote(note, win);
+                }
+            }
+            win.el.classList.remove('visible');
+            win.el.classList.remove('popup-mode');
+        };
+        closeBtn.addEventListener('click', handler, true);
+        win._cxWidgetCloseBtn = closeBtn;
+        win._cxWidgetCloseHandler = handler;
     }
     function renderWidgetMode(note, body) {
         // Заключената бележка не показва widget-а си: HTML-ът не е шифрован.
@@ -41704,6 +41744,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         editor.append(htmlLabel);
         body.appendChild(editor);
         ensureWidgetHeaderButton(win, note);
+        win._cxWidgetEditorNote = note;
+        // Вече сме в режим Редактиране: моливът се скрива.
+        const editBtn = win.box ? win.box.querySelector('#note-edit-btn, .nw-note-edit-btn') : null;
+        if (editBtn) { editBtn.style.display = 'none'; win._cxWidgetEditBtnHidden = true; }
         const save = async () => {
             const html = area.value;
             if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return false; }
@@ -41740,7 +41784,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         // Записът става с дискетата на нормалния редактор: докато трае HTML
         // редакцията, кликът ѝ се прихваща тук (capture, преди стария
         // обработчик) и записва само widget.html. Отказ е бутонът 🧩 горе.
-        let diskBtn = win.box ? win.box.querySelector('#note-save-btn') : null;
+        let diskBtn = win.box ? win.box.querySelector('#note-save-btn, #note-ui-state-save-btn') : null;
         if (!diskBtn && win.box) {
             // Дискетата на нормалния редактор се създава чак при текстова
             // редакция; за HTML редакцията я създаваме тук, в същия футър.
@@ -41755,6 +41799,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             }
         }
         if (diskBtn) {
+            // Само една дискета във футъра, независимо кой път я е създал.
+            win.box.querySelectorAll('#note-save-btn, #note-ui-state-save-btn').forEach(b => {
+                if (b !== diskBtn) b.remove();
+            });
             diskBtn.style.display = 'flex';
             const handler = (e) => {
                 e.stopPropagation();
@@ -41765,27 +41813,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             win._cxWidgetSaveBtn = diskBtn;
             win._cxWidgetSaveHandler = handler;
         }
-        // Затварянето с X пита за запис на HTML-а, не на текста: стария
-        // път (checkUnsavedChanges -> saveEditedNote) не познава widget.html.
-        const closeBtn = win.el ? win.el.querySelector('.modal-close') : null;
-        if (closeBtn) {
-            const closeHandler = async (e) => {
-                if (win.body.dataset.cxWidgetEditing !== 'true') return;
-                e.stopPropagation();
-                e.preventDefault();
-                const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
-                if (area.value !== initial && confirm(_('widgetSaveOnClose'))) {
-                    if (!(await save())) return; // грешка: редакторът остава отворен
-                    closeBtn.click();
-                    return;
-                }
-                rerenderNote(note, win);
-                closeBtn.click();
-            };
-            closeBtn.addEventListener('click', closeHandler, true);
-            win._cxWidgetCloseBtn = closeBtn;
-            win._cxWidgetCloseHandler = closeHandler;
-        }
+        win._cxWidgetEditorSave = save;
+        win._cxWidgetEditorArea = area;
         editor.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
@@ -41808,6 +41837,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 win._cxWidgetTextFor = String(note && (note.gdid || note.id));
             }
             ensureWidgetHeaderButton(win, note);
+            ensureWidgetCloseHandler(win, note);
             if (!win._cxWidgetShowText) renderWidgetMode(note, win.body);
         }
     };
@@ -41835,6 +41865,11 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         document.querySelectorAll(`.note[data-b="${HIDDEN_WIDGET_BOARD}"]`).forEach(card => {
             card.style.display = 'none';
         });
+        // Маркерът и HTML резултатът се слагат след всяко рендиране на борда.
+        if (typeof refreshWidgetCards === 'function') {
+            clearTimeout(applyFilters._cxWidgetTimer);
+            applyFilters._cxWidgetTimer = setTimeout(refreshWidgetCards, 30);
+        }
     };
 
     function widgetNote(id) {
