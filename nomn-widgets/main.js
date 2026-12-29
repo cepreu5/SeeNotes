@@ -41583,6 +41583,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win._cxWidgetEditorSave;
         delete win._cxWidgetEditorArea;
         delete win._cxWidgetEditorHideButtons;
+        delete win._cxWidgetEditorBoardRadios;
         delete win._cxWidgetEditorNote;
         if (win._cxWidgetSaveBtn) win._cxWidgetSaveBtn.style.display = 'none';
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
@@ -41679,8 +41680,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (editingHtml && win._cxWidgetEditorSave && win._cxWidgetEditorArea) {
                 const area = win._cxWidgetEditorArea;
                 const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
-                const hideChanged = win._cxWidgetEditorHideButtons &&
-                    win._cxWidgetEditorHideButtons.checked !== ((widgetOf(note) || {}).hideButtons === true);
+                const hideChanged = (win._cxWidgetEditorHideButtons &&
+                    win._cxWidgetEditorHideButtons.checked !== ((widgetOf(note) || {}).hideButtons === true)) ||
+                    (win._cxWidgetEditorBoardRadios &&
+                    win._cxWidgetEditorBoardRadios.text.checked !== ((widgetOf(note) || {}).boardShow === 'text'));
                 if ((area.value !== initial || hideChanged) && confirm(_('widgetSaveOnClose'))) {
                     if (!(await win._cxWidgetEditorSave())) return;
                 } else {
@@ -41755,6 +41758,26 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         hideCheckbox.checked = (widgetOf(note) || {}).hideButtons === true;
         hideLabel.append(hideCheckbox, document.createTextNode(_('widgetHideButtons')));
         editor.append(hideLabel);
+        // Какво показва картата в борда: HTML резултатът или текстът.
+        const boardRow = document.createElement('div');
+        boardRow.className = 'cx-widget-board-option';
+        const boardTitle = document.createElement('span');
+        boardTitle.textContent = _('widgetBoardShow');
+        boardRow.appendChild(boardTitle);
+        const boardShow = (widgetOf(note) || {}).boardShow === 'text' ? 'text' : 'html';
+        const boardRadios = {};
+        [['html', 'widgetBoardShowHtml'], ['text', 'widgetBoardShowText']].forEach(([value, key]) => {
+            const label = document.createElement('label');
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'cx-widget-board-show';
+            radio.value = value;
+            radio.checked = boardShow === value;
+            boardRadios[value] = radio;
+            label.append(radio, document.createTextNode(_(key)));
+            boardRow.appendChild(label);
+        });
+        editor.append(boardRow);
         body.appendChild(editor);
         ensureWidgetHeaderButton(win, note);
         win._cxWidgetEditorNote = note;
@@ -41780,6 +41803,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             delete note.widget.name;
             if (hideCheckbox.checked) note.widget.hideButtons = true;
             else delete note.widget.hideButtons;
+            if (boardRadios.text.checked) note.widget.boardShow = 'text';
+            else delete note.widget.boardShow;
             note.datemod = Date.now();
             note.version = (Number(note.version) || 0) + 1;
             saving = true;
@@ -41843,6 +41868,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         win._cxWidgetEditorSave = save;
         win._cxWidgetEditorArea = area;
         win._cxWidgetEditorHideButtons = hideCheckbox;
+        win._cxWidgetEditorBoardRadios = boardRadios;
         editor.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
@@ -41962,7 +41988,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             } else if (!showDebug && debugBtn) {
                 debugBtn.remove();
             }
-            const showHtml = has && isWidgetEnabled(note) && note.pass !== true;
+            const showHtml = has && isWidgetEnabled(note) && note.pass !== true &&
+                (widgetOf(note) || {}).boardShow !== 'text';
             let frame = card.querySelector(':scope > .cx-widget-card-frame');
             const wrapper = card.querySelector(':scope > .note-content-wrapper');
             if (showHtml) {

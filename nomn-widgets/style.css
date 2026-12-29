@@ -7605,6 +7605,13 @@ header.title-hidden>div:first-child {
     flex-direction: row; align-items: center; gap: 8px; cursor: pointer;
 }
 .cx-widget-editor .cx-widget-hide-option input { width: auto; }
+.cx-widget-editor .cx-widget-board-option {
+    display: flex; flex-direction: row; align-items: center; gap: 14px; font-size: 13px;
+}
+.cx-widget-editor .cx-widget-board-option label {
+    flex-direction: row; align-items: center; gap: 6px; cursor: pointer;
+}
+.cx-widget-editor .cx-widget-board-option input { width: auto; }
 /* „Скрий бутоните“ (widget.hideButtons): HTML резултатът заема целия
    прозорец; остават само 🧩 и X, полупрозрачни в горните ъгли. */
 .note-window.cx-widget-hide-buttons .modal-content-box { padding: 0; }

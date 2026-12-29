@@ -818,5 +818,8 @@
   "widgetSaveOnClose": "Save the changes to the HTML code?",
   "widgetDeleteToTrashConfirm": "Move the widget note “{name}” to the trash?",
   "widgetDebugJsonTitle": "Show the note JSON",
-  "widgetHideButtons": "Hide the buttons when opening"
+  "widgetHideButtons": "Hide the buttons when opening",
+  "widgetBoardShow": "On the board show:",
+  "widgetBoardShowHtml": "The HTML result",
+  "widgetBoardShowText": "The text"
 }
