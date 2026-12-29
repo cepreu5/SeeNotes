@@ -522,7 +522,7 @@ if (IS_DEMO_MODE) installDemoNetworkBarrier();
 
 // --- Конфигурация и версия ---
 // const CLIENT_ID = '1090128984423-80074rvs8n45v787044d9ca1bvahla98.apps.googleusercontent.com';
-const CLIENT_ID = '365177022923-59fegvrs9tjimpmclr8nbrvk6ik8qfg6.apps.googleusercontent.com';
+const CLIENT_ID = '1090128984423-80074rvs8n45v787044d9ca1bvahla98.apps.googleusercontent.com';
 // Динамични scopes - ще се определят според потребителския избор
 const SCOPES_BASE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
 let SCOPES = SCOPES_BASE; // По подразбиране - минимални scopes
