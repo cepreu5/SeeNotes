@@ -41502,3 +41502,39 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         return next.sp === 1;
     }
 });
+
+
+/* === SeeNotes Widgets host bridge: keep this entire integration block together. === */
+(function installSeeNotesWidgetHost() {
+    // This bridge is deliberately kept in one block at the end of main.js.
+    // It is the only integration point that knows about the private note-window
+    // implementation. widgets.js talks only to this public, stable interface.
+    window.CXNotesWidgetHost = Object.freeze({
+        openWindow(title, html, options = {}) {
+            if (typeof showModal !== 'function' || typeof createNoteWindow !== 'function') {
+                throw new Error('SeeNotes note-window system is not ready.');
+            }
+            const safeTitle = String(title || 'Widget').slice(0, 100);
+            showModal({
+                raw: safeTitle,
+                color: options.color || getDefaultNoteBgValue(),
+                fontSize: 14,
+                width: options.width || 420,
+                height: options.height || 320
+            });
+            const win = activeNoteWindow;
+            if (!win || !win.body || !win.open) throw new Error('Could not open a SeeNotes window.');
+            win.el.classList.add('cx-widget-window');
+            win.body.classList.add('cx-widget-body');
+            win.body.replaceChildren();
+            const frame = document.createElement('iframe');
+            frame.className = 'cx-widget-frame';
+            frame.title = safeTitle;
+            frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+            frame.setAttribute('referrerpolicy', 'no-referrer');
+            frame.srcdoc = String(html || '<!doctype html><meta charset="utf-8"><p>Empty widget</p>');
+            win.body.appendChild(frame);
+            return win;
+        }
+    });
+})();
