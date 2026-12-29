@@ -41516,6 +41516,20 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         return findNoteByGdidId(body.dataset.gdid, body.dataset.id);
     }
 
+    // Keep editable fields inside sandboxed Widgets readable like the native note editor.
+    // The iframe has its own document, so the app's note-editor colors cannot reach its controls.
+    function prepareWidgetHtml(source) {
+        const editorStyle = '<style id="cx-widget-editor-contrast">' +
+            'textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,[contenteditable="true"],[contenteditable=""] {' +
+            'box-sizing:border-box!important;background-color:#fff!important;color:#111!important;' +
+            '-webkit-text-fill-color:#111!important;caret-color:#111!important;color-scheme:light;}' +
+            'textarea::placeholder,input::placeholder{color:#666!important;-webkit-text-fill-color:#666!important;opacity:1!important;}' +
+            '</style>';
+        let html = String(source || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
+        if (/<\\/head\\s*>/i.test(html)) return html.replace(/<\\/head\\s*>/i, editorStyle + '</head>');
+        if (/<body(?:\\s[^>]*)?>/i.test(html)) return html.replace(/<body(?:\\s[^>]*)?>/i, match => '<head>' + editorStyle + '</head>' + match);
+        return editorStyle + html;
+    }
     function makeWidgetFrame(body, widget, title, noteColor) {
         body.replaceChildren();
         body.style.padding = '0';
@@ -41527,7 +41541,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.setAttribute('referrerpolicy', 'no-referrer');
         const noteBg = noteColor || '#FFB347';
         frame.style.cssText = `display:block;width:100%;height:100%;min-height:320px;border:0;background:${noteBg};`;
-        frame.srcdoc = String(widget.html || `<!doctype html><html lang="bg"><meta charset="utf-8"><style>html,body{min-height:100%;margin:0;background:${noteBg};color:#111}</style><body><p>Empty widget</p></body></html>`);
+        frame.srcdoc = prepareWidgetHtml(widget.html || `<!doctype html><html lang="bg"><meta charset="utf-8"><style>html,body{min-height:100%;margin:0;background:${noteBg};color:#111}</style><body><p>Empty widget</p></body></html>`);
         body.appendChild(frame);
     }
 
@@ -41724,7 +41738,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             frame.title = safeTitle;
             frame.setAttribute('sandbox', 'allow-scripts allow-forms');
             frame.setAttribute('referrerpolicy', 'no-referrer');
-            frame.srcdoc = String(html || '<!doctype html><meta charset="utf-8"><p>Empty widget</p>');
+            frame.srcdoc = prepareWidgetHtml(html || '<!doctype html><meta charset="utf-8"><p>Empty widget</p>');
             win.body.appendChild(frame);
             return win;
         }
