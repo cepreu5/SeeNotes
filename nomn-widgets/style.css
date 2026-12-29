@@ -7591,7 +7591,7 @@ header.title-hidden>div:first-child {
     position: absolute; bottom: 6px; right: 6px; z-index: 30;
     width: 28px; height: 28px; border-radius: 50%;
     display: grid; place-items: center;
-    background: transparent; border: 1px solid rgba(0,0,0,.28);
+    background: transparent; border: none;
     font-size: 15px; line-height: 1; pointer-events: none;
 }
 /* Картата на включен widget показва HTML резултата; кликът отваря бележката. */
@@ -7636,7 +7636,7 @@ header.title-hidden>div:first-child {
 .cx-widget-debug-json {
     position: absolute; bottom: 6px; right: 40px; z-index: 30;
     height: 28px; min-width: 28px;
-    background: transparent; box-shadow: none;
+    background: transparent; box-shadow: none; border: none;
 }
 .cxw-item button[data-board] { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
 
