@@ -41514,13 +41514,20 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
 (function installSeeNotesWidgetHost() {
     const originalRenderNoteWindow = renderNoteWindow;
     const originalEnableNoteEditing = enableNoteEditing;
+    const originalApplyFilters = applyFilters;
     const DEFAULT_WIDGET_COLOR = '#FFB347';
+    // Widget-бележка, която не е добавена изрично в борд, стои на този скрит
+    // борд: тя е обикновена бележка с widget част, но не се показва по бордовете.
+    const HIDDEN_WIDGET_BOARD = '__widgets__';
 
     function safeColor(value) {
         return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : DEFAULT_WIDGET_COLOR;
     }
     function widgetOf(note) {
         return note && note.widget && typeof note.widget === 'object' ? note.widget : null;
+    }
+    function hasWidgetPart(note) {
+        return !!widgetOf(note);
     }
     function isWidgetEnabled(note) {
         const widget = widgetOf(note);
@@ -41557,6 +41564,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         delete win.body.dataset.cxWidgetMode;
         delete win.body.dataset.cxWidgetEphemeral;
         delete win.body.dataset.cxWidgetEditing;
+        const badge = win.box ? win.box.querySelector('.cx-widget-badge-window') : null;
+        if (badge) badge.remove();
         if (win._cxWidgetOriginalBodyStyle !== undefined) {
             if (win._cxWidgetOriginalBodyStyle) win.body.setAttribute('style', win._cxWidgetOriginalBodyStyle);
             else win.body.removeAttribute('style');
@@ -41606,6 +41615,15 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.srcdoc = prepareWidgetHtml(widget && widget.html, noteColor);
         body.appendChild(frame);
     }
+    // 🧩 в горния десен ъгъл: бележката има widget част (и когато е изключена).
+    function updateWidgetBadge(win, note) {
+        if (!win || !win.box || !hasWidgetPart(note)) return;
+        const badge = document.createElement('span');
+        badge.className = 'cx-widget-badge cx-widget-badge-window';
+        badge.textContent = '🧩';
+        badge.title = _('widgetBadgeTitle');
+        win.box.appendChild(badge);
+    }
     function renderWidgetMode(note, body) {
         // Заключената бележка не показва widget-а си: HTML-ът не е шифрован.
         if (!note || !body || !isWidgetEnabled(note) || note.pass === true) return;
@@ -41649,13 +41667,6 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
 
         const editor = document.createElement('section');
         editor.className = 'cx-widget-editor';
-        const nameLabel = document.createElement('label');
-        nameLabel.textContent = _('widgetNameLabel');
-        const nameInput = document.createElement('input');
-        nameInput.className = 'cx-widget-name';
-        nameInput.maxLength = 60;
-        nameInput.value = noteTitle(note);
-        nameLabel.appendChild(nameInput);
         const htmlLabel = document.createElement('label');
         htmlLabel.className = 'cx-widget-html-label';
         htmlLabel.textContent = _('widgetHtmlLabel');
@@ -41673,33 +41684,25 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         saveBtn.className = 'primary';
         saveBtn.textContent = _('widgetSave');
         footer.append(cancelBtn, saveBtn);
-        editor.append(nameLabel, htmlLabel, footer);
+        editor.append(htmlLabel, footer);
         body.appendChild(editor);
 
         cancelBtn.onclick = () => rerenderNote(note, win);
         const save = async () => {
-            const name = nameInput.value.trim();
             const html = area.value;
-            if (!name) { showToast(_('widgetNameEmpty')); nameInput.focus(); return; }
             if (!html.trim()) { showToast(_('widgetHtmlEmpty')); area.focus(); return; }
+            // Записва се само widget частта; notetxt (името/текстът) не се пипа.
             const before = {
-                notetxt: note.notetxt, widget: note.widget,
-                datemod: note.datemod, version: note.version
+                widget: note.widget, datemod: note.datemod, version: note.version
             };
             const current = widgetOf(note) || {};
             note.widget = {
-                ...current, enabled: true, name, html,
+                ...current, enabled: true, html,
                 width: Number(current.width) || 480,
                 height: Number(current.height) || 400,
                 version: (Number(current.version) || 0) + 1
             };
-            if (note.widgetLibrary === true || !String(note.notetxt || '').includes('|')) {
-                const lines = String(note.notetxt || '').split(/\r?\n/);
-                note.notetxt = note.widgetLibrary === true || lines.length < 2
-                    ? name : [name, ...lines.slice(1)].join('\n');
-            } else {
-                note.notetxt = name + '|' + String(note.notetxt).split('|').slice(1).join('|');
-            }
+            delete note.widget.name;
             note.datemod = Date.now();
             note.version = (Number(note.version) || 0) + 1;
             saveBtn.disabled = true;
@@ -41726,29 +41729,39 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         area.focus();
     }
 
-    async function setWidgetMode(note, body, enabled) {
-        if (!note || !body) { showToast(_('widgetNoActiveNote')); return; }
-        if (note.pass === true || note.status === 1) { showToast(_('widgetLockedOrTrash')); return; }
-        const win = windowForBody(body);
-        const before = { widget: note.widget, datemod: note.datemod, version: note.version };
-        const current = widgetOf(note) || {};
-        note.widget = enabled
-            ? { ...current, enabled: true, name: current.name || noteTitle(note),
-                html: current.html || defaultWidgetHtml(),
-                width: Number(current.width) || 480, height: Number(current.height) || 400,
-                version: (Number(current.version) || 0) + 1 }
-            : { ...current, enabled: false };
+    // „Бележка ↔ Widget“ слага/маха само widget частта в записа. Нищо друго
+    // (текст, цвят, борд) не се променя.
+    async function setWidgetPart(note, body, add) {
+        if (!note) { showToast(_('widgetNoActiveNote')); return false; }
+        if (note.pass === true || note.status === 1) { showToast(_('widgetLockedOrTrash')); return false; }
+        const win = body ? windowForBody(body) : findNoteWindow(note.id, note.gdid);
+        const before = { widget: note.widget, widgetLibrary: note.widgetLibrary,
+            datemod: note.datemod, version: note.version };
+        if (add) {
+            note.widget = {
+                enabled: true, html: defaultWidgetHtml(),
+                width: 480, height: 400, version: 1
+            };
+        } else {
+            delete note.widget;
+            delete note.widgetLibrary;
+        }
         note.datemod = Date.now();
         note.version = (Number(note.version) || 0) + 1;
         try {
-            await writeNoteToSources(note, body);
+            await writeNoteToSources(note, body || (win && win.body) || null);
             notifyWidgetsChanged();
-            rerenderNote(note, win);
-            showToast(enabled ? _('widgetModeOn') : _('widgetModeOff'));
+            await refreshNoteCard(note);
+            if (win && win.open) rerenderNote(note, win);
+            showToast(add ? _('widgetPartAdded') : _('widgetPartRemoved'));
+            return true;
         } catch (e) {
             Object.assign(note, before);
-            console.error('[Widgets] Mode switch failed', e);
+            if (before.widget === undefined) delete note.widget;
+            if (before.widgetLibrary === undefined) delete note.widgetLibrary;
+            console.error('[Widgets] Widget part switch failed', e);
             showToast(_('widgetModeError'));
+            return false;
         }
     }
 
@@ -41756,7 +41769,11 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     renderNoteWindow = function (options, noteElement = null, win = activeNoteWindow, fresh = false) {
         clearWidgetWindowState(win);
         originalRenderNoteWindow(options, noteElement, win, fresh);
-        if (win && win.body) renderWidgetMode(findNote(win.body), win.body);
+        if (win && win.body) {
+            const note = findNote(win.body);
+            updateWidgetBadge(win, note);
+            renderWidgetMode(note, win.body);
+        }
     };
     enableNoteEditing = function (modalBodyElem, charIndex = -1, clickAnchor = null) {
         if (!modalBodyElem || modalBodyElem.dataset.cxWidgetEditing === 'true') return;
@@ -41765,23 +41782,43 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             return;
         }
         const note = findNote(modalBodyElem);
+        // Моливът редактира HTML-а, когато бележката има widget част и тя е
+        // включена; изключената част не пречи на обикновената редакция на текста.
         if (isWidgetEnabled(note)) {
             openWidgetEditor(note, windowForBody(modalBodyElem));
             return;
         }
         originalEnableNoteEditing(modalBodyElem, charIndex, clickAnchor);
     };
+    // Widget-бележките извън борд не се показват по бордовете (и в „Всички“);
+    // търсенето ги намира, за да са достижими.
+    applyFilters = function () {
+        originalApplyFilters();
+        const searchBox = document.getElementById('search-box');
+        if (searchBox && searchBox.value.trim()) return;
+        document.querySelectorAll(`.note[data-b="${HIDDEN_WIDGET_BOARD}"]`).forEach(card => {
+            card.style.display = 'none';
+        });
+    };
 
-    function libraryNote(id) {
-        return allNotesData.find(n => n && n.widgetLibrary === true &&
+    function widgetNote(id) {
+        return allNotesData.find(n => n && hasWidgetPart(n) &&
             String(n.gdid || n.id) === String(id)) || null;
     }
-    function libraryItem(note) {
+    function boardNameOf(note) {
+        const board = (typeof boardsData !== 'undefined' ? boardsData : [])
+            .find(b => String(b.gdid || b.id) === String(note.boardid) ||
+                String(b.id) === String(note.boardid));
+        return board ? String(board.title || '') : '';
+    }
+    function widgetItem(note) {
         const widget = widgetOf(note) || {};
+        const inBoard = String(note.boardid || '') !== HIDDEN_WIDGET_BOARD;
         return {
             id: String(note.gdid || note.id), noteId: note.id, gdid: note.gdid,
             name: noteTitle(note), html: String(widget.html || ''),
-            width: Number(widget.width) || 480, height: Number(widget.height) || 400
+            width: Number(widget.width) || 480, height: Number(widget.height) || 400,
+            enabled: !!widget.enabled, inBoard, boardName: inBoard ? boardNameOf(note) : ''
         };
     }
 
@@ -41791,68 +41828,67 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             makeElementDraggable(element, storageKey);
             return true;
         },
+        activeNoteHasWidgetPart() {
+            const win = activeNoteWindow;
+            return hasWidgetPart(findNote(win && win.body));
+        },
         async toggleActiveNoteMode() {
             const win = activeNoteWindow;
             const body = win && win.body;
             const note = findNote(body);
             if (!note) { showToast(_('widgetSelectSavedNote')); return false; }
-            await setWidgetMode(note, body, !isWidgetEnabled(note));
-            return true;
+            return setWidgetPart(note, body, !hasWidgetPart(note));
         },
-        listLibraryWidgets() {
+        // Всички бележки с widget част — и тези по бордовете, и тези извън борд.
+        listWidgetNotes() {
             return allNotesData
-                .filter(n => n && n.widgetLibrary === true && widgetOf(n) && widgetOf(n).html !== undefined)
-                .map(libraryItem);
+                .filter(n => n && hasWidgetPart(n) && n.status !== 1)
+                .map(widgetItem);
         },
-        async saveLibraryWidget(data, existingId) {
-            const name = String(data.name || _('widgetNewName')).trim().slice(0, 60) || _('widgetNewName');
-            const html = String(data.html || '');
-            if (!html.trim()) throw new Error(_('widgetHtmlEmpty'));
-            let note = existingId ? libraryNote(existingId) : null;
-            const now = Date.now();
-            if (!note) {
-                let maxId = Number(noteId) || 0;
-                let maxOrd = Number(noteNumord) || 0;
-                for (const n of allNotesData) {
-                    maxId = Math.max(maxId, Number(n.id) || 0);
-                    maxOrd = Math.max(maxOrd, Number(n.numord) || 0);
-                }
-                noteId = maxId + 1;
-                noteNumord = maxOrd + 1;
-                note = {
-                    alarm_type: -1, boardid: '__widgets__', calendarDate: 0,
-                    color: hexToColorInt(DEFAULT_WIDGET_COLOR), date: now, datemod: now,
-                    eventId: 0, gdid: String(noteId), id: noteId, notetxt: name,
-                    numord: noteNumord, pass: false, sellist: 0, status: 0,
-                    text_span: '', title_span: '', timer: 0, timer_type: -1,
-                    timer_val: 1, type: 0, version: 1, widgetLibrary: true
-                };
-                allNotesData.push(note);
+        widgetNoteKeys() {
+            const keys = [];
+            for (const n of allNotesData) {
+                if (!n || !hasWidgetPart(n) || n.status === 1) continue;
+                if (n.gdid) keys.push(String(n.gdid));
+                if (n.id !== undefined && n.id !== null) keys.push(String(n.id));
             }
-            const current = widgetOf(note) || {};
-            note.notetxt = name;
-            note.widgetLibrary = true;
-            note.widget = {
-                ...current, enabled: true, name, html,
-                width: Number(data.width) || Number(current.width) || 480,
-                height: Number(data.height) || Number(current.height) || 400,
-                version: (Number(current.version) || 0) + 1
+            return keys;
+        },
+        // Нов widget = нова обикновена бележка с widget част, извън борд, докато
+        // не бъде добавена изрично в борд от панела.
+        async createWidgetNote() {
+            const now = Date.now();
+            let maxId = Number(noteId) || 0;
+            let maxOrd = Number(noteNumord) || 0;
+            for (const n of allNotesData) {
+                maxId = Math.max(maxId, Number(n.id) || 0);
+                maxOrd = Math.max(maxOrd, Number(n.numord) || 0);
+            }
+            noteId = maxId + 1;
+            noteNumord = maxOrd + 1;
+            const note = {
+                alarm_type: -1, boardid: HIDDEN_WIDGET_BOARD, calendarDate: 0,
+                color: hexToColorInt(DEFAULT_WIDGET_COLOR), date: now, datemod: now,
+                eventId: 0, gdid: String(noteId), id: noteId, notetxt: _('widgetNewName'),
+                numord: noteNumord, pass: false, sellist: 0, status: 0,
+                text_span: '', title_span: '', timer: 0, timer_type: -1,
+                timer_val: 1, type: 0, version: 1,
+                widget: { enabled: true, html: defaultWidgetHtml(),
+                    width: 480, height: 400, version: 1 }
             };
-            note.datemod = now;
-            note.version = (Number(note.version) || 0) + 1;
-            await writeNoteToSources(note, null);
+            allNotesData.push(note);
+            try {
+                await writeNoteToSources(note, null);
+            } catch (e) {
+                allNotesData.splice(allNotesData.indexOf(note), 1);
+                throw e;
+            }
             notifyWidgetsChanged();
-            return libraryItem(note);
+            this.editWidgetNote(note.gdid);
+            return widgetItem(note);
         },
-        async createLibraryWidget() {
-            const item = await this.saveLibraryWidget({
-                name: _('widgetNewName'), html: defaultWidgetHtml()
-            });
-            this.editLibraryWidget(item.id);
-            return item;
-        },
-        editLibraryWidget(id) {
-            const note = libraryNote(id);
+        editWidgetNote(id) {
+            const note = widgetNote(id);
             if (!note) throw new Error(_('widgetRecordNotFound'));
             if (!openNoteByData(note)) throw new Error(_('widgetOpenError'));
             const win = findNoteWindow(note.id, note.gdid);
@@ -41860,20 +41896,53 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             openWidgetEditor(note, win);
             return true;
         },
-        async deleteLibraryWidget(id) {
-            const note = libraryNote(id);
+        openWidgetNote(id) {
+            const note = widgetNote(id);
+            if (!note) throw new Error(_('widgetRecordNotFound'));
+            if (!openNoteByData(note)) throw new Error(_('widgetOpenError'));
+            return findNoteWindow(note.id, note.gdid);
+        },
+        // × в панела: за бележка в борд маха само widget частта, бележката остава;
+        // за бележка извън борд изтрива целия запис (иначе остава недостижима).
+        async removeWidgetNote(id) {
+            const note = widgetNote(id);
             if (!note) return false;
+            if (String(note.boardid || '') !== HIDDEN_WIDGET_BOARD) {
+                const win = findNoteWindow(note.id, note.gdid);
+                return setWidgetPart(note, win && win.body, false);
+            }
             const result = await permanentlyDeleteNote(note.gdid, note.id, true);
             if (!result || !result.ok) throw (result && result.error) || new Error(_('widgetDeleteError'));
             notifyWidgetsChanged();
             return true;
         },
-        openLibraryWidget(id) {
-            const note = libraryNote(id);
+        async addWidgetNoteToCurrentBoard(id) {
+            const note = widgetNote(id);
             if (!note) throw new Error(_('widgetRecordNotFound'));
-            if (!isWidgetEnabled(note)) throw new Error(_('widgetModeNotEnabled'));
-            if (!openNoteByData(note)) throw new Error(_('widgetOpenError'));
-            return findNoteWindow(note.id, note.gdid);
+            const board = (typeof boardsData !== 'undefined' ? boardsData : [])
+                .find(b => String(b.gdid || b.id) === String(currentBoardFilter) ||
+                    String(b.id) === String(currentBoardFilter));
+            if (!board) { showToast(_('widgetChooseBoardFirst')); return false; }
+            const before = { boardid: note.boardid, widgetLibrary: note.widgetLibrary,
+                datemod: note.datemod, version: note.version };
+            note.boardid = board.gdid || board.id;
+            delete note.widgetLibrary;
+            note.datemod = Date.now();
+            note.version = (Number(note.version) || 0) + 1;
+            try {
+                await writeNoteToSources(note, null);
+                notifyWidgetsChanged();
+                await refreshNoteCard(note);
+                applyFilters();
+                showToast(_('widgetAddedToBoard'));
+                return true;
+            } catch (e) {
+                Object.assign(note, before);
+                if (before.widgetLibrary === undefined) delete note.widgetLibrary;
+                console.error('[Widgets] Add to board failed', e);
+                showToast(_('widgetModeError'));
+                return false;
+            }
         },
         // Каталожен widget без запис: същият прозорец, но нищо не се записва и
         // състоянието се чисти при следващия рендер като при всеки widget.

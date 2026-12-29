@@ -42,6 +42,12 @@
         try { host.openWindow(t('widgetCalculatorName'), item.html, { width: item.width, height: item.height }); }
         catch (e) { fail(e); }
     }
+    function itemSubtitle(x) {
+        const where = x.inBoard
+            ? (x.boardName ? t('widgetInBoardNamed').replace('{board}', x.boardName) : t('widgetInBoard'))
+            : t('widgetNotInBoard');
+        return x.enabled ? where : where + ' · ' + t('widgetPartDisabled');
+    }
     function render() {
         let root = document.getElementById('cx-widget-manager');
         if (!root) {
@@ -51,10 +57,10 @@
             document.body.appendChild(root);
         }
         const host = hostApi();
-        const custom = host ? host.listLibraryWidgets() : [];
+        const custom = host ? host.listWidgetNotes() : [];
         root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
         <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t('widgetCalculatorName'))}</b><small>${escapeText(t('widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
-        ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>${escapeText(t('widgetCustomDescription'))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button><button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
+        ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? '' : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(x.inBoard ? t('widgetRemovePart') : t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
         <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-mode>${escapeText(t('widgetToggleMode'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
         <p class="cxw-foot">${escapeText(t('widgetPanelFoot'))}</p>`;
         const closePanel = () => root.classList.remove('is-open');
@@ -62,12 +68,13 @@
         root.querySelector('[data-add]').onclick = async (e) => {
             if (!host) { alert(t('widgetNotReady')); return; }
             e.currentTarget.disabled = true;
-            try { closePanel(); await host.createLibraryWidget(); }
+            try { closePanel(); await host.createWidgetNote(); }
             catch (err) { fail(err); }
             finally { render(); }
         };
         root.querySelector('[data-mode]').onclick = async (e) => {
             if (!host) { alert(t('widgetNotReady')); return; }
+            if (host.activeNoteHasWidgetPart() && !confirm(t('widgetRemovePartConfirm'))) return;
             e.currentTarget.disabled = true;
             try { closePanel(); await host.toggleActiveNoteMode(); }
             catch (err) { fail(err); }
@@ -80,20 +87,53 @@
         });
         root.querySelectorAll('[data-custom]').forEach(b => b.onclick = () => {
             closePanel();
-            try { host.openLibraryWidget(b.dataset.custom); } catch (err) { fail(err); }
+            try { host.openWidgetNote(b.dataset.custom); } catch (err) { fail(err); }
         });
         root.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
             closePanel();
-            try { host.editLibraryWidget(b.dataset.edit); } catch (err) { fail(err); }
+            try { host.editWidgetNote(b.dataset.edit); } catch (err) { fail(err); }
+        });
+        root.querySelectorAll('[data-board]').forEach(b => b.onclick = async () => {
+            b.disabled = true;
+            try { await host.addWidgetNoteToCurrentBoard(b.dataset.board); }
+            catch (err) { fail(err); }
+            finally { render(); }
         });
         root.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => {
             const item = custom.find(x => x.id === b.dataset.delete);
-            if (!item || !confirm(t('widgetDeleteConfirm').replace('{name}', item.name))) return;
+            if (!item) return;
+            const question = item.inBoard
+                ? t('widgetRemovePartConfirmNamed').replace('{name}', item.name)
+                : t('widgetDeleteConfirm').replace('{name}', item.name);
+            if (!confirm(question)) return;
             b.disabled = true;
-            host.deleteLibraryWidget(item.id)
+            host.removeWidgetNote(item.id)
                 .then(render)
                 .catch(err => { b.disabled = false; alert(t('widgetDeleteError') + ' ' + ((err && err.message) || err)); });
         });
+    }
+    // 🧩 в горния десен ъгъл на картата на всяка бележка с widget част.
+    let badgeTimer = 0;
+    function refreshBadges() {
+        const host = hostApi();
+        const keys = new Set(host ? host.widgetNoteKeys() : []);
+        document.querySelectorAll('.note[data-g], .note[data-i]').forEach(card => {
+            const has = keys.has(String(card.dataset.g || '')) || keys.has(String(card.dataset.i || ''));
+            let badge = card.querySelector(':scope > .cx-widget-badge');
+            if (has && !badge) {
+                badge = document.createElement('span');
+                badge.className = 'cx-widget-badge';
+                badge.textContent = '🧩';
+                badge.title = t('widgetBadgeTitle');
+                card.appendChild(badge);
+            } else if (!has && badge) {
+                badge.remove();
+            }
+        });
+    }
+    function scheduleBadges() {
+        clearTimeout(badgeTimer);
+        badgeTimer = setTimeout(refreshBadges, 60);
     }
     function init() {
         render();
@@ -119,7 +159,12 @@
                 button.style.setProperty('transform', 'none', 'important');
             }
         }
-        window.addEventListener('cx-widgets-changed', render);
+        window.addEventListener('cx-widgets-changed', () => { render(); scheduleBadges(); });
+        const container = document.getElementById('notes-container');
+        if (container && typeof MutationObserver === 'function') {
+            new MutationObserver(scheduleBadges).observe(container, { childList: true });
+        }
+        scheduleBadges();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
     else init();

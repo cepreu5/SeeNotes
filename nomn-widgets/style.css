@@ -7590,3 +7590,13 @@ header.title-hidden>div:first-child {
     background: rgba(255,255,255,.35); color: #111; cursor: pointer;
 }
 .cx-widget-editor footer button.primary { background: rgba(255,255,255,.65); font-weight: bold; }
+
+/* 🧩 белег: бележката има widget част. На картата — в горния десен ъгъл;
+   в отворения прозорец — до бутона за затваряне, без да го закрива. */
+.cx-widget-badge {
+    position: absolute; top: 2px; right: 4px; z-index: 30;
+    font-size: 15px; line-height: 1; pointer-events: none;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
+}
+.cx-widget-badge-window { top: 6px; right: 44px; z-index: 60; }
+.cxw-item button[data-board] { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
