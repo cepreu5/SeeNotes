@@ -77,8 +77,16 @@
         root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
         root.querySelector('[data-add]').onclick=openCustomEditor;
         root.querySelector('[data-help]').onclick=()=>alert('Това е първа експериментална версия. Засега Widgets са отделни прозорци, а персоналните HTML шаблони се пазят локално.');
-        root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openItem(catalog.find(x=>x.id===b.dataset.open)));
-        root.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>openItem(custom.find(x=>x.id===b.dataset.custom)));
+        root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
+            const item=catalog.find(x=>x.id===b.dataset.open);
+            root.classList.remove('is-open');
+            openItem(item);
+        });
+        root.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>{
+            const item=custom.find(x=>x.id===b.dataset.custom);
+            root.classList.remove('is-open');
+            openItem(item);
+        });
     }
     function escapeText(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
     function init() {
