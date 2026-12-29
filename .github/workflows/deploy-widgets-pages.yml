@@ -1,0 +1,50 @@
+name: Deploy Widgets Lab to GitHub Pages
+
+on:
+  push:
+    branches:
+      - widgets-lab
+    paths:
+      - 'nomn-widgets/**'
+      - '.github/workflows/deploy-widgets-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-widgets-lab
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout widgets-lab
+        uses: actions/checkout@v4
+        with:
+          ref: widgets-lab
+
+      - name: Prepare site
+        run: |
+          mkdir -p _site
+          cp -a nomn-widgets/. _site/
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
