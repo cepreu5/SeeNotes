@@ -41526,8 +41526,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             'textarea::placeholder,input::placeholder{color:#666!important;-webkit-text-fill-color:#666!important;opacity:1!important;}' +
             '</style>';
         let html = String(source || '<!doctype html><html lang="bg"><meta charset="utf-8"><body></body></html>');
-        if (/<\\/head\\s*>/i.test(html)) return html.replace(/<\\/head\\s*>/i, editorStyle + '</head>');
-        if (/<body(?:\\s[^>]*)?>/i.test(html)) return html.replace(/<body(?:\\s[^>]*)?>/i, match => '<head>' + editorStyle + '</head>' + match);
+        if (/<\/head\s*>/i.test(html)) return html.replace(/<\/head\s*>/i, editorStyle + '</head>');
+        if (/<body(?:\s[^>]*)?>/i.test(html)) return html.replace(/<body(?:\s[^>]*)?>/i, match => '<head>' + editorStyle + '</head>' + match);
         return editorStyle + html;
     }
     function makeWidgetFrame(body, widget, title, noteColor) {
