@@ -41736,7 +41736,16 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     async function refreshNoteCard(note) {
         const card = document.querySelector(`.note[data-g="${note.gdid}"]`) ||
             document.querySelector(`.note[data-i="${note.id}"]`);
-        if (!card) return;
+        if (!card) {
+            // Бележка извън борд няма карта в DOM; като влезе в борд, картата
+            // се създава тук, иначе applyFilters няма какво да покаже.
+            if (String(note.boardid || '') === HIDDEN_WIDGET_BOARD) return;
+            const created = await createNoteElement(note);
+            if (created && typeof notesContainer !== 'undefined' && notesContainer) {
+                notesContainer.appendChild(created);
+            }
+            return;
+        }
         const updated = await createNoteElement(note);
         if (updated) {
             updated.style.display = card.style.display;
