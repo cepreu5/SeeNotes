@@ -41627,13 +41627,20 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     // Само стойности по подразбиране с нулева специфичност (:where): собственият
     // CSS на widget-а печели, а неоформен widget взима цвета на бележката и
     // полетата му остават четими. Нищо не се налага с !important.
-    function prepareWidgetHtml(source, backgroundColor) {
+    function prepareWidgetHtml(source, backgroundColor, hideScrollbars) {
         const bg = safeColor(backgroundColor);
         const defaults = '<style id="cx-widget-defaults">' +
             ':where(html,body){background-color:' + bg + ';color:#111;min-height:100%;}' +
             ':where(textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,[contenteditable="true"],[contenteditable=""],[role="textbox"])' +
             '{box-sizing:border-box;background-color:#fff;color:#111;-webkit-text-fill-color:#111;caret-color:#111;color-scheme:light;}' +
             ':where(textarea::placeholder,input::placeholder){color:#666;-webkit-text-fill-color:#666;opacity:1;}' +
+            // В картата в борда скролът не действа (кликът отваря бележката),
+            // затова скролбарите там не се показват изобщо.
+            (hideScrollbars
+                ? ':where(html,body){overflow:hidden !important;}' +
+                  '*{scrollbar-width:none !important;}' +
+                  '*::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important;}'
+                : '') +
             '</style>';
         const html = String(source || defaultWidgetHtml());
         if (/<\/body\s*>/i.test(html)) return html.replace(/<\/body\s*>/i, defaults + '</body>');
@@ -42280,7 +42287,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             let frame = card.querySelector(':scope > .cx-widget-card-frame');
             const wrapper = card.querySelector(':scope > .note-content-wrapper');
             if (showHtml) {
-                const html = prepareWidgetHtml(widgetOf(note).html, getNoteColorCss(note.color));
+                const html = prepareWidgetHtml(widgetOf(note).html, getNoteColorCss(note.color), true);
                 if (!frame) {
                     frame = document.createElement('iframe');
                     frame.className = 'cx-widget-card-frame';
