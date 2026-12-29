@@ -7644,3 +7644,5 @@ header.title-hidden>div:first-child {
    за да не премигва първо по-нагоре. */
 .modal-header-scroll-arrow { opacity: 0; }
 .modal-header-scroll-arrow.cx-arrow-ready { opacity: 1; }
+
+.cx-widget-search-count { font-size: 12px; opacity: .7; padding: 0 4px; white-space: nowrap; }

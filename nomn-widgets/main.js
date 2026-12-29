@@ -41568,6 +41568,11 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         if (win.box) win.box.querySelectorAll('.cx-widget-header-btn').forEach(b => b.remove());
         if (win.box) win.box.querySelectorAll('.cx-widget-save-btn').forEach(b => b.remove());
         if (win.box) win.box.querySelectorAll('.cx-widget-preview-btn').forEach(b => b.remove());
+        if (win._cxWidgetSearchBtn && win._cxWidgetSearchHandler) {
+            win._cxWidgetSearchBtn.removeEventListener('click', win._cxWidgetSearchHandler, true);
+        }
+        win._cxWidgetSearchBtn = null;
+        win._cxWidgetSearchHandler = null;
         if (win._cxWidgetPreviewBtn && win._cxWidgetPreviewHandler) {
             win._cxWidgetPreviewBtn.removeEventListener('click', win._cxWidgetPreviewHandler, true);
         }
@@ -42031,6 +42036,75 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                     updateModalFooterDateVisibility(footerToolbar);
                 }
             });
+        }
+        // Търсенето в HTML редактора: стандартното търси в текстови възли и
+        // не вижда кода в textarea-та, затова тук се търси направо в кода —
+        // съвпадението се маркира и полето се скролва до него.
+        const searchBtn = win.box ? win.box.querySelector('#note-search-btn') : null;
+        if (searchBtn) {
+            const searchHandler = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const toolbar = win.box.querySelector('.modal-footer-toolbar');
+                const existing = win.box.querySelector('.modal-search-bar');
+                if (existing) { existing.remove(); area.focus(); return; }
+                const bar = document.createElement('div');
+                bar.className = 'modal-search-bar';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.placeholder = _('searchPlaceholder');
+                const count = document.createElement('span');
+                count.className = 'cx-widget-search-count';
+                const nextBtn = document.createElement('button');
+                nextBtn.type = 'button';
+                nextBtn.textContent = '→';
+                nextBtn.title = _('nextHighlight');
+                const closeBtn = document.createElement('button');
+                closeBtn.type = 'button';
+                closeBtn.textContent = '×';
+                bar.append(input, count, nextBtn, closeBtn);
+                if (toolbar) toolbar.insertBefore(bar, toolbar.firstChild);
+                let matches = [];
+                let idx = -1;
+                const show = () => {
+                    if (!matches.length) { count.textContent = input.value ? '0' : ''; return; }
+                    const pos = matches[idx];
+                    count.textContent = (idx + 1) + '/' + matches.length;
+                    area.focus();
+                    area.setSelectionRange(pos, pos + input.value.length);
+                    const line = area.value.slice(0, pos).split('\n').length - 1;
+                    const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 18;
+                    area.scrollTop = Math.max(0, line * lineHeight - area.clientHeight / 2);
+                    input.focus();
+                };
+                const find = (advance) => {
+                    const q = input.value.toLowerCase();
+                    matches = [];
+                    if (q) {
+                        const hay = area.value.toLowerCase();
+                        let from = 0;
+                        while (true) {
+                            const at = hay.indexOf(q, from);
+                            if (at < 0) break;
+                            matches.push(at);
+                            from = at + Math.max(1, q.length);
+                        }
+                    }
+                    idx = matches.length ? (advance ? (idx + 1) % matches.length : 0) : -1;
+                    show();
+                };
+                input.addEventListener('input', () => find(false));
+                input.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Enter') { ev.preventDefault(); find(true); }
+                    if (ev.key === 'Escape') { bar.remove(); area.focus(); }
+                });
+                nextBtn.onclick = () => find(true);
+                closeBtn.onclick = () => { bar.remove(); area.focus(); };
+                input.focus();
+            };
+            searchBtn.addEventListener('click', searchHandler, true);
+            win._cxWidgetSearchBtn = searchBtn;
+            win._cxWidgetSearchHandler = searchHandler;
         }
         win._cxWidgetEditorSave = save;
         win._cxWidgetEditorArea = area;
