@@ -813,7 +813,7 @@
   "widgetPartDisabled": "widget part is off",
   "widgetCancelEdit": "Cancel HTML editing",
   "widgetShowHtml": "Show the HTML result",
-  "widgetShowText": "Show the note text",
+  "widgetShowText": "Show the text",
   "widgetSaveHtml": "Save the HTML code",
   "widgetSaveOnClose": "Save the changes to the HTML code?",
   "widgetDeleteToTrashConfirm": "Move the widget note “{name}” to the trash?",
@@ -822,5 +822,6 @@
   "widgetBoardShow": "On the board show:",
   "widgetBoardShowHtml": "The HTML result",
   "widgetBoardShowText": "The text",
-  "widgetFormatHtml": "Format"
+  "widgetFormatHtml": "Format",
+  "widgetShowTextInBoard": "Show the text"
 }

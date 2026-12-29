@@ -822,5 +822,6 @@
   "widgetBoardShow": "В борда се показва:",
   "widgetBoardShowHtml": "HTML резултатът",
   "widgetBoardShowText": "Текстът",
-  "widgetFormatHtml": "Форматирай"
+  "widgetFormatHtml": "Форматирай",
+  "widgetShowTextInBoard": "Показване на текста"
 }

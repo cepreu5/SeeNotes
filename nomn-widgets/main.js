@@ -41659,7 +41659,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         btn.textContent = '🧩';
         const editing = win.body && win.body.dataset.cxWidgetEditing === 'true';
         btn.title = editing ? _('widgetCancelEdit')
-            : (win._cxWidgetShowText ? _('widgetShowHtml') : _('widgetShowText'));
+            : (win._cxWidgetShowText ? _('widgetShowHtml') : _('widgetShowTextInBoard'));
         btn.onclick = (e) => {
             e.stopPropagation();
             if (win.body && win.body.dataset.cxWidgetEditing === 'true') {
@@ -41830,25 +41830,17 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         hideCheckbox.checked = (widgetOf(note) || {}).hideButtons === true;
         hideLabel.append(hideCheckbox, document.createTextNode(_('widgetHideButtons')));
         editor.append(hideLabel);
-        // Какво показва картата в борда: HTML резултатът или текстът.
+        // Какво показва картата в борда: отметка = текстът, без отметка
+        // (по подразбиране) = HTML резултатът.
         const boardRow = document.createElement('div');
         boardRow.className = 'cx-widget-board-option';
-        const boardTitle = document.createElement('span');
-        boardTitle.textContent = _('widgetBoardShow');
-        boardRow.appendChild(boardTitle);
-        const boardShow = (widgetOf(note) || {}).boardShow === 'text' ? 'text' : 'html';
-        const boardRadios = {};
-        [['html', 'widgetBoardShowHtml'], ['text', 'widgetBoardShowText']].forEach(([value, key]) => {
-            const label = document.createElement('label');
-            const radio = document.createElement('input');
-            radio.type = 'radio';
-            radio.name = 'cx-widget-board-show';
-            radio.value = value;
-            radio.checked = boardShow === value;
-            boardRadios[value] = radio;
-            label.append(radio, document.createTextNode(_(key)));
-            boardRow.appendChild(label);
-        });
+        const boardTextLabel = document.createElement('label');
+        const boardTextCheckbox = document.createElement('input');
+        boardTextCheckbox.type = 'checkbox';
+        boardTextCheckbox.checked = (widgetOf(note) || {}).boardShow === 'text';
+        boardTextLabel.append(boardTextCheckbox, document.createTextNode(_('widgetShowText')));
+        boardRow.appendChild(boardTextLabel);
+        const boardRadios = { text: boardTextCheckbox };
         const formatBtn = document.createElement('button');
         formatBtn.type = 'button';
         formatBtn.className = 'cx-widget-format-btn';
@@ -42002,6 +41994,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             win.box.querySelectorAll('#note-preview-btn').forEach(b => {
                 if (b !== previewBtn) b.remove();
             });
+            // Окото на същото място както при текстовите бележки (преди
+            // лупата/дискетата), моливът се появява на неговото място.
+            const toolbar = win.box.querySelector('.modal-footer-toolbar');
+            const anchor = toolbar ? (toolbar.querySelector('#note-search-btn') ||
+                toolbar.querySelector('#note-save-btn')) : null;
+            if (toolbar && anchor && anchor !== previewBtn) toolbar.insertBefore(previewBtn, anchor);
+            if (toolbar && editBtn) toolbar.insertBefore(editBtn, previewBtn.nextSibling);
             previewBtn.style.display = 'flex';
             const previewHandler = (e) => {
                 e.stopPropagation();
@@ -42022,6 +42021,16 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             editBtn.addEventListener('click', returnHandler, true);
             win._cxWidgetEditBtn = editBtn;
             win._cxWidgetEditReturnHandler = returnHandler;
+        }
+        // Датата във футъра се крие, когато няма място за нея.
+        const footerToolbar = win.box ? win.box.querySelector('.modal-footer-toolbar') : null;
+        if (footerToolbar) {
+            footerToolbar._footerDateScheduleUpdate?.();
+            requestAnimationFrame(() => {
+                if (typeof updateModalFooterDateVisibility === 'function') {
+                    updateModalFooterDateVisibility(footerToolbar);
+                }
+            });
         }
         win._cxWidgetEditorSave = save;
         win._cxWidgetEditorArea = area;
