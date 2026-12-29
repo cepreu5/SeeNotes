@@ -41607,41 +41607,6 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         }
     }
 
-    function renderWidgetFloatingControl(parent, note, body, enabled) {
-        let control = parent.querySelector(':scope > .cxw-widget-fab-wrap');
-        if (!control) {
-            control = document.createElement('div');
-            control.className = 'cxw-widget-fab-wrap';
-            parent.appendChild(control);
-        }
-        control.replaceChildren();
-        const fab = document.createElement('button');
-        fab.type = 'button';
-        fab.className = 'cxw-widget-fab';
-        fab.textContent = '▦';
-        fab.title = enabled ? 'Настройки на Widget' : 'Включи Widget режим';
-        fab.setAttribute('aria-label', fab.title);
-        const panel = document.createElement('div');
-        panel.className = 'cxw-widget-fab-panel';
-        panel.hidden = true;
-        const addAction = (label, action) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = label;
-            button.onclick = () => { panel.hidden = true; action(); };
-            panel.appendChild(button);
-        };
-        if (enabled) {
-            addAction('Редактирай HTML', () => openWidgetEditor(note, body));
-            addAction('Обикновена бележка', () => setWidgetMode(note, body, false));
-        } else {
-            addAction('Включи Widget режим', () => setWidgetMode(note, body, true));
-        }
-        fab.onclick = () => { panel.hidden = !panel.hidden; };
-        control.append(panel, fab);
-        return control;
-    }
-
     function renderWidgetMode(note, body) {
         if (!note || !body || !note.widget || !note.widget.enabled) return;
         const gen = ++widgetUiGeneration;
