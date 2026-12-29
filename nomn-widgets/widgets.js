@@ -1,0 +1,91 @@
+/* SeeNotes Widgets — experimental manager (widgets-lab).
+ * Keep this module independent from main.js internals; use CXNotesWidgetHost only.
+ */
+(function () {
+    'use strict';
+    const STORE = 'cxNotesWidgetsLab.v1';
+    const catalog = [
+        { id:'calculator', name:'Calculator', description:'Бързи аритметични сметки.', icon:'🧮', width:340, height:390, html: calculatorHtml() },
+        { id:'quick-note', name:'Quick Note', description:'Самостоятелен временен бележник.', icon:'📝', width:360, height:330, html: quickNoteHtml() },
+        { id:'html-custom', name:'HTML Widget', description:'Собствен HTML/CSS/JavaScript в изолиран прозорец.', icon:'</>', width:480, height:400, custom:true }
+    ];
+    function calculatorHtml() {
+        return `<!doctype html><html lang="bg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+        *{box-sizing:border-box}body{margin:0;padding:16px;background:#111827;color:#eef2ff;font:15px system-ui}
+        .screen{width:100%;padding:18px 12px;text-align:right;font-size:30px;background:#202b3d;border:1px solid #39465d;border-radius:12px;margin-bottom:12px;min-height:70px;overflow:hidden}
+        .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}button{border:0;border-radius:10px;padding:15px 4px;background:#29364b;color:white;font-size:18px}
+        button.op{background:#155e75}button.eq{background:#0e7490}button.clear{background:#7f1d1d}button:active{filter:brightness(1.3)}
+        </style><div class="screen" id="screen">0</div><div class="keys">
+        <button class="clear" data-v="C">C</button><button data-v="(">(</button><button data-v=")">)</button><button class="op" data-v="/">÷</button>
+        <button data-v="7">7</button><button data-v="8">8</button><button data-v="9">9</button><button class="op" data-v="*">×</button>
+        <button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button><button class="op" data-v="-">−</button>
+        <button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button class="op" data-v="+">+</button>
+        <button data-v="0">0</button><button data-v=".">.</button><button data-v="back">⌫</button><button class="eq" data-v="=">=</button></div>
+        <script>
+        const s=document.getElementById('screen');let expr='';
+        document.querySelector('.keys').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.v;
+        if(v==='C')expr='';else if(v==='back')expr=expr.slice(0,-1);else if(v==='='){try{if(!/^[0-9+*/(). %\-]+$/.test(expr))throw 0;const n=Function('"use strict";return ('+expr+')')();if(!Number.isFinite(n))throw 0;expr=String(Number(n.toFixed(10)));}catch(_){expr='Error';}}
+        else if(expr==='Error')expr=v;else expr+=v;s.textContent=expr||'0';});
+        </script></html>`;
+    }
+    function quickNoteHtml() {
+        return `<!doctype html><html lang="bg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+        body{margin:0;padding:14px;background:#111827;color:#e5e7eb;font:14px system-ui}textarea{width:100%;height:230px;resize:vertical;background:#1f2937;color:#fff;border:1px solid #475569;border-radius:10px;padding:12px;font:14px system-ui}
+        p{color:#94a3b8;margin:0 0 10px}</style><p>Временна бележка за тази сесия на Widget.</p><textarea placeholder="Запиши нещо..."></textarea></html>`;
+    }
+    function readCustom() {
+        const raw = localStorage.getItem(STORE);
+        try { const data = raw ? JSON.parse(raw) : {}; return Array.isArray(data.custom) ? data.custom : []; }
+        catch (_) { return []; }
+    }
+    function writeCustom(items) { localStorage.setItem(STORE, JSON.stringify({ custom:items })); }
+    function openItem(item) {
+        const host = window.CXNotesWidgetHost;
+        if (!host || typeof host.openWindow !== 'function') {
+            alert('Widget Engine още не е готов. Презареди SeeNotes и опитай отново.');
+            return;
+        }
+        try { host.openWindow(item.name, item.html, { width:item.width, height:item.height }); }
+        catch (e) { console.error('[Widgets]',e); alert('Widget не можа да бъде отворен: '+e.message); }
+    }
+    function openCustomEditor() {
+        const overlay=document.createElement('div');overlay.className='cxw-overlay';
+        overlay.innerHTML=`<section class="cxw-dialog"><header><strong>Нов HTML Widget</strong><button type="button" data-close>×</button></header>
+        <label>Име<input data-name maxlength="60" placeholder="Например: Моето табло"></label>
+        <label>HTML / CSS / JavaScript<textarea data-html spellcheck="false" placeholder="<!doctype html>..."></textarea></label>
+        <footer><button type="button" data-cancel>Отказ</button><button type="button" data-save class="primary">Запази и отвори</button></footer></section>`;
+        document.body.appendChild(overlay);
+        const close=()=>overlay.remove();
+        overlay.querySelector('[data-close]').onclick=close;overlay.querySelector('[data-cancel]').onclick=close;
+        overlay.querySelector('[data-save]').onclick=()=>{
+            const name=overlay.querySelector('[data-name]').value.trim()||'My HTML Widget';
+            const html=overlay.querySelector('[data-html]').value.trim();
+            if(!html){alert('Въведи HTML съдържание.');return;}
+            const items=readCustom();const item={id:'custom-'+Date.now(),name,html,width:480,height:400};
+            items.push(item);writeCustom(items);close();openItem(item);render();
+        };
+    }
+    function render() {
+        let root=document.getElementById('cx-widget-manager');
+        if(!root){root=document.createElement('aside');root.id='cx-widget-manager';root.className='cxw-manager';document.body.appendChild(root);}
+        const custom=readCustom();
+        root.innerHTML=`<div class="cxw-head"><div><strong>Widgets</strong><small>Експериментална библиотека</small></div><button type="button" data-close aria-label="Затвори">×</button></div>
+        <div class="cxw-list">${catalog.map(x=>`<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${x.name}</b><small>${x.description}</small></div><button type="button" data-open="${x.id}">Отвори</button></article>`).join('')}
+        ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button></article>`).join('')}</div>
+        <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-help>За Widgets</button></div>
+        <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Данните от тази лабораторна версия се пазят локално в браузъра.</p>`;
+        root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
+        root.querySelector('[data-add]').onclick=openCustomEditor;
+        root.querySelector('[data-help]').onclick=()=>alert('Това е първа експериментална версия. Засега Widgets са отделни прозорци, а персоналните HTML шаблони се пазят локално.');
+        root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openItem(catalog.find(x=>x.id===b.dataset.open)));
+        root.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>openItem(custom.find(x=>x.id===b.dataset.custom)));
+    }
+    function escapeText(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+    function init() {
+        render();
+        const button=document.createElement('button');button.id='cx-widget-launcher';button.type='button';button.title='Widgets';button.textContent='▦';
+        button.addEventListener('click',()=>document.getElementById('cx-widget-manager').classList.toggle('is-open'));
+        document.body.appendChild(button);
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
