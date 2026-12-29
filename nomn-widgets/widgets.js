@@ -1,11 +1,13 @@
-/* SeeNotes Widgets — experimental manager (widgets-lab).
- * Keep this module independent from main.js internals; use CXNotesWidgetHost only.
+/* SeeNotes Widgets — панел и каталог (widgets-lab).
+ * Този модул не пипа вътрешностите на main.js: всичко минава през
+ * window.CXNotesWidgetHost, а текстовете — през lang файловете чрез _().
+ * Редакторът на HTML е един и е в Host Bridge, в прозореца на бележката.
  */
 (function () {
     'use strict';
+    const t = (key) => (typeof window._ === 'function' ? window._(key) : '');
     const catalog = [
-        { id:'calculator', name:'Calculator', description:'Бързи аритметични сметки.', icon:'🧮', width:340, height:390, html: calculatorHtml() },
-        { id:'html-custom', name:'HTML Widget', description:'Собствен HTML/CSS/JavaScript в изолиран прозорец.', icon:'</>', width:480, height:400, custom:true }
+        { id: 'calculator', icon: '🧮', width: 340, height: 390, html: calculatorHtml() }
     ];
     function calculatorHtml() {
         return `<!doctype html><html lang="bg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -27,123 +29,87 @@
         </script></html>`;
     }
     function hostApi() { return window.CXNotesWidgetHost || null; }
-    function readCustom() {
+    function escapeText(s) {
+        return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+    function fail(e) {
+        console.error('[Widgets]', e);
+        alert(t('widgetOpenError') + ' ' + ((e && e.message) || e));
+    }
+    function openCatalogItem(item) {
         const host = hostApi();
-        return host && typeof host.listLibraryWidgets === 'function' ? host.listLibraryWidgets() : [];
+        if (!host) { alert(t('widgetNotReady')); return; }
+        try { host.openWindow(t('widgetCalculatorName'), item.html, { width: item.width, height: item.height }); }
+        catch (e) { fail(e); }
     }
-    function openItem(item) {
-        const host = window.CXNotesWidgetHost;
-        if (!host || typeof host.openWindow !== 'function') {
-            alert('Widget Engine още не е готов. Презареди SeeNotes и опитай отново.');
-            return;
+    function render() {
+        let root = document.getElementById('cx-widget-manager');
+        if (!root) {
+            root = document.createElement('aside');
+            root.id = 'cx-widget-manager';
+            root.className = 'cxw-manager';
+            document.body.appendChild(root);
         }
-        try {
-            if (item && item.noteId !== undefined && typeof host.openLibraryWidget === 'function') {
-                host.openLibraryWidget(item.id);
-            } else {
-                host.openWindow(item.name, item.html, { width:item.width, height:item.height });
-            }
-        } catch (e) { console.error('[Widgets]',e); alert('Widget не можа да бъде отворен: '+e.message); }
-    }
-    function openCustomEditor(existingItem = null) {
-        const overlay=document.createElement('div');overlay.className='cxw-overlay';
-        overlay.innerHTML=`<section class="cxw-dialog"><header><strong>${existingItem ? 'Редакция на HTML Widget' : 'Нов HTML Widget'}</strong><button type="button" data-close>×</button></header>
-        <label>Име<input data-name maxlength="60" placeholder="Например: Моето табло"></label>
-        <label>HTML / CSS / JavaScript<textarea data-html spellcheck="false" placeholder="<!doctype html>..."></textarea></label>
-        <footer><button type="button" data-cancel>Отказ</button><button type="button" data-save class="primary">Запази и отвори</button></footer></section>`;
-        document.body.appendChild(overlay);
-        if (existingItem) {
-            overlay.querySelector('[data-name]').value = existingItem.name || '';
-            overlay.querySelector('[data-html]').value = existingItem.html || '';
-            overlay.querySelector('[data-save]').textContent = 'Запази промените';
-        }
-        const close=()=>overlay.remove();
-        overlay.querySelector('[data-close]').onclick=close;overlay.querySelector('[data-cancel]').onclick=close;
-        overlay.querySelector('[data-save]').onclick=async()=>{
-            const name=overlay.querySelector('[data-name]').value.trim()||'HTML Widget';
-            const html=overlay.querySelector('[data-html]').value;
-            if(!html.trim()){alert('Въведи HTML съдържание.');return;}
-            const host=hostApi();
-            if(!host || typeof host.saveLibraryWidget!=='function'){alert('Системата за запис на бележки още не е готова.');return;}
-            const saveButton=overlay.querySelector('[data-save]');
-            saveButton.disabled=true;
-            try {
-                const item=await host.saveLibraryWidget({name,html,width:existingItem?.width,height:existingItem?.height},existingItem?.id);
-                close();
-                openItem(item);
-                await render();
-            } catch(e) {
-                console.error('[Widgets] Could not save widget note',e);
-                alert('Записът не успя: '+(e.message||e));
-                saveButton.disabled=false;
-            }
+        const host = hostApi();
+        const custom = host ? host.listLibraryWidgets() : [];
+        root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
+        <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t('widgetCalculatorName'))}</b><small>${escapeText(t('widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
+        ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>${escapeText(t('widgetCustomDescription'))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button><button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
+        <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-mode>${escapeText(t('widgetToggleMode'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
+        <p class="cxw-foot">${escapeText(t('widgetPanelFoot'))}</p>`;
+        const closePanel = () => root.classList.remove('is-open');
+        root.querySelector('[data-close]').onclick = closePanel;
+        root.querySelector('[data-add]').onclick = async (e) => {
+            if (!host) { alert(t('widgetNotReady')); return; }
+            e.currentTarget.disabled = true;
+            try { closePanel(); await host.createLibraryWidget(); }
+            catch (err) { fail(err); }
+            finally { render(); }
         };
-    }
-    async function render() {
-        let root=document.getElementById('cx-widget-manager');
-        if(!root){root=document.createElement('aside');root.id='cx-widget-manager';root.className='cxw-manager';document.body.appendChild(root);}
-        const custom=readCustom();
-        root.innerHTML=`<div class="cxw-head"><div><strong>Widgets</strong><small>Експериментална библиотека</small></div><button type="button" data-close aria-label="Затвори">×</button></div>
-        <div class="cxw-list">${catalog.map(x=>`<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${x.name}</b><small>${x.description}</small></div><button type="button" data-open="${x.id}">Отвори</button></article>`).join('')}
-        ${custom.map(x=>`<article class="cxw-item"><span class="cxw-icon">⌘</span><div><b>${escapeText(x.name)}</b><small>Потребителски HTML Widget</small></div><button type="button" data-custom="${x.id}">Отвори</button><button type="button" data-edit="${x.id}" aria-label="Редактирай ${escapeText(x.name)}">✎</button><button type="button" data-delete="${x.id}" aria-label="Изтрий ${escapeText(x.name)}">×</button></article>`).join('')}</div>
-        <div class="cxw-actions"><button type="button" data-add>＋ HTML Widget</button><button type="button" data-mode>Note ↔ Widget</button><button type="button" data-help>За Widgets</button></div>
-        <p class="cxw-foot">HTML Widgets работят в sandboxed iframe. Персоналните Widgets се пазят като специални бележки.</p>`;
-        root.querySelector('[data-close]').onclick=()=>root.classList.remove('is-open');
-        root.querySelector('[data-add]').onclick=openCustomEditor;
-        root.querySelector('[data-mode]').onclick=async()=>{
-            const host=hostApi();
-            if(!host || typeof host.toggleActiveNoteMode!=='function'){
-                alert('Widget режимът още не е готов. Презареди SeeNotes и опитай отново.');
-                return;
-            }
-            const modeButton=root.querySelector('[data-mode]');
-            modeButton.disabled=true;
-            try { await host.toggleActiveNoteMode(); }
-            catch(e) { console.error('[Widgets] Mode toggle failed',e); alert('Смяната на режима не успя: '+(e.message||e)); }
-            finally { modeButton.disabled=false; }
+        root.querySelector('[data-mode]').onclick = async (e) => {
+            if (!host) { alert(t('widgetNotReady')); return; }
+            e.currentTarget.disabled = true;
+            try { closePanel(); await host.toggleActiveNoteMode(); }
+            catch (err) { fail(err); }
+            finally { render(); }
         };
-        root.querySelector('[data-help]').onclick=()=>alert('Персоналните HTML Widgets се съхраняват като специални бележки чрез избрания в Настройки източник за запис.');
-        root.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
-            const item=catalog.find(x=>x.id===b.dataset.open);
-            root.classList.remove('is-open');
-            openItem(item);
+        root.querySelector('[data-help]').onclick = () => alert(t('widgetAboutText'));
+        root.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+            closePanel();
+            openCatalogItem(catalog.find(x => x.id === b.dataset.open));
         });
-        root.querySelectorAll('[data-custom]').forEach(b=>b.onclick=()=>{
-            const item=custom.find(x=>x.id===b.dataset.custom);
-            root.classList.remove('is-open');
-            openItem(item);
+        root.querySelectorAll('[data-custom]').forEach(b => b.onclick = () => {
+            closePanel();
+            try { host.openLibraryWidget(b.dataset.custom); } catch (err) { fail(err); }
         });
-        root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
-            const item=custom.find(x=>x.id===b.dataset.edit);
-            if(item) openCustomEditor(item);
+        root.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+            closePanel();
+            try { host.editLibraryWidget(b.dataset.edit); } catch (err) { fail(err); }
         });
-        root.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
-            const item=custom.find(x=>x.id===b.dataset.delete);
-            if(!item || !confirm('Да изтрия ли Widget „'+item.name+'“?')) return;
-            const host=hostApi();
-            if(!host || typeof host.deleteLibraryWidget!=='function') return;
-            b.disabled=true;
-            host.deleteLibraryWidget(item.id).then(()=>render()).catch(e=>{b.disabled=false;alert('Изтриването не успя: '+(e.message||e));});
+        root.querySelectorAll('[data-delete]').forEach(b => b.onclick = () => {
+            const item = custom.find(x => x.id === b.dataset.delete);
+            if (!item || !confirm(t('widgetDeleteConfirm').replace('{name}', item.name))) return;
+            b.disabled = true;
+            host.deleteLibraryWidget(item.id)
+                .then(render)
+                .catch(err => { b.disabled = false; alert(t('widgetDeleteError') + ' ' + ((err && err.message) || err)); });
         });
     }
-    function escapeText(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
     function init() {
         render();
-        const button=document.createElement('button');button.id='cx-widget-launcher';button.type='button';button.title='Widgets';button.textContent='▦';
-        button.title='Направи активната бележка Widget / Направи активния Widget обикновена бележка';
-        button.setAttribute('aria-label',button.title);
-        // The launcher keeps its original primary action: open/close the Widgets panel.
-        // Note ↔ Widget conversion remains available as an explicit action inside that panel.
-        button.addEventListener('click',()=>{
-            const panel=document.getElementById('cx-widget-manager');
-            if(panel) panel.classList.toggle('is-open');
+        const button = document.createElement('button');
+        button.id = 'cx-widget-launcher';
+        button.type = 'button';
+        button.textContent = '▦';
+        button.title = 'Widgets';
+        button.setAttribute('aria-label', 'Widgets');
+        button.addEventListener('click', () => {
+            render(); // езикът и списъкът може да са се сменили от последното отваряне
+            document.getElementById('cx-widget-manager').classList.toggle('is-open');
         });
         document.body.appendChild(button);
-
-        // Reuse the original SeeNotes floating-button behavior without modifying it.
-        // The Widgets launcher has its own saved position, independent from other FABs.
-        if (typeof window.makeElementDraggable === 'function') {
-            window.makeElementDraggable(button, 'cxWidgetLauncherPosition');
+        const host = hostApi();
+        if (host && host.makeDraggable(button, 'cxWidgetLauncherPosition')) {
             if (!localStorage.getItem('cxWidgetLauncherPosition')) {
                 // Start at mid-left so it does not overlap the existing yellow menu FAB.
                 button.style.setProperty('left', '5px', 'important');
@@ -152,9 +118,9 @@
                 button.style.setProperty('bottom', 'auto', 'important');
                 button.style.setProperty('transform', 'none', 'important');
             }
-        } else {
-            console.warn('[Widgets] Original draggable-button helper is not available.');
         }
+        window.addEventListener('cx-widgets-changed', render);
     }
-    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+    else init();
 })();

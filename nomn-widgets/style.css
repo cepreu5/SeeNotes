@@ -7509,13 +7509,84 @@ header.title-hidden>div:first-child {
 .cx-note-link { color: #1a56db; text-decoration: underline; cursor: pointer; }
 .cx-note-link.is-missing { color: inherit; text-decoration: underline dotted #999; cursor: default; }
 
-/* === SeeNotes Widgets experimental UI === */
-#cx-widget-launcher{position:fixed;left:5px;top:calc(50% - 23px);right:auto;bottom:auto;transform:none;z-index:9997;width:46px;height:46px;padding:11px;box-sizing:border-box;border:0;border-radius:50%;background-color:yellow;color:#000;font-size:23px;box-shadow:3px 5px 8px rgba(0,0,0,.16),3px 5px 8px rgba(0,0,0,.23);cursor:grab;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}#cx-widget-launcher.dragging{opacity:.5;cursor:grabbing}
-.cxw-manager{position:fixed;right:18px;bottom:76px;z-index:99991;width:min(410px,calc(100vw - 28px));max-height:min(76vh,680px);display:none;overflow:auto;background:rgba(14,22,37,.97);color:#eaf2ff;border:1px solid rgba(111,194,255,.32);border-radius:18px;box-shadow:0 18px 60px #0009;backdrop-filter:blur(18px);font:14px system-ui}
-.cxw-manager.is-open{display:block}.cxw-head{display:flex;justify-content:space-between;align-items:center;padding:17px;border-bottom:1px solid #ffffff20}.cxw-head strong{display:block;font-size:19px}.cxw-head small,.cxw-item small{display:block;color:#9eafc6;margin-top:3px}.cxw-head button{font-size:24px;background:none;border:0;color:#dcecff;cursor:pointer}
-.cxw-list{padding:8px 12px}.cxw-item{display:flex;align-items:center;gap:11px;padding:11px 4px;border-bottom:1px solid #ffffff12}.cxw-icon{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;background:#263a54;color:#9be7ff;font-size:20px;flex:none}.cxw-item>div{flex:1;min-width:0}.cxw-item b{font-size:14px}.cxw-item button,.cxw-actions button{border:1px solid #4d7899;border-radius:9px;padding:8px 11px;background:#173c56;color:#eaf8ff;cursor:pointer}.cxw-item button[data-edit],.cxw-item button[data-delete]{padding:7px 9px;min-width:34px;font-size:16px}.cxw-item button[data-delete]{border-color:#8b454f;background:#542b35}.cxw-actions{display:flex;gap:8px;padding:10px 16px}.cxw-actions button{flex:1}.cxw-foot{padding:0 16px 15px;color:#91a5bd;font-size:11px;line-height:1.45}
-.cxw-overlay{position:fixed;inset:0;z-index:100000;background:#0009;display:grid;place-items:center;padding:16px}.cxw-dialog{width:min(650px,100%);max-height:90vh;overflow:auto;background:#111c2e;color:#eef6ff;border:1px solid #52718d;border-radius:16px;padding:16px;box-shadow:0 20px 70px #000b;font:14px system-ui}.cxw-dialog header,.cxw-dialog footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.cxw-dialog header button{background:none;border:0;color:white;font-size:24px}.cxw-dialog label{display:block;margin:12px 0;color:#b8cce0}.cxw-dialog input,.cxw-dialog textarea{display:block;width:100%;margin-top:6px;box-sizing:border-box;padding:10px;border:1px solid #52677e;border-radius:8px;background:#0b1422;color:white;font:13px monospace}.cxw-dialog textarea{height:280px;resize:vertical}.cxw-dialog footer{justify-content:flex-end;margin:14px 0 0}.cxw-dialog footer button{padding:9px 14px;border:1px solid #52677e;border-radius:8px;background:#26374c;color:white}.cxw-dialog footer .primary{background:#087e9d;border-color:#1aa7c7}
-.note-window.cx-widget-window .modal-content-box{overflow:hidden}.note-window.cx-widget-window .cx-widget-body{padding:0!important;overflow:hidden!important;background:#111827!important}.cx-widget-frame{display:block;width:100%;height:100%;min-height:220px;border:0;background:#111827}
+/* === SeeNotes Widgets (widgets-lab) === */
+#cx-widget-launcher {
+    position: fixed; left: 5px; top: calc(50% - 23px); right: auto; bottom: auto;
+    transform: none; z-index: 9997; width: 46px; height: 46px; padding: 11px;
+    box-sizing: border-box; border: 0; border-radius: 50%;
+    background-color: yellow; color: #000; font-size: 23px;
+    box-shadow: 3px 5px 8px rgba(0,0,0,.16), 3px 5px 8px rgba(0,0,0,.23);
+    cursor: grab; display: flex; align-items: center; justify-content: center;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+}
+#cx-widget-launcher.dragging { opacity: .5; cursor: grabbing; }
+.cxw-manager {
+    position: fixed; right: 18px; bottom: 76px; z-index: 99991;
+    width: min(410px, calc(100vw - 28px)); max-height: min(76vh, 680px);
+    display: none; overflow: auto; background: rgba(14,22,37,.97); color: #eaf2ff;
+    border: 1px solid rgba(111,194,255,.32); border-radius: 18px;
+    box-shadow: 0 18px 60px #0009; backdrop-filter: blur(18px); font: 14px system-ui;
+}
+.cxw-manager.is-open { display: block; }
+.cxw-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 17px; border-bottom: 1px solid #ffffff20;
+}
+.cxw-head strong { display: block; font-size: 19px; }
+.cxw-head small, .cxw-item small { display: block; color: #9eafc6; margin-top: 3px; }
+.cxw-head button { font-size: 24px; background: none; border: 0; color: #dcecff; cursor: pointer; }
+.cxw-list { padding: 8px 12px; }
+.cxw-item {
+    display: flex; align-items: center; gap: 11px; padding: 11px 4px;
+    border-bottom: 1px solid #ffffff12;
+}
+.cxw-icon {
+    width: 38px; height: 38px; display: grid; place-items: center;
+    border-radius: 11px; background: #263a54; color: #9be7ff; font-size: 20px; flex: none;
+}
+.cxw-item > div { flex: 1; min-width: 0; }
+.cxw-item b { font-size: 14px; }
+.cxw-item button, .cxw-actions button {
+    border: 1px solid #4d7899; border-radius: 9px; padding: 8px 11px;
+    background: #173c56; color: #eaf8ff; cursor: pointer;
+}
+.cxw-item button[data-edit], .cxw-item button[data-delete] {
+    padding: 7px 9px; min-width: 34px; font-size: 16px;
+}
+.cxw-item button[data-delete] { border-color: #8b454f; background: #542b35; }
+.cxw-actions { display: flex; gap: 8px; padding: 10px 16px; }
+.cxw-actions button { flex: 1; }
+.cxw-foot { padding: 0 16px 15px; color: #91a5bd; font-size: 11px; line-height: 1.45; }
 
-
-
+/* Widget в прозореца на бележката: фонът е цветът на бележката, не тъмен.
+   Класовете се махат при всеки нов рендер (clearWidgetWindowState). */
+.note-window.cx-widget-window .modal-content-box { overflow: hidden; }
+.note-window.cx-widget-window .cx-widget-body {
+    padding: 0 !important; overflow: hidden !important; background: transparent;
+}
+.cx-widget-frame {
+    display: block; width: 100%; height: 100%; min-height: 220px;
+    border: 0; background: transparent;
+}
+/* Същият редактор като на бележката: прозрачно поле върху цвета ѝ, черен шрифт. */
+.cx-widget-editor {
+    display: flex; flex-direction: column; gap: 10px; height: 100%;
+    box-sizing: border-box; padding: 10px; color: #111;
+}
+.cx-widget-editor label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.cx-widget-editor .cx-widget-html-label { flex: 1; min-height: 0; }
+.cx-widget-editor input, .cx-widget-editor textarea {
+    box-sizing: border-box; width: 100%; padding: 8px 10px;
+    border: 1px solid rgba(0,0,0,.35); border-radius: 8px;
+    background: transparent; color: #111; caret-color: #111; color-scheme: light;
+}
+.cx-widget-editor textarea {
+    flex: 1; min-height: 0; resize: none;
+    font: 13px/1.45 ui-monospace, monospace; white-space: pre;
+}
+.cx-widget-editor footer { display: flex; justify-content: flex-end; gap: 8px; }
+.cx-widget-editor footer button {
+    padding: 8px 14px; border: 1px solid rgba(0,0,0,.35); border-radius: 8px;
+    background: rgba(255,255,255,.35); color: #111; cursor: pointer;
+}
+.cx-widget-editor footer button.primary { background: rgba(255,255,255,.65); font-weight: bold; }
