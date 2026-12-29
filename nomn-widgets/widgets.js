@@ -6,28 +6,14 @@
 (function () {
     'use strict';
     const t = (key) => (typeof window._ === 'function' ? window._(key) : '');
-    const catalog = [
-        { id: 'calculator', icon: '🧮', width: 340, height: 390, html: calculatorHtml() }
-    ];
-    function calculatorHtml() {
-        return `<!doctype html><html lang="bg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-        *{box-sizing:border-box}body{margin:0;padding:16px;background:#111827;color:#eef2ff;font:15px system-ui}
-        .screen{width:100%;padding:18px 12px;text-align:right;font-size:30px;background:#202b3d;border:1px solid #39465d;border-radius:12px;margin-bottom:12px;min-height:70px;overflow:hidden}
-        .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}button{border:0;border-radius:10px;padding:15px 4px;background:#29364b;color:white;font-size:18px}
-        button.op{background:#155e75}button.eq{background:#0e7490}button.clear{background:#7f1d1d}button:active{filter:brightness(1.3)}
-        </style><div class="screen" id="screen">0</div><div class="keys">
-        <button class="clear" data-v="C">C</button><button data-v="(">(</button><button data-v=")">)</button><button class="op" data-v="/">÷</button>
-        <button data-v="7">7</button><button data-v="8">8</button><button data-v="9">9</button><button class="op" data-v="*">×</button>
-        <button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button><button class="op" data-v="-">−</button>
-        <button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button class="op" data-v="+">+</button>
-        <button data-v="0">0</button><button data-v=".">.</button><button data-v="back">⌫</button><button class="eq" data-v="=">=</button></div>
-        <script>
-        const s=document.getElementById('screen');let expr='';
-        document.querySelector('.keys').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=b.dataset.v;
-        if(v==='C')expr='';else if(v==='back')expr=expr.slice(0,-1);else if(v==='='){try{if(!/^[0-9+*/(). %\-]+$/.test(expr))throw 0;const n=Function('"use strict";return ('+expr+')')();if(!Number.isFinite(n))throw 0;expr=String(Number(n.toFixed(10)));}catch(_){expr='Error';}}
-        else if(expr==='Error')expr=v;else expr+=v;s.textContent=expr||'0';});
-        </script></html>`;
-    }
+    // Каталогът е външен файл (widgets-catalog.json): готови шаблони, които
+    // при отваряне стават собствени widget-бележки. Нов шаблон се добавя там,
+    // без да се пипа кодът.
+    let catalog = [];
+    fetch('widgets-catalog.json')
+        .then(r => r.ok ? r.json() : [])
+        .then(list => { catalog = Array.isArray(list) ? list : []; render(); })
+        .catch(() => { catalog = []; });
     function hostApi() { return window.CXNotesWidgetHost || null; }
     function escapeText(s) {
         return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -46,7 +32,7 @@
             const existing = host.listWidgetNotes().find(x => x.catalogId === item.id);
             if (existing) host.openWidgetNote(existing.id);
             else await host.createWidgetNote({ catalogId: item.id,
-                name: t('widgetCalculatorName'), html: item.html,
+                name: t(item.nameKey || 'widgetCalculatorName'), html: item.html,
                 width: item.width, height: item.height, openOnly: true });
         } catch (e) { fail(e); }
     }
@@ -71,7 +57,7 @@
         const showAll = localStorage.getItem('cxWidgetShowAll') === '1';
         const custom = showAll ? allCustom : allCustom.filter(x => !x.inBoard);
         root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
-        <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t('widgetCalculatorName'))}</b><small>${escapeText(t('widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
+        <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t(x.nameKey || 'widgetCalculatorName'))}</b><small>${escapeText(t(x.descriptionKey || 'widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
         ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? '' : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
         <label class="cxw-show-all"><input type="checkbox" data-show-all ${showAll ? 'checked' : ''}> ${escapeText(t('widgetShowAll'))}</label>
         <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
