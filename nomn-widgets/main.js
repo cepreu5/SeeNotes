@@ -42643,6 +42643,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             try {
                 await writeNoteToSources(note, null);
                 notifyWidgetsChanged();
+                // Картата се пресъздава с новия борд и филтърът я скрива веднага,
+                // без да се чака презареждане на борда.
+                await refreshNoteCard(note);
                 applyFilters();
                 showToast(_('widgetRemovedToPanel'));
                 return true;
