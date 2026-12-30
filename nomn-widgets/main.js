@@ -41724,7 +41724,9 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 const hideChanged = (win._cxWidgetEditorHideButtons &&
                     win._cxWidgetEditorHideButtons.checked !== ((widgetOf(note) || {}).hideButtons === true)) ||
                     (win._cxWidgetEditorBoardRadios &&
-                    win._cxWidgetEditorBoardRadios.text.checked !== ((widgetOf(note) || {}).boardShow === 'text'));
+                    win._cxWidgetEditorBoardRadios.text.checked !== ((widgetOf(note) || {}).boardShow === 'text')) ||
+                    normalizeHexColor(area.style.color) !== normalizeHexColor((widgetOf(note) || {}).editorColor || '') ||
+                    normalizeHexColor(area.style.backgroundColor) !== normalizeHexColor((widgetOf(note) || {}).editorBackground || '');
                 if ((area.value !== initial || hideChanged) && confirm(_('widgetSaveOnClose'))) {
                     if (!(await win._cxWidgetEditorSave())) return;
                 } else {
@@ -41859,6 +41861,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         const area = document.createElement('textarea');
         area.className = 'cx-widget-code';
         area.dataset.cxWidgetEditor = '1';
+        // Цветовете на полето за код се пазят в widget записа, за да не се
+        // настройват при всяка редакция (напр. бял текст върху черен фон).
+        if ((widgetOf(note) || {}).editorColor) area.style.color = widgetOf(note).editorColor;
+        if ((widgetOf(note) || {}).editorBackground) area.style.backgroundColor = widgetOf(note).editorBackground;
         area.spellcheck = false;
         area.value = String((widgetOf(note) || {}).html || defaultWidgetHtml());
         htmlLabel.appendChild(area);
@@ -41972,6 +41978,12 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             else delete note.widget.hideButtons;
             if (boardRadios.text.checked) note.widget.boardShow = 'text';
             else delete note.widget.boardShow;
+            const editorColor = normalizeHexColor(area.style.color);
+            if (/^#[0-9A-F]{6}$/.test(editorColor)) note.widget.editorColor = editorColor;
+            else delete note.widget.editorColor;
+            const editorBackground = normalizeHexColor(area.style.backgroundColor);
+            if (/^#[0-9A-F]{6}$/.test(editorBackground)) note.widget.editorBackground = editorBackground;
+            else delete note.widget.editorBackground;
             note.datemod = Date.now();
             note.version = (Number(note.version) || 0) + 1;
             saving = true;
