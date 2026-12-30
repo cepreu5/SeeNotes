@@ -41541,7 +41541,23 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', addWidgetsSettingsRow, { once: true });
     } else addWidgetsSettingsRow();
-    if (!widgetsModuleEnabled) return;
+    if (!widgetsModuleEnabled) {
+        // Информационно съобщение веднъж при зареждане, само ако има widget
+        // бележки; бележките се зареждат след старта, затова се изчаква.
+        let tries = 0;
+        const checkWidgetNotes = () => {
+            tries++;
+            const notes = (typeof allNotesData !== 'undefined' && Array.isArray(allNotesData))
+                ? allNotesData : [];
+            if (notes.some(n => n && n.widget && typeof n.widget === 'object' && Number(n.status) !== 1)) {
+                if (typeof showToast === 'function') showToast(_('widgetModuleOffInfo'), 8000);
+                return;
+            }
+            if (tries < 20) setTimeout(checkWidgetNotes, 1000);
+        };
+        setTimeout(checkWidgetNotes, 1500);
+        return;
+    }
     const originalRenderNoteWindow = renderNoteWindow;
     const originalEnableNoteEditing = enableNoteEditing;
     const originalApplyFilters = applyFilters;

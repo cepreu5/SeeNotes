@@ -825,5 +825,6 @@
   "widgetShowTextInBoard": "Показване на текста",
   "widgetShowAll": "Покажи всички",
   "widgetShowLibrary": "Widget библиотека",
-  "widgetModuleLabel": "Widgets модул:"
+  "widgetModuleLabel": "Widgets модул:",
+  "widgetModuleOffInfo": "Имаш widget бележки, но Widgets модулът е изключен. Включи го от Настройки, за да работят."
 }
