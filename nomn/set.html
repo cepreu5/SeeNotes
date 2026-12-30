@@ -484,11 +484,19 @@
 
         .dup-boards-table {
             width: 100%;
+            /* Истинска таблица и на тесен екран: общото правило за таблици (table-layout: fixed,
+               th width: 35%, а под 500px th/td display: block) я натрупваше вертикално клетка
+               под клетка. Тук колоните са по съдържание, а при липса на място таблицата се
+               скролира хоризонтално в .dup-boards-wrap. */
+            min-width: 560px;
+            table-layout: auto;
             border-collapse: collapse;
             font-size: 0.85em;
         }
 
         .dup-boards-table th {
+            width: auto;
+            white-space: nowrap;
             text-align: left;
             font-size: 0.8em;
             letter-spacing: 0.06em;
@@ -512,6 +520,25 @@
             font-family: 'Courier New', Courier, monospace;
             overflow-wrap: anywhere;
             font-variant-numeric: tabular-nums;
+        }
+
+        /* Под 500px общото правило прави th/td блокове един под друг - за тези таблици не важи,
+           те остават таблица и се скролират хоризонтално в обвивката си. */
+        @media (max-width: 500px) {
+            .dup-boards-table th,
+            .dup-boards-table td {
+                display: table-cell;
+                width: auto;
+            }
+
+            .dup-boards-table th {
+                border-bottom: 1px solid #e6e3dc;
+                padding: 6px 11px;
+            }
+
+            .dup-boards-table td {
+                padding: 6px 11px;
+            }
         }
 
         .dup-boards-tag {
@@ -626,10 +653,11 @@
             <div id="open-notes-result"></div>
         </div>
 
-        <div class="save-container">
-            <button id="save-all-btn" class="save-btn" style="display:none;" data-i18n="saveChangesBtn">Запази промените</button>
-        </div>
         <div id="content" data-i18n="loadingCloudData">Зареждане на данни от облака...</div>
+        <!-- Всяка секция се записва със собствен бутон, само своята част. -->
+        <div class="save-container">
+            <button id="save-profiles-btn" class="save-btn" style="display:none;" data-i18n="saveSectionBtn">Запази</button>
+        </div>
 
         <div id="saved-order-title" class="folder-section" style="display:none; margin-top: 20px;">
             <div class="folder-header">
@@ -637,9 +665,15 @@
                 <button class="toggle-btn" onclick="toggleRaw('order')">JSON</button>
             </div>
             <div id="saved-order-list" class="folder-body"></div>
+            <div class="save-container">
+                <button id="save-order-btn" class="save-btn" data-i18n="saveSectionBtn">Запази</button>
+            </div>
         </div>
         <h2 id="folders-json-title" style="display:none;" data-i18n="foldersDataTitle">Данни по папки (folders.json)</h2>
         <div id="folders-json-list" style="display:none;"></div>
+        <div class="save-container">
+            <button id="save-folders-btn" class="save-btn" style="display:none;" data-i18n="saveSectionBtn">Запази</button>
+        </div>
     </div>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
@@ -706,7 +740,7 @@
                     }
                     const devices = isNestedProfiles ? settings : { 'Default': settings };
                     const deviceNames = Object.keys(devices);
-                    if (deviceNames.length > 0) document.getElementById('save-all-btn').style.display = 'block';
+                    if (deviceNames.length > 0) document.getElementById('save-profiles-btn').style.display = 'block';
                     deviceNames.forEach(deviceName => {
                         const deviceSettings = devices[deviceName];
                         const safeId = deviceName.replace(/[^\w-]/g, '-');
@@ -728,7 +762,7 @@
                         const groups = {
                             "Core Info": ['deviceName', 'folderId', 'gdrive_folder_names', 'language', 'rememberMe'],
                             "UI Settings": ['zoomLevel', 'noteFontSize', 'modalFontSize', 'notesBgrd', 'imgBgrd', 'showDatemod', 'showNewBoard', 'oneTapLink', 'clickToEdit', 'closeAfterSave', 'hideAssistant', 'privacyAutoProtect', 'hideToast', 'modeButtonTooltip'],
-                            "Board/Note Rules": ['sortCriteria', 'sortInReverse', 'sortRemindersTop', 'enableNoteSorting', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear', 'maxSavedSearches', 'savedSearches'],
+                            "Board/Note Rules": ['sortCriteria', 'sortInReverse', 'sortRemindersTop', 'enableNoteSorting', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear', 'mdBullet', 'maxSavedSearches', 'savedSearches'],
                             "Positions": ['addNoteFabPosition', 'popupMenuBtnPosition', 'scrollTopBtnPosition', 'kbFabPosition', 'modalWidth', 'modalHeight'],
                             "Visibility": ['showBoardAll', 'showPhotosBoard', 'showVideosBoard', 'showSoundsBoard', 'showOtherBoard', 'showBoardRemind']
                         };
@@ -796,6 +830,7 @@
                         }
                         foldersTitle.style.display = 'block';
                         foldersList.style.display = 'block';
+                        document.getElementById('save-folders-btn').style.display = 'block';
                         // Имена на стартовите бордове: първо от boardTitlesMap (бордовете на текущата папка),
                         // иначе от самия борд файл в Drive (board.txt съдържа title).
                         const startBoardTitles = {};
@@ -858,7 +893,7 @@
                             folderDiv.appendChild(fBody);
                             foldersList.appendChild(folderDiv);
                         });
-                        // Запазваме активната папка и имейла за saveAll
+                        // Запазваме пълния folders.json за записа на секцията с папките
                         foldersList.dataset.fullJson = rawFolders;
                     }
                 }
@@ -885,7 +920,9 @@
                     }
                 } catch (e) { }
             }
-            document.getElementById('save-all-btn').addEventListener('click', saveAll);
+            document.getElementById('save-profiles-btn').addEventListener('click', saveProfiles);
+            document.getElementById('save-order-btn').addEventListener('click', saveBoardOrder);
+            document.getElementById('save-folders-btn').addEventListener('click', saveFolders);
             document.getElementById('del-settings-file-btn').addEventListener('click', () => deleteGDFile('settings.json'));
             document.getElementById('del-folders-file-btn').addEventListener('click', () => deleteGDFile('folders.json'));
             document.getElementById('del-all-appdata-btn').addEventListener('click', deleteAllAppData);
@@ -1204,11 +1241,12 @@
                 openNotesListsLoading: "Четене на open-notes.json от Drive...",
                 openNotesListsNone: "Няма записани списъци с отворени бележки.",
                 openNotesListsCount: "Записани списъци: {count}",
-                openNotesColKey: "Профил / служебно име",
+                openNotesColKey: "Име",
                 openNotesColLabel: "Етикет",
                 openNotesColUpdated: "Записан",
                 openNotesColNotes: "Бележки",
                 openNotesProfilePrefix: "профил: ",
+                openNotesBoardSuffix: " · борд: {board}",
                 openNotesDeleteConfirm: "Да се изтрие ли списъкът „{name}“? Отворените бележки на това устройство/профил няма да се възстановяват от Drive.",
                 openNotesDeleting: "Изтриване на списъка „{name}“...",
                 openNotesDeleted: "Списъкът „{name}“ е изтрит.",
@@ -1281,7 +1319,7 @@ dupBoardsTitle: "Дублирани бордове",
                 attachedPrefix: "Прикачените файлове (Images, Sound, Video, Other)",
                 attachedStay: "остават",
                 attachedSuffix: "за ръчно триене.",
-                saveChangesBtn: "Запази промените",
+                saveSectionBtn: "Запази",
                 loadingCloudData: "Зареждане на данни от облака...",
                 savedOrderTitle: "Запазен ред в облака/локално (boardMenuOrder)",
                 foldersDataTitle: "Данни по папки (folders.json)",
@@ -1333,11 +1371,12 @@ dupBoardsTitle: "Дублирани бордове",
                 openNotesListsLoading: "Reading open-notes.json from Drive...",
                 openNotesListsNone: "There are no saved open-notes lists.",
                 openNotesListsCount: "Saved lists: {count}",
-                openNotesColKey: "Profile / service name",
+                openNotesColKey: "Name",
                 openNotesColLabel: "Label",
                 openNotesColUpdated: "Saved",
                 openNotesColNotes: "Notes",
                 openNotesProfilePrefix: "profile: ",
+                openNotesBoardSuffix: " · board: {board}",
                 openNotesDeleteConfirm: "Delete the list \"{name}\"? The open notes of this device/profile will no longer be restored from Drive.",
                 openNotesDeleting: "Deleting the list \"{name}\"...",
                 openNotesDeleted: "The list \"{name}\" has been deleted.",
@@ -1410,7 +1449,7 @@ dupBoardsTitle: "Duplicate boards",
                 attachedPrefix: "The attached files (Images, Sound, Video, Other)",
                 attachedStay: "stay",
                 attachedSuffix: "for manual deletion.",
-                saveChangesBtn: "Save changes",
+                saveSectionBtn: "Save",
                 loadingCloudData: "Loading data from the cloud...",
                 savedOrderTitle: "Saved order in the cloud/locally (boardMenuOrder)",
                 foldersDataTitle: "Data by folder (folders.json)",
@@ -1732,8 +1771,18 @@ dupBoardsTitle: "Duplicate boards",
             return { status: 'ok', data, fileId: fid };
         }
 
-        function openNotesKeyName(key) {
-            return key.startsWith('profile:') ? st('openNotesProfilePrefix') + key.slice(8) : key;
+        function openNotesKeyName(key, entry) {
+            // Бордов списък (b5.266): ключът е профил.борд, заглавието на борда е в записа.
+            let name = key;
+            if (entry && entry.board) {
+                const base = entry.boardId && key.endsWith('.' + entry.boardId)
+                    ? key.slice(0, key.length - entry.boardId.length - 1) : key;
+                name = (base.startsWith('profile:') ? st('openNotesProfilePrefix') + base.slice(8) : base)
+                    + st('openNotesBoardSuffix', { board: entry.board });
+            } else if (key.startsWith('profile:')) {
+                name = st('openNotesProfilePrefix') + key.slice(8);
+            }
+            return name;
         }
 
         function initOpenNotesLists() {
@@ -1771,7 +1820,7 @@ dupBoardsTitle: "Duplicate boards",
                     const tr = document.createElement('tr');
                     const keyCell = document.createElement('td');
                     keyCell.className = 'mono';
-                    keyCell.textContent = openNotesKeyName(key);
+                    keyCell.textContent = openNotesKeyName(key, entry);
                     const labelCell = document.createElement('td');
                     labelCell.textContent = entry.label || '—';
                     const updCell = document.createElement('td');
@@ -1784,7 +1833,7 @@ dupBoardsTitle: "Duplicate boards",
                     del.className = 'board-notes-btn board-notes-danger';
                     del.textContent = st('orphanDelete');
                     del.addEventListener('click', async () => {
-                        const name = openNotesKeyName(key);
+                        const name = openNotesKeyName(key, entry);
                         if (!confirm(st('openNotesDeleteConfirm', { name }))) return;
                         del.disabled = true;
                         setStatus(st('openNotesDeleting', { name }));
@@ -2342,68 +2391,68 @@ dupBoardsTitle: "Duplicate boards",
                 }
             } catch (e) { alert(st('genericError', { error: e.message })); }
         }
-        async function saveAll() {
-            await loadSetI18n();
-            const profileSections = document.querySelectorAll('.device-sectionProfile');
-            const finalSettings = {};
-            profileSections.forEach(section => {
-                if (section.classList.contains('marked-for-delete')) return;
-                const name = section.dataset.deviceName;
-                try {
-                    finalSettings[name] = JSON.parse(document.getElementById(`edit-${section.id.replace('section-', '')}`).value);
-                } catch (e) { alert(st('profileJsonError', { name })); return; }
-            });
-            const folderSections = document.querySelectorAll('.folder-section');
-            const foldersListEl = document.getElementById('folders-json-list');
-            let foldersData = JSON.parse(foldersListEl.dataset.fullJson || '{"folders":[]}');
-            const newFolders = [];
-            folderSections.forEach(f => {
-                if (f.classList.contains('marked-for-delete')) return;
-                const idx = f.dataset.folderIdx;
-                try {
-                    newFolders.push(JSON.parse(document.getElementById(`edit-folder-${idx}`).value));
-                } catch (e) { alert(st('folderJsonError', { idx })); return; }
-            });
-            foldersData.folders = newFolders;
-
-            let orderContent = null;
-            const orderEl = document.getElementById('edit-order');
-            if (orderEl) {
-                try {
-                    const parsedOrder = JSON.parse(orderEl.value);
-                    if (Array.isArray(parsedOrder)) {
-                        orderContent = JSON.stringify(parsedOrder);
-                        sessionStorage.setItem('boardMenuOrder', orderContent);
-                        if (window.opener && !window.opener.closed) {
-                            window.opener.localStorage.setItem('boardMenuOrder', orderContent);
-
-                            // Също така запазваме и за конкретната папка, ако тя е активна
-                            const activeFolder = window.opener.document.getElementById('active-folder-select')?.value;
-                            if (activeFolder) {
-                                window.opener.localStorage.setItem('boardMenuOrder_' + activeFolder, orderContent);
-                            }
-                        }
-                    } else {
-                        alert(st('boardOrderMustArray')); return;
-                    }
-                } catch (e) { alert(st('boardOrderJsonError')); return; }
-            }
-
-            const settingsContent = JSON.stringify(finalSettings, null, 2);
-            const foldersContent = JSON.stringify(foldersData, null, 2);
-            sessionStorage.setItem('full_settings_json', settingsContent);
-            sessionStorage.setItem('full_folders_json', foldersContent);
+        // Запис на един системен файл в AppSettings (settings.json / folders.json).
+        // Всяка секция пише само своя файл, затова записът на една не губи другата.
+        async function saveAppDataFile(name, content, sessionKey) {
+            sessionStorage.setItem(sessionKey, content);
             if (window.opener && !window.opener.closed) {
                 try {
                     const settingsDir = await findInAppDataInternal('AppSettings');
                     if (settingsDir) {
-                        const sid = await findInAppDataInternal('settings.json', settingsDir);
-                        if (sid) await window.opener.updateGDriveFile(sid, settingsContent);
-                        const fid = await findInAppDataInternal('folders.json', settingsDir);
-                        if (fid) await window.opener.updateGDriveFile(fid, foldersContent);
+                        const fid = await findInAppDataInternal(name, settingsDir);
+                        if (fid) await window.opener.updateGDriveFile(fid, content);
                         alert(st('changesSavedAppData'));
                     }
                 } catch (e) { alert(st('cloudSaveError', { error: e.message })); }
+            }
+        }
+        async function saveProfiles() {
+            await loadSetI18n();
+            const finalSettings = {};
+            for (const section of document.querySelectorAll('.device-sectionProfile')) {
+                if (section.classList.contains('marked-for-delete')) continue;
+                const name = section.dataset.deviceName;
+                try {
+                    finalSettings[name] = JSON.parse(document.getElementById(`edit-${section.id.replace('section-', '')}`).value);
+                } catch (e) { alert(st('profileJsonError', { name })); return; }
+            }
+            await saveAppDataFile('settings.json', JSON.stringify(finalSettings, null, 2), 'full_settings_json');
+        }
+        async function saveFolders() {
+            await loadSetI18n();
+            // Само истинските секции за папки: блокът със запазения ред (#saved-order-title) носи
+            // същия клас folder-section за стил, но няма folderIdx и edit поле - не е папка.
+            const foldersListEl = document.getElementById('folders-json-list');
+            const foldersData = JSON.parse(foldersListEl.dataset.fullJson || '{"folders":[]}');
+            const newFolders = [];
+            for (const f of document.querySelectorAll('.folder-section[data-folder-idx]')) {
+                if (f.classList.contains('marked-for-delete')) continue;
+                const idx = f.dataset.folderIdx;
+                try {
+                    newFolders.push(JSON.parse(document.getElementById(`edit-folder-${idx}`).value));
+                } catch (e) { alert(st('folderJsonError', { idx })); return; }
+            }
+            foldersData.folders = newFolders;
+            await saveAppDataFile('folders.json', JSON.stringify(foldersData, null, 2), 'full_folders_json');
+        }
+        async function saveBoardOrder() {
+            await loadSetI18n();
+            const orderEl = document.getElementById('edit-order');
+            if (!orderEl) return;
+            let parsedOrder;
+            try {
+                parsedOrder = JSON.parse(orderEl.value);
+            } catch (e) { alert(st('boardOrderJsonError')); return; }
+            if (!Array.isArray(parsedOrder)) { alert(st('boardOrderMustArray')); return; }
+            const orderContent = JSON.stringify(parsedOrder);
+            sessionStorage.setItem('boardMenuOrder', orderContent);
+            if (window.opener && !window.opener.closed) {
+                window.opener.localStorage.setItem('boardMenuOrder', orderContent);
+                // Също така запазваме и за конкретната папка, ако тя е активна
+                const activeFolder = window.opener.document.getElementById('active-folder-select')?.value;
+                if (activeFolder) {
+                    window.opener.localStorage.setItem('boardMenuOrder_' + activeFolder, orderContent);
+                }
             }
         }
         async function findInAppDataInternal(name, parentId = 'appDataFolder') {

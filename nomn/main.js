@@ -9188,8 +9188,9 @@ function saveSearchTerm(term) {
         savedSearches = [];
     }
     localStorage.setItem('savedSearches', JSON.stringify(savedSearches));
+    // Общ списък за всички профили/устройства: записва се в folders.json, не в профила.
     if (!isOffline) {
-        saveSettingsToGDrive(true).catch(e => console.warn("Failed to auto-save settings on search save:", e));
+        syncGlobalFoldersJson().catch(e => console.warn("Failed to sync saved searches:", e));
     }
 }
 
@@ -12309,6 +12310,13 @@ function getValidEditorSize(uiState) {
 
 // Мястото на прозореца (uiState.pos) пътува с бележката; записва се само с обикновения запис:
 // местенето я прави „с промени“. Размерът в бележката (uiState.size) идва само от Ctrl/задържане.
+// Индивидуален размер на шрифта на бележката (uiState.fsize, px); липсва ли - глобалната настройка.
+const NOTE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
+function getValidNoteFontSize(uiState) {
+    const v = Number(getNoteUiState(uiState).fsize);
+    return NOTE_FONT_SIZES.includes(v) ? v : null;
+}
+
 function getValidWindowPosition(uiState) {
     const pos = getNoteUiState(uiState).pos;
     if (!pos || typeof pos !== 'object') return null;
@@ -12331,6 +12339,9 @@ function normalizeNoteUiState(uiState) {
     if (pan) u.pan = pan;
     // TTS sp: uiState.sp = 1 = бележката се изговаря при отваряне (tts.js); друга стойност няма.
     if (u.sp === 1) u.sp = 1; else delete u.sp;
+    const fsize = getValidNoteFontSize(u);
+    delete u.fsize;
+    if (fsize) u.fsize = fsize;
     return u;
 }
 
@@ -12688,6 +12699,8 @@ function hasModalUiStateChanges() {
     const editorSizeChanged = JSON.stringify(editorSize) !== JSON.stringify(savedEditorSize);
     // Час / повторение (uiState.cTime / cRepeat) също са промяна по бележката.
     if (hasModalCalChanges(modalBodyElem, noteObj)) return true;
+    const draftFsize = modalBodyElem.dataset.fsize ? Number(modalBodyElem.dataset.fsize) : null;
+    if (draftFsize !== getValidNoteFontSize(savedUiState)) return true;
     // Преместен прозорец също е промяна (спрямо мястото при отваряне): затварянето пита за запис,
     // а записът носи uiState.pos. Собственият размер е в dataset.editorSize (само Ctrl/задържане).
     return isExpandedChanged || editorSizeChanged || !!getMovedNoteWindowPosition(modalBodyElem);
@@ -13351,6 +13364,58 @@ function cxOpenNotesKey() {
     return profile ? 'profile:' + profile : cxDeviceId();
 }
 
+// Индивидуални списъци по бордове (b5.266, собственикът 31.12.2026): когато всички отворени
+// бележки са от един борд, дискетата записва под ключ профил.борд (общият ключ + '.' + бордът),
+// до общия списък в същия open-notes.json. Служебните бордове (Всички, Напомняния и т.н.) също
+// имат собствен ключ. Общият списък се изпълнява при зареждане независимо от индивидуалния на
+// стартовия борд; превключване към борд със собствен списък затваря отворените бележки и отваря
+// неговите. Бордът в ключа е gdid на борда (стабилен между устройства), а заглавието му се пази
+// в записа (board), за да се чете в set.html.
+const CX_OPEN_NOTES_SERVICE_BOARDS = ['all', 'reminder', 'new-updates', 'with-photos', 'with-videos', 'with-sounds', 'with-other', 'expired', 'trash'];
+// Последно прочетените списъци от Drive: превключването на борд не чете файла всеки път.
+let openNotesDriveCache = null;
+
+/** Сегментът на борда в ключа: служебният борд както е, истинският - по gdid. null за изгледи
+ *  без собствен списък (календар, търсене, цвят). */
+function cxOpenNotesBoardSegment(boardId) {
+    if (boardId === undefined || boardId === null || boardId === '') return null;
+    const id = String(boardId);
+    if (CX_OPEN_NOTES_SERVICE_BOARDS.includes(id)) return id;
+    if (id.startsWith('color:') || id === 'search-results' || id.startsWith('calendar')) return null;
+    const board = (boardsData || []).find(b => String(b.gdid) === id || String(b.id) === id);
+    return board ? String(board.gdid || board.id) : id;
+}
+
+function cxOpenNotesBoardKey(boardId) {
+    const seg = cxOpenNotesBoardSegment(boardId);
+    return seg ? cxOpenNotesKey() + '.' + seg : null;
+}
+
+/** Човешко име на борда за съобщения и за записа в списъка. */
+function cxOpenNotesBoardTitle(boardId) {
+    const seg = cxOpenNotesBoardSegment(boardId);
+    if (!seg) return '';
+    const serviceTitles = { all: 'allBoards', reminder: 'reminder', 'new-updates': 'newUpdates' };
+    if (serviceTitles[seg]) return _(serviceTitles[seg]) || seg;
+    const board = (boardsData || []).find(b => String(b.gdid) === seg || String(b.id) === seg);
+    return board ? (board.title || seg) : seg;
+}
+
+/** За кой борд е текущата подредба при запис с дискетата: служебен борд - за него самия;
+ *  иначе, ако всички отворени бележки са от един борд - за този борд; смесени - null (общ списък). */
+function cxOpenNotesSaveBoard(ordered) {
+    const cur = String(currentBoardFilter || '');
+    if (CX_OPEN_NOTES_SERVICE_BOARDS.includes(cur)) return cur;
+    const boards = new Set();
+    (ordered || []).forEach(win => {
+        const bid = win && win.body ? win.body.dataset.boardId : '';
+        if (bid) boards.add(cxOpenNotesBoardSegment(bid) || String(bid));
+    });
+    if (boards.size === 1) return [...boards][0];
+    if (!boards.size && cur) return cxOpenNotesBoardSegment(cur);
+    return null;
+}
+
 function cxDeviceId() {
     try {
         let id = localStorage.getItem(CX_DEVICE_ID_STORE);
@@ -13387,6 +13452,7 @@ async function loadOpenNotesFromGDrive() {
     try {
         const res = await readOpenNotesDriveFile();
         if (res.status !== 'ok') return null;
+        openNotesDriveCache = res.data.devices;
         const key = cxOpenNotesKey();
         let mine = res.data.devices[key];
         if ((!mine || !Array.isArray(mine.notes)) && key !== cxDeviceId()) {
@@ -13430,13 +13496,18 @@ async function saveOpenNotesBarToGDrive(btn) {
         if (res.status === 'error') { showToast(_('openNotesSaveFailed'), 6000, true); return; }
         const data = (res.status === 'ok') ? res.data : { version: 1, devices: {} };
         data.version = 1;
-        const key = cxOpenNotesKey();
+        // Всички отворени бележки от един борд (или служебен борд) - индивидуален списък
+        // профил.борд; смесени бордове - общият списък на профила.
+        const saveBoard = cxOpenNotesSaveBoard(ordered);
+        const key = saveBoard ? cxOpenNotesBoardKey(saveBoard) : cxOpenNotesKey();
         data.devices[key] = {
             label: cxOpenNotesProfileName()
                 || (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
             updated: new Date().toISOString(),
+            ...(saveBoard ? { board: cxOpenNotesBoardTitle(saveBoard), boardId: saveBoard } : {}),
             notes
         };
+        openNotesDriveCache = data.devices;
         // Старият запис под случайния номер на това устройство вече е пренесен под профила.
         if (key !== cxDeviceId()) delete data.devices[cxDeviceId()];
         const content = JSON.stringify(data, null, 2);
@@ -13448,10 +13519,13 @@ async function saveOpenNotesBarToGDrive(btn) {
         saveOpenNotesLocalList(ordered);
         // Без именуван профил подредбата е под служебния номер на устройството (b5.251):
         // казва се заедно с резултата, в едно съобщение, за да не се загуби едното зад другото.
+        const savedMsg = saveBoard
+            ? (_('openNotesSavedBoard') || '').replace('{board}', cxOpenNotesBoardTitle(saveBoard))
+            : _('openNotesSaved');
         if (!cxOpenNotesProfileName()) {
-            showToast(_('openNotesSaved') + '. ' + _('openNotesNoProfile'), 8000, true);
+            showToast(savedMsg + '. ' + _('openNotesNoProfile'), 8000, true);
         } else {
-            showToast(_('openNotesSaved'), 4000, true);
+            showToast(savedMsg, 4000, true);
         }
     } catch (e) {
         console.warn('saveOpenNotesBarToGDrive error:', e);
@@ -13459,6 +13533,73 @@ async function saveOpenNotesBarToGDrive(btn) {
     } finally {
         if (btn) delete btn.dataset.saving;
     }
+}
+
+/** Изтрива списък от open-notes.json по ключ (общ или бордов): файлът първо се чете наново,
+ *  трие се само този ключ. Връща 'deleted' / 'none' / 'error'. */
+async function deleteOpenNotesList(key) {
+    if (!key || isOffline || navigator.onLine === false) return 'error';
+    try {
+        const res = await readOpenNotesDriveFile();
+        if (res.status === 'error') return 'error';
+        if (res.status === 'missing' || !res.data.devices[key]) { openNotesDriveCache = res.status === 'ok' ? res.data.devices : {}; return 'none'; }
+        delete res.data.devices[key];
+        const ok = await updateGDriveFile(res.fileId, JSON.stringify(res.data, null, 2));
+        if (!ok) return 'error';
+        openNotesDriveCache = res.data.devices;
+        return 'deleted';
+    } catch (e) {
+        console.warn('deleteOpenNotesList error:', e);
+        return 'error';
+    }
+}
+
+/** Жестът върху бутона скрий/покажи всички (b5.266): дълго натискане/Ctrl+клик в режим
+ *  „минимизирай всички" трие собствения списък на текущия борд, в режим „покажи всички" -
+ *  общия списък. С потвърждение и видимо съобщение. */
+async function deleteOpenNotesListGesture(mode) {
+    const isBoard = mode !== 'show';
+    const boardId = isBoard ? cxOpenNotesBoardSegment(currentBoardFilter) : null;
+    if (isBoard && !boardId) { showToast(_('openNotesListNone'), 4000, true); return; }
+    const key = isBoard ? cxOpenNotesBoardKey(boardId) : cxOpenNotesKey();
+    const msg = isBoard
+        ? (_('openNotesDeleteBoardConfirm') || '').replace('{board}', cxOpenNotesBoardTitle(boardId))
+        : _('openNotesDeleteGeneralConfirm');
+    const answer = await showConfirmation(msg, { showCancel: true });
+    if (answer !== true) return;
+    const result = await deleteOpenNotesList(key);
+    if (result === 'deleted') showToast(_('openNotesListDeleted'), 4000, true);
+    else if (result === 'none') showToast(_('openNotesListNone'), 4000, true);
+    else showToast(_('openNotesSaveFailed'), 6000, true);
+}
+
+/** Превключване към борд със собствен списък (b5.266): затваря отворените бележки (с въпроса за
+ *  незаписани промени; отказът спира и превключването) и отваря списъка на борда. Връща false,
+ *  ако превключването трябва да спре. Борд без собствен списък не пипа нищо. */
+let openNotesBoardSwitchSeq = 0;
+async function applyOpenNotesBoardList(boardId) {
+    if (!openNotesRestoreDone || isSingleNoteMode()) return true;
+    const key = cxOpenNotesBoardKey(boardId);
+    if (!key) return true;
+    if (!openNotesDriveCache) {
+        if (isOffline || navigator.onLine === false) return true;
+        try {
+            const res = await readOpenNotesDriveFile();
+            if (res.status === 'ok') openNotesDriveCache = res.data.devices;
+            else if (res.status === 'missing') openNotesDriveCache = {};
+            else return true;
+        } catch (e) { return true; }
+    }
+    const entry = openNotesDriveCache[key];
+    if (!entry || !Array.isArray(entry.notes)) return true;
+    const seq = ++openNotesBoardSwitchSeq;
+    if (getOpenNoteWindows().length && !(await closeAllNoteWindows())) return false;
+    if (seq !== openNotesBoardSwitchSeq) return true;
+    openRestoredNoteEntries(entry.notes.map(e => ({
+        id: (e && e.id !== undefined && e.id !== null) ? String(e.id) : '',
+        gdid: (e && e.gdid !== undefined && e.gdid !== null) ? String(e.gdid) : ''
+    })).filter(e => e.id || e.gdid));
+    return true;
 }
 
 /**
@@ -14405,9 +14546,31 @@ function ensureOpenNotesBar() {
         hideBtn.className = 'open-notes-bar-hide';
         hideBtn.dataset.mode = 'hide';
         hideBtn.innerHTML = hideAllNotesIconSvg;
+        // Дълго натискане/Ctrl+клик (b5.266): в режим „минимизирай" трие списъка на текущия
+        // борд, в режим „покажи" - общия списък. Същият жест като блура на бутона за затваряне.
+        let hidePressTimer = null, hidePressFired = false, hidePressX = 0, hidePressY = 0;
+        const cancelHidePress = () => { if (hidePressTimer) { clearTimeout(hidePressTimer); hidePressTimer = null; } };
+        hideBtn.addEventListener('pointerdown', (e) => {
+            if (e.button > 0) return;
+            hidePressFired = false;
+            hidePressX = e.clientX; hidePressY = e.clientY;
+            cancelHidePress();
+            const mode = hideBtn.dataset.mode;
+            hidePressTimer = setTimeout(() => { hidePressTimer = null; hidePressFired = true; deleteOpenNotesListGesture(mode); }, NOTE_SHADE_PRESS_MS);
+        });
+        hideBtn.addEventListener('pointermove', (e) => {
+            if (!hidePressTimer) return;
+            if (Math.abs(e.clientX - hidePressX) > NOTE_SHADE_PRESS_MOVE_PX
+                || Math.abs(e.clientY - hidePressY) > NOTE_SHADE_PRESS_MOVE_PX) cancelHidePress();
+        });
+        hideBtn.addEventListener('pointerup', cancelHidePress);
+        hideBtn.addEventListener('pointerleave', cancelHidePress);
+        hideBtn.addEventListener('pointercancel', () => { cancelHidePress(); hidePressFired = false; });
         hideBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (hidePressFired) { hidePressFired = false; return; }
+            if (e.ctrlKey || e.metaKey) { deleteOpenNotesListGesture(hideBtn.dataset.mode); return; }
             if (hideBtn.dataset.mode === 'show') showAllNoteWindows();
             else hideAllNoteWindows();
         });
@@ -16687,10 +16850,13 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     modalContentBox.style.transition = '';
     setExpandedModalFloatingControls(isExpanded);
     // Размер на шрифта: от options (демо бележка) или от потребителските настройки
+    const noteFsize = getValidNoteFontSize(uiState);
+    if (noteFsize) modalBody.dataset.fsize = String(noteFsize);
+    else delete modalBody.dataset.fsize;
     if (options && options.fontSize) {
         modalBody.style.fontSize = (typeof options.fontSize === 'number' ? options.fontSize + 'px' : options.fontSize);
     } else {
-        modalBody.style.fontSize = `${localStorage.getItem('modalFontSize') || 16}px`;
+        modalBody.style.fontSize = `${noteFsize || localStorage.getItem('modalFontSize') || 16}px`;
     }
     const modalBoardNameEl = document.getElementById('modal-board-name');
     const isPromo = options.id === 'promo';
@@ -17394,6 +17560,61 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 grid.appendChild(custom);
             };
             buildTextColorSection(4, 'textColorLabel', 'Text colour');
+            // Индивидуален размер на шрифта на бележката (uiState.fsize): стъпки − / +, × връща глобалния.
+            {
+                const labelRow = document.createElement('div');
+                Object.assign(labelRow.style, { display: 'flex', alignItems: 'center', gap: '6px', margin: '2px 0 0 0' });
+                const label = document.createElement('div');
+                label.className = 'color-palette-label';
+                label.textContent = _('noteOwnFontSizeLabel') || 'Font size';
+                Object.assign(label.style, { fontSize: '11px', color: '#555' });
+                labelRow.appendChild(label);
+                const row = document.createElement('div');
+                Object.assign(row.style, { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' });
+                const mkBtn = (text, title) => {
+                    const b = document.createElement('div');
+                    b.textContent = text;
+                    b.title = title;
+                    Object.assign(b.style, {
+                        width: '22px', height: '22px', cursor: 'pointer', borderRadius: '50%', border: '1px solid #ccc',
+                        backgroundColor: 'white', color: '#555', boxSizing: 'border-box', fontSize: '14px', lineHeight: '1',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    });
+                    b.addEventListener('mousedown', (e) => e.preventDefault());
+                    return b;
+                };
+                const valueEl = document.createElement('div');
+                Object.assign(valueEl.style, { minWidth: '52px', textAlign: 'center', fontSize: '12px', color: '#333' });
+                const refreshFsizeUI = () => {
+                    const cur = modalBody.dataset.fsize ? Number(modalBody.dataset.fsize) : null;
+                    const global = Number(localStorage.getItem('modalFontSize')) || 16;
+                    valueEl.textContent = cur ? `${cur}px` : `${global}px (${_('standardColor') || 'standard'})`;
+                };
+                const applyFsize = (v) => {
+                    if (v) modalBody.dataset.fsize = String(v);
+                    else delete modalBody.dataset.fsize;
+                    modalBody.style.fontSize = `${v || localStorage.getItem('modalFontSize') || 16}px`;
+                    refreshFsizeUI();
+                    if (typeof updateModalUiStateSaveUI === 'function') updateModalUiStateSaveUI();
+                };
+                const stepFsize = (dir) => {
+                    const cur = modalBody.dataset.fsize ? Number(modalBody.dataset.fsize) : (Number(localStorage.getItem('modalFontSize')) || 16);
+                    const idx = NOTE_FONT_SIZES.reduce((best, v, i) => Math.abs(v - cur) < Math.abs(NOTE_FONT_SIZES[best] - cur) ? i : best, 0);
+                    const next = NOTE_FONT_SIZES[Math.min(NOTE_FONT_SIZES.length - 1, Math.max(0, idx + dir))];
+                    applyFsize(next);
+                };
+                const minusBtn = mkBtn('−', _('noteOwnFontSizeLabel') || 'Font size');
+                minusBtn.onclick = (e) => { e.stopPropagation(); stepFsize(-1); };
+                const plusBtn = mkBtn('+', _('noteOwnFontSizeLabel') || 'Font size');
+                plusBtn.onclick = (e) => { e.stopPropagation(); stepFsize(1); };
+                const resetBtn = mkBtn('×', _('noteOwnFontSizeReset') || 'Standard size');
+                resetBtn.onclick = (e) => { e.stopPropagation(); applyFsize(null); };
+                row.append(minusBtn, valueEl, plusBtn, resetBtn);
+                palette.appendChild(labelRow);
+                palette.appendChild(row);
+                palette._refreshFsizeUI = refreshFsizeUI;
+                refreshFsizeUI();
+            }
             buildTextColorSection(5, 'textBackgroundLabel', 'Text background');
             palette._refreshTextColorMarks = refreshTextColorMarks;
 
@@ -17542,6 +17763,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                     releaseNativeSelection();
                     palette.style.display = 'grid';
                     refreshTextColorMarks();
+                    if (typeof palette._refreshFsizeUI === 'function') palette._refreshFsizeUI();
                     if (typeof palette._refreshNoteBgSwatches === 'function') palette._refreshNoteBgSwatches();
                     refreshCopiedColorsUI();
                 } else {
@@ -20281,6 +20503,12 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         }
         return;
     }
+    // Собствен списък на борда (b5.266): при реално превключване към борд с такъв списък
+    // отворените бележки се затварят и се отварят неговите. Отказ при незаписани промени
+    // спира и самото превключване. При зареждане не важи - тогава се изпълнява общият списък.
+    if (openNotesRestoreDone && cxOpenNotesBoardSegment(currentBoardFilter) !== cxOpenNotesBoardSegment(boardId)) {
+        if (!(await applyOpenNotesBoardList(boardId))) return;
+    }
     if (boardId !== 'search-results') {
         searchInput.value = ''; // Clear the search box
         saveSearchBtn.style.display = 'none';
@@ -22941,7 +23169,7 @@ const appSettingsKeys = [
     'clickToEdit', 'closeAfterSave', 'automatedTimer', 'notesBgrd', 'imgBgrd', 'defaultNoteBg', 'expandOnEdit',
     'useGoogleDb', 'updateGDrive', 'useIndexedDb', 'useLocalDb', 'updateLocalFolder', 'useArhDb',
     'forceGDriveRead', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear', 'mdBullet',
-    'sortCriteria', 'sortInReverse', 'sortRemindersTop', 'savedSearches', 'maxSavedSearches',
+    'sortCriteria', 'sortInReverse', 'sortRemindersTop', 'maxSavedSearches',
     'folderId', 'language', 'rememberMe',
     'showBoardAll', 'showPhotosBoard', 'showVideosBoard', 'showSoundsBoard', 'showOtherBoard', 'showBoardRemind', 'showExpiredBoard',
     'enableNoteSorting', 'guide', 'showAdvancedSettings', 'promoImageIndex', 'urlToken',
@@ -23137,10 +23365,19 @@ async function syncGlobalFoldersJson() {
             }
             return entry;
         });
+        // Запазените търсения са общи за всички профили и устройства (решение на Сергей
+        // 2026-12-31): живеят тук, в folders.json, не в профилната снимка. Пише се
+        // локалният списък; четенето в loadGlobalFoldersJson го заменя с отдалечения.
+        let savedSearchesList = [];
+        try {
+            const parsedSearches = JSON.parse(localStorage.getItem('savedSearches') || '[]');
+            if (Array.isArray(parsedSearches)) savedSearchesList = parsedSearches.filter(s => typeof s === 'string' && s);
+        } catch (e) { }
         const data = {
             email: currentEmail,
             activeFolder: activeFolderCurrent,
-            folders
+            folders,
+            savedSearches: savedSearchesList
         };
         const content = JSON.stringify(data, null, 2);
         // Push only to the main 'AppSettings' folder in AppDataFolder
@@ -23226,6 +23463,19 @@ async function loadGlobalFoldersJson() {
             console.log('folders.json belongs to another user (' + parsed.email + '), skipping.');
             return false;
         }
+        let changed = false;
+        // Общите запазени търсения: folders.json е водещ и заменя локалния списък.
+        // Липсващ ключ (стар folders.json) не пипа локалния — той ще се запише при
+        // следващия syncGlobalFoldersJson и така списъкът се пренася от профила.
+        if (Array.isArray(parsed.savedSearches)) {
+            const remoteSearches = parsed.savedSearches.filter(s => typeof s === 'string' && s);
+            const remoteSearchesStr = JSON.stringify(remoteSearches);
+            if (remoteSearchesStr !== localStorage.getItem('savedSearches')) {
+                localStorage.setItem('savedSearches', remoteSearchesStr);
+                savedSearches = remoteSearches;
+                changed = true;
+            }
+        }
         let remoteFolderData = {}; // Per-folder boardMenuOrder, lastNoteId, lastBoardId
         if (Array.isArray(parsed.folders)) {
             remoteFolderNames = parsed.folders.map(f => f && f.name).filter(Boolean);
@@ -23246,8 +23496,7 @@ async function loadGlobalFoldersJson() {
         if (parsed.activeFolder) {
             remoteActiveFolder = parsed.activeFolder;
         }
-        if (remoteFolderNames.length === 0) return false;
-        let changed = false;
+        if (remoteFolderNames.length === 0) return changed;
         // Merge folder names
         const localFolderNamesStr = localStorage.getItem('gdrive_folder_names');
         // При чиста локална инсталация не добавяме папка по подразбиране. Тя се
@@ -23255,9 +23504,14 @@ async function loadGlobalFoldersJson() {
         // при първоначалната настройка.
         const localFolderNames = localFolderNamesStr ? JSON.parse(localFolderNamesStr) : [];
 
-        // Пречистваме remote names от дубликати и празни
+        // folders.json в Drive е водещ (решение на Сергей 2026-12-31): отдалеченият списък
+        // ЗАМЕНЯ локалния, без обединение — иначе изтритите папки се връщаха от старите
+        // локални списъци на другите устройства. Единствено активната папка се пази, ако
+        // още не е записана в folders.json (току-що създадена/избрана локално).
         const cleanRemote = [...new Set(remoteFolderNames.filter(Boolean))];
-        const merged = [...new Set([...localFolderNames, ...cleanRemote])];
+        const activeLocal = localStorage.getItem('active_folder_name');
+        const merged = (activeLocal && !cleanRemote.includes(activeLocal))
+            ? [...cleanRemote, activeLocal] : cleanRemote;
 
         const mergedStr = JSON.stringify(merged);
         if (mergedStr !== localFolderNamesStr) {
@@ -23379,11 +23633,12 @@ async function saveSettingsToGDrive(silent = false) {
     // Офлайн локалното копие е профилът; онлайн се чака успешен запис в Drive, за да се махне
     // бележката „чака запис" от изборите за видимост на бордовете.
     let profileSaved = isOffline;
+    let driveSaved = false;
     if (!isOffline) {
-        const folderId = await getAppSettingsFolderId();
-        if (folderId) {
-            const fileName = 'settings.json';
-            try {
+        try {
+            const folderId = await getAppSettingsFolderId();
+            if (folderId) {
+                const fileName = 'settings.json';
                 const existingFiles = await findGDFileByName(folderId, fileName);
                 if (debug) console.log("[ProfileSync] existingFiles found:", existingFiles ? existingFiles.length : 0);
                 let finalObject = {};
@@ -23425,13 +23680,19 @@ async function saveSettingsToGDrive(silent = false) {
                 // Записът е минал: маркерът за смяна на езика се чисти, само ако още отговаря на избора
                 if (localStorage.getItem(PENDING_LANG_SYNC_KEY) === localStorage.getItem('language')) localStorage.removeItem(PENDING_LANG_SYNC_KEY);
                 profileSaved = true;
-            } catch (err) {
-                console.error("Save settings to GDrive error:", err);
+                driveSaved = true;
             }
+        } catch (err) {
+            console.error("Save settings to GDrive error:", err);
         }
     }
     if (profileSaved) clearPendingBoardVisibility();
-    if (!silent) showToast(_('settingsSavedSuccess'));
+    // Успех се съобщава само при потвърден запис в Drive; ръчният запис при провал (офлайн,
+    // няма папка, грешка) показва грешка вместо фалшив успех. Авто-записите са silent и не спамят.
+    if (!silent) {
+        if (driveSaved) showToast(_('settingsSavedSuccess'));
+        else showToast(_('settingsSaveFailed'), 6000, true);
+    }
 }
 
 async function loadSettingsFromGDrive(silent = false) {
@@ -23474,7 +23735,7 @@ async function loadSettingsFromGDrive(silent = false) {
                 localStorage.setItem('language', pendingLang);
                 currentLang = pendingLang;
             }
-            const preservedKeys = ['useGoogleDb', 'useLocalDb', 'useArhDb', 'useIndexedDb', 'active_folder_name', 'gdrive_folder_names', 'gdrive_multinotes_data_id', 'folderId', 'deviceName'];
+            const preservedKeys = ['useGoogleDb', 'useLocalDb', 'useArhDb', 'useIndexedDb', 'active_folder_name', 'gdrive_folder_names', 'gdrive_multinotes_data_id', 'folderId', 'deviceName', 'savedSearches'];
             if (window.hasUrlLanguage || pendingLang) preservedKeys.push('language');
             // Ключове, сменени от Настройки и още не записани в профила: профилът не ги презаписва,
             // иначе изключен борд се връща в менюто при следващия старт.
@@ -24047,11 +24308,11 @@ async function createSettingsUI(boardsData, boardParseError) {
         });
     }
     // Заключване след бездействие (b3.48): колко секунди без докосване, преди защитният екран.
-    // Стъпките са 10 / 15 / 30 / 60 (10 s от b3.51).
+    // Стъпките са 10 / 15 / 30 / 60 s и 3 / 5 / 10 / 20 / 30 min (в секунди).
     // Един ключ, не два: изключената „Автоматична защита“ изключва и това заключване.
     const idleLockSelect = document.getElementById('idle-lock-select');
     if (idleLockSelect) {
-        const idleSteps = ['10', '15', '30', '60'];
+        const idleSteps = ['10', '15', '30', '60', '180', '300', '600', '1200', '1800'];
         const idleSaved = localStorage.getItem('privacyIdleLock');
         idleLockSelect.value = idleSteps.indexOf(idleSaved) >= 0 ? idleSaved : '30';
         idleLockSelect.addEventListener('change', () => {
@@ -24208,6 +24469,7 @@ async function createSettingsUI(boardsData, boardParseError) {
             input.addEventListener('change', () => {
                 localStorage.setItem(storageKey, input.value);
                 showToast(_('settingSaved'), 2000);
+                syncSettingToGDrive('Markdown symbol');
             });
         }
     };
@@ -24641,6 +24903,10 @@ async function createSettingsUI(boardsData, boardParseError) {
         if (savedSearches.length > maxSavedSearches) {
             savedSearches.length = maxSavedSearches;
             localStorage.setItem('savedSearches', JSON.stringify(savedSearches));
+            // Списъкът е общ (folders.json) — свиването също се записва там.
+            if (typeof syncGlobalFoldersJson === 'function') {
+                syncGlobalFoldersJson().catch(e => console.warn('[Settings] Could not sync saved searches:', e));
+            }
         }
         showToast(_('settingSaved'), 2000);
         syncSettingToGDrive('Max saved searches');
@@ -37929,6 +38195,8 @@ function saveEditedNote(forceClose = false) {
             ...noteUiSizeKey(savedSize),
             ...noteUiPosKey(windowPosition)
         }, calDraft);
+        if (modalBodyElem.dataset.fsize) currentUiState.fsize = Number(modalBodyElem.dataset.fsize);
+        else delete currentUiState.fsize;
         // Сравнява се със записаното преди присвояването по-долу (то подменя uiState в паметта).
         const hasWindowGeometryChanged = !!movedPosition
             || JSON.stringify(editorSize) !== JSON.stringify(getValidEditorSize(storedUiState))
@@ -38034,7 +38302,10 @@ function saveEditedNote(forceClose = false) {
                 "version": 243
             };
             const newNoteSize = editorSize || (!isExpanded && windowPosition ? getNoteWindowCurrentSize(modalBodyElem) : null);
-            if (isExpanded || newNoteSize) newNote.uiState = { exp: isExpanded, ...noteUiSizeKey(newNoteSize), ...noteUiPosKey(windowPosition) };
+            if (isExpanded || newNoteSize || modalBodyElem.dataset.fsize) {
+                newNote.uiState = { exp: isExpanded, ...noteUiSizeKey(newNoteSize), ...noteUiPosKey(windowPosition) };
+                if (modalBodyElem.dataset.fsize) newNote.uiState.fsize = Number(modalBodyElem.dataset.fsize);
+            }
 
             // Add to Global Data. Същото id при ДРУГА бележка (различен gdid) не бива
             // да я заменя в паметта - тя изчезва от борда, макар файлът ѝ да е в Drive.
@@ -38914,6 +39185,8 @@ function previewEditedNote() {
             exp: isExpanded,
             ...noteUiSizeKey(editorSize)
         };
+        if (modalBodyElem.dataset.fsize) currentUiState.fsize = Number(modalBodyElem.dataset.fsize);
+        else delete currentUiState.fsize;
         const boardId = modalNoteObj ? modalNoteObj.boardid : (modalBodyElem.dataset.boardId || currentBoardFilter);
         const noteColorStr = modalBodyElem.dataset.color || getNoteColorCss(modalNoteObj?.color);
         showModal({
@@ -38964,6 +39237,7 @@ function previewEditedNote() {
             if (modalBodyElem.dataset.baseNote) newModalBodyElem.dataset.baseNote = modalBodyElem.dataset.baseNote;
             if (modalBodyElem.dataset.isExpanded !== undefined) newModalBodyElem.dataset.isExpanded = modalBodyElem.dataset.isExpanded;
             if (modalBodyElem.dataset.editorSize !== undefined) newModalBodyElem.dataset.editorSize = modalBodyElem.dataset.editorSize;
+            if (modalBodyElem.dataset.fsize !== undefined) newModalBodyElem.dataset.fsize = modalBodyElem.dataset.fsize;
             if (scrollRatio > 0) {
                 const applyPreviewScroll = () => {
                     const maxModalScroll = newModalBodyElem.scrollHeight - newModalBodyElem.clientHeight;
@@ -41293,7 +41567,7 @@ initNoteWindows();
     // Заключване след бездействие (b3.48): брояч до защитния екран.
     const PRIVACY_IDLE_KEY = 'privacyIdleLock';
     const PRIVACY_IDLE_DEFAULT = 30;
-    const PRIVACY_IDLE_STEPS = [10, 15, 30, 60];
+    const PRIVACY_IDLE_STEPS = [10, 15, 30, 60, 180, 300, 600, 1200, 1800];
     let privacyIdleTimer = null;     // броячът: проверка през секунда
     let privacyIdleFrom = 0;         // откога тече бездействие
 
