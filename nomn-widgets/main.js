@@ -42565,13 +42565,10 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                     ? { uiState: { size: { w: Number(template.width), h: Number(template.height) } } } : {})
             };
             allNotesData.push(note);
-            try {
-                await writeNoteToSources(note, null);
-            } catch (e) {
-                allNotesData.splice(allNotesData.indexOf(note), 1);
-                throw e;
-            }
             notifyWidgetsChanged();
+            // Редакторът се отваря веднага, без да чака записа: при спряна
+            // синхронизация записът може да се забави и редакторът не се показваше.
+            writeNoteToSources(note, null).catch(e => console.warn('[Widgets] create save', e));
             if (template && template.openOnly) this.openWidgetNote(note.gdid);
             else this.editWidgetNote(note.gdid);
             return widgetItem(note);
