@@ -68,7 +68,7 @@
         const custom = showAll ? allCustom : allCustom.filter(x => !x.inBoard);
         root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
         <div class="cxw-list">${(library ? catalog : []).map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t(x.nameKey || 'widgetCalculatorName'))}</b><small>${escapeText(t(x.descriptionKey || 'widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
-        ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? '' : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
+        ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? `<button type="button" data-panel="${escapeText(x.id)}">${escapeText(t('widgetToPanel'))}</button>` : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
         <div class="cxw-options"><label class="cxw-show-all"><input type="checkbox" data-show-library ${library ? 'checked' : ''}> ${escapeText(t('widgetShowLibrary'))}</label><label class="cxw-show-all"><input type="checkbox" data-show-all ${showAll ? 'checked' : ''}> ${escapeText(t('widgetShowAll'))}</label></div>
         <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
         <p class="cxw-foot">${escapeText(t('widgetPanelFoot'))}</p>`;
@@ -106,6 +106,12 @@
         root.querySelectorAll('[data-board]').forEach(b => b.onclick = async () => {
             b.disabled = true;
             try { await host.addWidgetNoteToCurrentBoard(b.dataset.board); }
+            catch (err) { fail(err); }
+            finally { render(); }
+        });
+        root.querySelectorAll('[data-panel]').forEach(b => b.onclick = async () => {
+            b.disabled = true;
+            try { await host.removeWidgetNoteFromBoard(b.dataset.panel); }
             catch (err) { fail(err); }
             finally { render(); }
         });

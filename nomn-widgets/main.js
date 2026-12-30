@@ -42633,6 +42633,26 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 return false;
             }
         },
+        async removeWidgetNoteFromBoard(id) {
+            const note = widgetNote(id);
+            if (!note) throw new Error(_('widgetRecordNotFound'));
+            const before = { boardid: note.boardid, datemod: note.datemod, version: note.version };
+            note.boardid = HIDDEN_WIDGET_BOARD;
+            note.datemod = Date.now();
+            note.version = (Number(note.version) || 0) + 1;
+            try {
+                await writeNoteToSources(note, null);
+                notifyWidgetsChanged();
+                applyFilters();
+                showToast(_('widgetRemovedToPanel'));
+                return true;
+            } catch (e) {
+                Object.assign(note, before);
+                console.error('[Widgets] Remove from board failed', e);
+                showToast(_('widgetModeError'));
+                return false;
+            }
+        },
         // Каталожен widget без запис: същият прозорец, но нищо не се записва и
         // състоянието се чисти при следващия рендер като при всеки widget.
         openWindow(title, html, options = {}) {

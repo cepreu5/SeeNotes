@@ -826,5 +826,7 @@
   "widgetShowAll": "Show all",
   "widgetShowLibrary": "Widget library",
   "widgetModuleLabel": "Widgets module:",
-  "widgetModuleOffInfo": "You have widget notes, but the Widgets module is off. Turn it on in Settings for them to work."
+  "widgetModuleOffInfo": "You have widget notes, but the Widgets module is off. Turn it on in Settings for them to work.",
+  "widgetToPanel": "To panel",
+  "widgetRemovedToPanel": "Widget moved back to the panel."
 }

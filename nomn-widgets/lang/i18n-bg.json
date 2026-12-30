@@ -826,5 +826,7 @@
   "widgetShowAll": "Покажи всички",
   "widgetShowLibrary": "Widget библиотека",
   "widgetModuleLabel": "Widgets модул:",
-  "widgetModuleOffInfo": "Имаш widget бележки, но Widgets модулът е изключен. Включи го от Настройки, за да работят."
+  "widgetModuleOffInfo": "Имаш widget бележки, но Widgets модулът е изключен. Включи го от Настройки, за да работят.",
+  "widgetToPanel": "В панела",
+  "widgetRemovedToPanel": "Widget-ът е прибран в панела."
 }
