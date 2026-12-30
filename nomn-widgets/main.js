@@ -17043,7 +17043,12 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 // While a released selection is held, only the field's own changes (a new popup
                 // opening) may replace it - never a press inside the popup.
                 if (!force && colorTargetReleased && colorTarget && colorTarget.field && colorTarget.field.isConnected) return;
-                const field = typeof getActiveModalEditor === 'function' ? getActiveModalEditor() : null;
+                let field = typeof getActiveModalEditor === 'function' ? getActiveModalEditor() : null;
+                // HTML редактор на widget: полето за код не е стандартното поле
+                // на бележката, затова се взима направо от прозореца.
+                if (modalBody.dataset && modalBody.dataset.cxWidgetEditing === 'true') {
+                    field = modalBody.querySelector('.cx-widget-code') || field;
+                }
                 colorTarget = field ? { field, start: field.selectionStart, end: field.selectionEnd } : null;
             };
             const releaseNativeSelection = () => {
