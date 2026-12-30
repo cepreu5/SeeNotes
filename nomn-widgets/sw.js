@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nomn-b5.308';
+const CACHE_NAME = 'nomn-b5.309';
 // TTS моделът (bgmtts3-fast q8 ~33 MB + ударения/ORT, всичко в
 // tts/vendor-bgmtts3-fast/) не е в предкеша: тегли се при първо ползване
 // на четенето на глас и се пази в отделен кеш, който не се трие при обновяване на
@@ -51,14 +51,7 @@ const ASSETS_TO_CACHE = [
   './skin/Folder.png',
   './skin/Zip.png',
   './skin/Notebook.png',
-  './CXNotes48.png',
-  './CXNotes72.png',
-  './CXNotes96.png',
-  './CXNotes144.png',
-  './CXNotes180.png',
-  './CXNotes384.png',
   './CXNotes192.png',
-  './CXNotes512.png',
   './skin/Board.png',
   './skin/Frame.png',
   './skin/Frame.jpg',
