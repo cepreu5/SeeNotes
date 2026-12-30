@@ -6268,7 +6268,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide,
-.open-notes-bar-close {
+.open-notes-bar-close,
+.open-notes-bar-save {
     flex: 0 0 40px;
     width: 40px;
     height: 40px;
@@ -6291,7 +6292,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide:hover,
-.open-notes-bar-close:hover {
+.open-notes-bar-close:hover,
+.open-notes-bar-save:hover {
     background: #607D8B;
 }
 
@@ -6305,7 +6307,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide svg,
-.open-notes-bar-close svg {
+.open-notes-bar-close svg,
+.open-notes-bar-save svg {
     width: 22px;
     height: 22px;
 }

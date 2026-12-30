@@ -13317,6 +13317,105 @@ function clearOpenNoteSingleRecord() {
     try { localStorage.removeItem(OPEN_NOTE_SINGLE_STORE); } catch (e) { }
 }
 
+// --- Отворените бележки в Google Drive, по устройства (b5.248) --------------------------------
+// Собственикът (30.12.2026): подредбата на лентата се записва в Google Drive, по устройства, с
+// бутон дискета в лентата - запис САМО при натискане, не при всяко отваряне/затваряне. Записът е
+// собствен файл open-notes.json в същата папка като settings.json/dictionary.json (AppSettings в
+// appDataFolder), независим от записването на настройките. Вътре: {version, devices:{<id на
+// устройството>:{label, updated, notes:[{id,gdid}]}}} - всяко устройство пише само своя ключ, за да
+// не си презаписват подредбата телефонът, таблетът и лаптопът. При зареждане се възстановява
+// записаната подредба на ТОВА устройство; ако няма такава (или няма връзка), важи досегашният
+// локален списък.
+const OPEN_NOTES_DRIVE_FILE = 'open-notes.json';
+const CX_DEVICE_ID_STORE = 'cx_device_id';
+
+/** Постоянният номер на това устройство/браузър. Генерира се веднъж и се пази в localStorage;
+ *  той е ключът на записа в Drive, значи изчистване на паметта на браузъра прави „ново устройство". */
+function cxDeviceId() {
+    try {
+        let id = localStorage.getItem(CX_DEVICE_ID_STORE);
+        if (!id) {
+            id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+                : 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+            localStorage.setItem(CX_DEVICE_ID_STORE, id);
+        }
+        return id;
+    } catch (e) { return 'unknown-device'; }
+}
+
+/** Чете целия open-notes.json: {status:'ok', data, fileId} / {status:'missing'} / {status:'error'}.
+ *  При грешка НЕ се пише отгоре - иначе записите на другите устройства биха се изгубили. */
+async function readOpenNotesDriveFile() {
+    const folderId = await getAppSettingsFolderId();
+    if (!folderId) return { status: 'error' };
+    const found = await findGDFileByNameDetailed(folderId, OPEN_NOTES_DRIVE_FILE);
+    if (found.status === 'missing') return { status: 'missing', folderId };
+    if (found.status !== 'ok' || !found.files.length) return { status: 'error' };
+    const content = await fetchGDriveFileContent(found.files[0].id);
+    if (content === null) return { status: 'error' };
+    try {
+        const data = JSON.parse(content);
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return { status: 'error' };
+        if (!data.devices || typeof data.devices !== 'object' || Array.isArray(data.devices)) data.devices = {};
+        return { status: 'ok', data, fileId: found.files[0].id, folderId };
+    } catch (e) { return { status: 'error' }; }
+}
+
+/** Записаната подредба на това устройство: [{id,gdid}], празен списък при записан празен, или null,
+ *  когато няма запис за устройството / файлът липсва / четенето се провали. */
+async function loadOpenNotesFromGDrive() {
+    try {
+        const res = await readOpenNotesDriveFile();
+        if (res.status !== 'ok') return null;
+        const mine = res.data.devices[cxDeviceId()];
+        if (!mine || !Array.isArray(mine.notes)) return null;
+        return mine.notes.map(entry => ({
+            id: (entry && entry.id !== undefined && entry.id !== null) ? String(entry.id) : '',
+            gdid: (entry && entry.gdid !== undefined && entry.gdid !== null) ? String(entry.gdid) : ''
+        })).filter(entry => entry.id || entry.gdid);
+    } catch (e) {
+        console.warn('loadOpenNotesFromGDrive error:', e);
+        return null;
+    }
+}
+
+/** Бутонът дискета в лентата: записва текущата подредба (редът на плочките, скритите включително)
+ *  като подредба на това устройство. Другите устройства в файла се пазят - файлът първо се чете. */
+async function saveOpenNotesBarToGDrive(btn) {
+    if (btn && btn.dataset.saving === '1') return;
+    if (isOffline || navigator.onLine === false) { showToast(_('openNotesNoConnection'), 6000); return; }
+    const ordered = orderOpenNoteWindows(getOpenNoteWindows());
+    const notes = ordered.map(win => ({
+        id: (win.body.dataset.id || '').toString(),
+        gdid: (win.body.dataset.gdid || '').toString()
+    })).filter(entry => entry.id || entry.gdid);
+    if (btn) btn.dataset.saving = '1';
+    try {
+        const res = await readOpenNotesDriveFile();
+        if (res.status === 'error') { showToast(_('openNotesSaveFailed'), 6000); return; }
+        const data = (res.status === 'ok') ? res.data : { version: 1, devices: {} };
+        data.version = 1;
+        data.devices[cxDeviceId()] = {
+            label: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
+            updated: new Date().toISOString(),
+            notes
+        };
+        const content = JSON.stringify(data, null, 2);
+        const ok = (res.status === 'ok')
+            ? await updateGDriveFile(res.fileId, content)
+            : !!(await createGDriveFile(res.folderId, OPEN_NOTES_DRIVE_FILE, content));
+        if (!ok) { showToast(_('openNotesSaveFailed'), 6000); return; }
+        // Същата подредба и в локалната памет: при следващ старт без връзка се връща тя.
+        saveOpenNotesLocalList(ordered);
+        showToast(_('openNotesSaved'), 3000);
+    } catch (e) {
+        console.warn('saveOpenNotesBarToGDrive error:', e);
+        showToast(_('openNotesSaveFailed'), 6000);
+    } finally {
+        if (btn) delete btn.dataset.saving;
+    }
+}
+
 /**
  * Отваря наново бележките от списъка в локалната памет - ЕДНОКРАТНО, след първото пълно изчертаване.
  * Редът на списъка се пази, значи последната бележка от него остава най-отпред и активна (всяко
@@ -13327,16 +13426,40 @@ function restoreOpenNotesFromLocal() {
     openNotesRestoreDone = true;
     // Режим „единична бележка": лентата не се показва в него, значи списъкът няма какво да възстанови
     // и се трие. Отделният запис за ЕДНА отворена бележка (b3.70) важи точно в този режим - затова не
-    // се излиза, а се чете той.
+    // се излиза, а се чете той. Дискетата е в лентата, значи в този режим Drive подредба няма.
     const singleMode = isSingleNoteMode();
     const list = singleMode ? null : readOpenNotesLocalList();
     if (singleMode) clearOpenNotesLocalList();
     else if (list !== null && !list.length) clearOpenNotesLocalList();
     // Списъкът е пълният отговор, когато го има (записът за една бележка се трие, щом лентата се
     // покаже, значи двете не съществуват заедно). Иначе се гледа записът за една бележка.
+    // Локалното се чете СЕГА, преди чакането на Drive: междувременно опресняване на лентата с нула
+    // отворени бележки би изтрило записа за една бележка.
     const single = (list && list.length) ? null : readOpenNoteSingleRecord();
-    const entries = (list && list.length) ? list : (single ? [single] : []);
-    if (!entries.length) return; // няма какво да се отваря
+    const localEntries = (list && list.length) ? list : (single ? [single] : []);
+    if (singleMode || isOffline || navigator.onLine === false) {
+        openRestoredNoteEntries(localEntries);
+        return;
+    }
+    // Записаната с дискетата подредба на това устройство (b5.248) е водеща; локалният списък е
+    // резерва, когато няма запис за устройството или Drive не отговори. Чакането е ограничено:
+    // бавна мрежа не бива да държи възстановяването, а късен отговор след срока се игнорира.
+    let settled = false;
+    const useLocal = () => { if (!settled) { settled = true; openRestoredNoteEntries(localEntries); } };
+    const timer = setTimeout(useLocal, 5000);
+    loadOpenNotesFromGDrive().then(driveEntries => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        // Докато се чакаше, потребителят вече е отворил бележка - подредбата не се налага отгоре.
+        if (getOpenNoteWindows().length) return;
+        openRestoredNoteEntries(driveEntries !== null ? driveEntries : localEntries);
+    }).catch(() => { clearTimeout(timer); useLocal(); });
+}
+
+/** Отваря бележките от списък [{id,gdid}] в неговия ред. Празен списък не прави нищо. */
+function openRestoredNoteEntries(entries) {
+    if (!entries || !entries.length) return; // няма какво да се отваря
     openNotesRestoreRunning = true; // флагът се вдига ПРЕДИ първото отваряне - виж обяснението при него
     try {
         entries.forEach(entry => {
@@ -14250,6 +14373,19 @@ function ensureOpenNotesBar() {
         closeBtn.innerHTML = closeAllNotesIconSvg;
         wireOpenNotesBarShadeToggle(closeBtn);
         bar.appendChild(closeBtn);
+        // Дискетата (b5.248): последна в лентата, след бутона за затваряне на всички. Записва
+        // подредбата в Google Drive за това устройство - само при натискане. Иконката е същата
+        // дискета като в полето за търсене (saveSearchSvg, currentColor - бяла върху тъмния бутон).
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'open-notes-bar-save';
+        saveBtn.innerHTML = saveSearchSvg;
+        saveBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            saveOpenNotesBarToGDrive(saveBtn);
+        });
+        bar.appendChild(saveBtn);
         // Родното меню на плочките е забранено (собственикът, 25.10.2026: „забрани стандартното меню на
         // плочките"). То изскачаше при дълго натискане - особено върху плочка със снимка, където Android
         // предлага копиране/споделяне на картинката - и поемаше жеста, с който се мести плочката.
@@ -14449,6 +14585,12 @@ function refreshOpenNotesBar() {
     // Достъпните имена на стрелките се слагат при всяко опресняване, за да следват езика (както при
     // бутона за затваряне). Ключовете са съществуващите - същите, с които се именуват предишна и
     // следваща бележка в менюто, значи имат превод на всички езици.
+    const saveBtn = bar.querySelector('.open-notes-bar-save');
+    if (saveBtn) {
+        const saveLabel = _('saveOpenNotesBar') || 'Save open notes';
+        saveBtn.title = saveLabel;
+        saveBtn.setAttribute('aria-label', saveLabel);
+    }
     const prevArrow = bar.querySelector('.open-notes-bar-scroll-prev');
     if (prevArrow) {
         const prevLabel = _('prevNoteTooltip') || 'Previous note';
