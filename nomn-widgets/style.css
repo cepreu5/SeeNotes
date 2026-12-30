@@ -7535,7 +7535,8 @@ header.title-hidden>div:first-child {
 .cxw-head strong { display: block; font-size: 19px; }
 .cxw-head small, .cxw-item small { display: block; color: #9eafc6; margin-top: 3px; }
 .cxw-head button { font-size: 24px; background: none; border: 0; color: #dcecff; cursor: pointer; }
-.cxw-head, .cxw-show-all, .cxw-actions, .cxw-foot { flex: none; }
+.cxw-head, .cxw-options, .cxw-actions, .cxw-foot { flex: none; }
+.cxw-options { display: flex; flex-wrap: wrap; column-gap: 18px; }
 .cxw-list { padding: 8px 12px; overflow-y: auto; min-height: 0; }
 .cxw-show-all { display: flex; align-items: center; gap: 7px; padding: 10px 16px 0; cursor: pointer; }
 .cxw-item {
