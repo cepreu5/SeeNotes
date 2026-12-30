@@ -617,6 +617,14 @@
             </div>
             <div id="dup-boards-result"></div>
         </div>
+        <div id="open-notes-container" class="dup-boards-container">
+            <h3 data-i18n="openNotesListsTitle">Списъци с отворени бележки (open-notes.json)</h3>
+            <div class="dup-boards-row">
+                <button id="open-notes-btn" type="button" class="board-notes-btn dup-boards-btn" data-i18n="openNotesListsBtn">Покажи списъците</button>
+                <span id="open-notes-status" class="dup-boards-status"></span>
+            </div>
+            <div id="open-notes-result"></div>
+        </div>
 
         <div class="save-container">
             <button id="save-all-btn" class="save-btn" style="display:none;" data-i18n="saveChangesBtn">Запази промените</button>
@@ -883,6 +891,7 @@
             document.getElementById('del-all-appdata-btn').addEventListener('click', deleteAllAppData);
             initDeleteBoardNotes();
             initDuplicateBoards();
+            initOpenNotesLists();
             initOrphanMediaCleanup();
         });
 
@@ -1190,7 +1199,21 @@
         // не се дели с речниците на приложението (uni/lang/i18n-*.json).
         const SET_I18N = {
             bg: {
-                dupBoardsTitle: "Дублирани бордове",
+                                openNotesListsTitle: "Списъци с отворени бележки (open-notes.json)",
+                openNotesListsBtn: "Покажи списъците",
+                openNotesListsLoading: "Четене на open-notes.json от Drive...",
+                openNotesListsNone: "Няма записани списъци с отворени бележки.",
+                openNotesListsCount: "Записани списъци: {count}",
+                openNotesColKey: "Профил / служебно име",
+                openNotesColLabel: "Етикет",
+                openNotesColUpdated: "Записан",
+                openNotesColNotes: "Бележки",
+                openNotesProfilePrefix: "профил: ",
+                openNotesDeleteConfirm: "Да се изтрие ли списъкът „{name}“? Отворените бележки на това устройство/профил няма да се възстановяват от Drive.",
+                openNotesDeleting: "Изтриване на списъка „{name}“...",
+                openNotesDeleted: "Списъкът „{name}“ е изтрит.",
+                openNotesListsError: "Грешка при работа с open-notes.json: {error}",
+dupBoardsTitle: "Дублирани бордове",
                 dupBoardsBtn: "Дублирани бордове",
                 dupBoardsScanning: "Търсене на board.txt в работната папка „{folder}“...",
                 dupBoardsReading: "Прочетени {done} от {total} board.txt...",
@@ -1305,7 +1328,21 @@
                 cloudSaveError: "Грешка при запис в облака: {error}"
             },
             en: {
-                dupBoardsTitle: "Duplicate boards",
+                                openNotesListsTitle: "Open-notes lists (open-notes.json)",
+                openNotesListsBtn: "Show the lists",
+                openNotesListsLoading: "Reading open-notes.json from Drive...",
+                openNotesListsNone: "There are no saved open-notes lists.",
+                openNotesListsCount: "Saved lists: {count}",
+                openNotesColKey: "Profile / service name",
+                openNotesColLabel: "Label",
+                openNotesColUpdated: "Saved",
+                openNotesColNotes: "Notes",
+                openNotesProfilePrefix: "profile: ",
+                openNotesDeleteConfirm: "Delete the list \"{name}\"? The open notes of this device/profile will no longer be restored from Drive.",
+                openNotesDeleting: "Deleting the list \"{name}\"...",
+                openNotesDeleted: "The list \"{name}\" has been deleted.",
+                openNotesListsError: "Error working with open-notes.json: {error}",
+dupBoardsTitle: "Duplicate boards",
                 dupBoardsBtn: "Duplicate boards",
                 dupBoardsScanning: "Searching the working folder \"{folder}\" for board.txt...",
                 dupBoardsReading: "Read {done} of {total} board.txt...",
@@ -1668,6 +1705,127 @@
                 } catch (e) {
                     console.warn('Duplicate boards scan failed:', e);
                     setStatus(e && e.message ? e.message : String(e), 'error');
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+        }
+
+
+        // --- Списъци с отворени бележки (open-notes.json) -------------------------------------
+        // Подредбата на лентата се записва с дискетата в open-notes.json (AppSettings в
+        // appDataFolder), по профил (profile:<име>) или служебен номер на устройството.
+        // Тук списъците се показват и излишните (напр. от изчистена памет на браузъра) се трият:
+        // триенето маха само ключа от файла, файлът първо се чете наново, за да не се загубят
+        // списъците на другите устройства.
+        async function readOpenNotesFile() {
+            const dir = await findInAppDataInternal('AppSettings');
+            if (!dir) return { status: 'missing' };
+            const fid = await findInAppDataInternal('open-notes.json', dir);
+            if (!fid) return { status: 'missing' };
+            const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fid}?alt=media`);
+            if (!res.ok) throw new Error(await driveErrorText(res));
+            let data;
+            try { data = JSON.parse(await res.text()); } catch (e) { throw new Error(st('dupBoardsReasonJson')); }
+            if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(st('dupBoardsReasonJson'));
+            if (!data.devices || typeof data.devices !== 'object' || Array.isArray(data.devices)) data.devices = {};
+            return { status: 'ok', data, fileId: fid };
+        }
+
+        function openNotesKeyName(key) {
+            return key.startsWith('profile:') ? st('openNotesProfilePrefix') + key.slice(8) : key;
+        }
+
+        function initOpenNotesLists() {
+            const btn = document.getElementById('open-notes-btn');
+            const status = document.getElementById('open-notes-status');
+            const box = document.getElementById('open-notes-result');
+            if (!btn) return;
+            const setStatus = (text, kind = '') => {
+                status.textContent = text;
+                status.classList.toggle('error', kind === 'error');
+                status.classList.toggle('clean', kind === 'clean');
+            };
+            const render = (devices) => {
+                box.textContent = '';
+                const keys = Object.keys(devices).sort((a, b) =>
+                    String((devices[b] || {}).updated || '').localeCompare(String((devices[a] || {}).updated || '')));
+                if (!keys.length) { setStatus(st('openNotesListsNone'), 'clean'); return; }
+                setStatus(st('openNotesListsCount', { count: keys.length }));
+                const wrap = document.createElement('div');
+                wrap.className = 'dup-boards-wrap';
+                const table = document.createElement('table');
+                table.className = 'dup-boards-table';
+                const thead = document.createElement('thead');
+                const hrow = document.createElement('tr');
+                ['openNotesColKey', 'openNotesColLabel', 'openNotesColUpdated', 'openNotesColNotes', ''].forEach(k => {
+                    const th = document.createElement('th');
+                    th.textContent = k ? st(k) : '';
+                    hrow.appendChild(th);
+                });
+                thead.appendChild(hrow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                keys.forEach(key => {
+                    const entry = devices[key] || {};
+                    const tr = document.createElement('tr');
+                    const keyCell = document.createElement('td');
+                    keyCell.className = 'mono';
+                    keyCell.textContent = openNotesKeyName(key);
+                    const labelCell = document.createElement('td');
+                    labelCell.textContent = entry.label || '—';
+                    const updCell = document.createElement('td');
+                    updCell.textContent = formatDriveTime(entry.updated);
+                    const countCell = document.createElement('td');
+                    countCell.textContent = Array.isArray(entry.notes) ? entry.notes.length : 0;
+                    const delCell = document.createElement('td');
+                    const del = document.createElement('button');
+                    del.type = 'button';
+                    del.className = 'board-notes-btn board-notes-danger';
+                    del.textContent = st('orphanDelete');
+                    del.addEventListener('click', async () => {
+                        const name = openNotesKeyName(key);
+                        if (!confirm(st('openNotesDeleteConfirm', { name }))) return;
+                        del.disabled = true;
+                        setStatus(st('openNotesDeleting', { name }));
+                        try {
+                            const fresh = await readOpenNotesFile();
+                            if (fresh.status !== 'ok') { render({}); return; }
+                            delete fresh.data.devices[key];
+                            const res = await driveFetch(
+                                `https://www.googleapis.com/upload/drive/v3/files/${fresh.fileId}?uploadType=media`,
+                                { method: 'PATCH', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(fresh.data, null, 2) });
+                            if (!res.ok) throw new Error(await driveErrorText(res));
+                            render(fresh.data.devices);
+                            setStatus(st('openNotesDeleted', { name }), 'clean');
+                        } catch (e) {
+                            console.warn('Open-notes list delete failed:', e);
+                            setStatus(st('openNotesListsError', { error: e && e.message ? e.message : e }), 'error');
+                            del.disabled = false;
+                        }
+                    });
+                    delCell.appendChild(del);
+                    tr.append(keyCell, labelCell, updCell, countCell, delCell);
+                    tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                wrap.appendChild(table);
+                box.appendChild(wrap);
+            };
+            btn.addEventListener('click', async () => {
+                if (btn.disabled) return;
+                btn.disabled = true;
+                box.textContent = '';
+                try {
+                    await loadSetI18n();
+                    const stored = sessionStorage.getItem('google_auth_token') || localStorage.getItem('google_auth_token');
+                    if (!stored) { setStatus(st('dupBoardsNoAuth'), 'error'); return; }
+                    setStatus(st('openNotesListsLoading'));
+                    const res = await readOpenNotesFile();
+                    render(res.status === 'ok' ? res.data.devices : {});
+                } catch (e) {
+                    console.warn('Open-notes lists load failed:', e);
+                    setStatus(st('openNotesListsError', { error: e && e.message ? e.message : e }), 'error');
                 } finally {
                     btn.disabled = false;
                 }

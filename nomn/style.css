@@ -2862,8 +2862,9 @@ code {
     /* Padding */
     position: fixed;
     /* Sit on top of the screen */
-    z-index: 1001;
-    /* Add a z-index if needed */
+    /* Над прозорците на бележките (10001) и лентата: иначе съобщението при отворени бележки
+       остава зад тях и натискане като дискетата изглежда без ефект (b5.249). */
+    z-index: 10200;
     left: 50%;
     /* Center the snackbar */
     bottom: 0;

@@ -7532,12 +7532,12 @@ function clearUndoToast() {
     if (btn) btn.remove();
 }
 
-function showToast(message, duration = 10000) {
-    if (isToastHidden) return;
+function showToast(message, duration = 10000, force = false) {
+    if (isToastHidden && !force) return;
     if (isShowingToast) {
         hideToast();
         // Short delay to allow the hide animation to finish before showing the new one
-        setTimeout(() => showToast(message, duration), 300);
+        setTimeout(() => showToast(message, duration, force), 300);
         return;
     }
     isShowingToast = true;
@@ -13321,16 +13321,36 @@ function clearOpenNoteSingleRecord() {
 // Собственикът (30.12.2026): подредбата на лентата се записва в Google Drive, по устройства, с
 // бутон дискета в лентата - запис САМО при натискане, не при всяко отваряне/затваряне. Записът е
 // собствен файл open-notes.json в същата папка като settings.json/dictionary.json (AppSettings в
-// appDataFolder), независим от записването на настройките. Вътре: {version, devices:{<id на
-// устройството>:{label, updated, notes:[{id,gdid}]}}} - всяко устройство пише само своя ключ, за да
-// не си презаписват подредбата телефонът, таблетът и лаптопът. При зареждане се възстановява
-// записаната подредба на ТОВА устройство; ако няма такава (или няма връзка), важи досегашният
-// локален списък.
+// appDataFolder), независим от записването на настройките. Вътре: {version, devices:{<ключ>:
+// {label, updated, notes:[{id,gdid}]}}} - всеки пише само своя ключ, за да не си презаписват
+// подредбата телефонът, таблетът и лаптопът. Ключът е името на профила от Настройки
+// (profile:<име>, b5.250): профилът пътува със settings.json в Drive, значи след изчистване на
+// паметта на браузъра изборът на същия профил връща и подредбата. Без именуван профил (липсва
+// или е Default - общото име на всички) ключът е постоянният случаен номер на устройството.
+// При зареждане се възстановява записаната подредба на този ключ; ако няма такава (или няма
+// връзка), важи досегашният локален списък.
 const OPEN_NOTES_DRIVE_FILE = 'open-notes.json';
 const CX_DEVICE_ID_STORE = 'cx_device_id';
 
 /** Постоянният номер на това устройство/браузър. Генерира се веднъж и се пази в localStorage;
  *  той е ключът на записа в Drive, значи изчистване на паметта на браузъра прави „ново устройство". */
+/** Името на профила от Настройки (localStorage deviceName; в settings.json в Drive настройките
+ *  са под това име, списъкът с профили се чете оттам). Празно при липса или Default: Default е
+ *  общото име на всяко устройство без именуван профил, значи не различава устройства. */
+function cxOpenNotesProfileName() {
+    try {
+        const name = (localStorage.getItem('deviceName') || '').trim();
+        return (name && name !== 'Default') ? name : '';
+    } catch (e) { return ''; }
+}
+
+/** Ключът на подредбата в open-notes.json: профилът, когато има именуван, иначе номерът на
+ *  устройството. Префиксът profile: пази имената далеч от случайните номера. */
+function cxOpenNotesKey() {
+    const profile = cxOpenNotesProfileName();
+    return profile ? 'profile:' + profile : cxDeviceId();
+}
+
 function cxDeviceId() {
     try {
         let id = localStorage.getItem(CX_DEVICE_ID_STORE);
@@ -13367,7 +13387,21 @@ async function loadOpenNotesFromGDrive() {
     try {
         const res = await readOpenNotesDriveFile();
         if (res.status !== 'ok') return null;
-        const mine = res.data.devices[cxDeviceId()];
+        const key = cxOpenNotesKey();
+        let mine = res.data.devices[key];
+        if ((!mine || !Array.isArray(mine.notes)) && key !== cxDeviceId()) {
+            // Съвместимост (b5.250): подредба, записана преди профилът да стане ключ, стои под
+            // случайния номер на това устройство. Приема се и се пренася под профила на заден
+            // план, за да оцелее и след изчистване на паметта на браузъра.
+            const legacy = res.data.devices[cxDeviceId()];
+            if (legacy && Array.isArray(legacy.notes)) {
+                mine = legacy;
+                res.data.devices[key] = legacy;
+                delete res.data.devices[cxDeviceId()];
+                updateGDriveFile(res.fileId, JSON.stringify(res.data, null, 2))
+                    .catch(e => console.warn('open-notes profile migration failed:', e));
+            }
+        }
         if (!mine || !Array.isArray(mine.notes)) return null;
         return mine.notes.map(entry => ({
             id: (entry && entry.id !== undefined && entry.id !== null) ? String(entry.id) : '',
@@ -13383,34 +13417,45 @@ async function loadOpenNotesFromGDrive() {
  *  като подредба на това устройство. Другите устройства в файла се пазят - файлът първо се чете. */
 async function saveOpenNotesBarToGDrive(btn) {
     if (btn && btn.dataset.saving === '1') return;
-    if (isOffline || navigator.onLine === false) { showToast(_('openNotesNoConnection'), 6000); return; }
+    if (isOffline || navigator.onLine === false) { showToast(_('openNotesNoConnection'), 6000, true); return; }
     const ordered = orderOpenNoteWindows(getOpenNoteWindows());
     const notes = ordered.map(win => ({
         id: (win.body.dataset.id || '').toString(),
         gdid: (win.body.dataset.gdid || '').toString()
     })).filter(entry => entry.id || entry.gdid);
     if (btn) btn.dataset.saving = '1';
+    showToast(_('openNotesSaving'), 10000, true);
     try {
         const res = await readOpenNotesDriveFile();
-        if (res.status === 'error') { showToast(_('openNotesSaveFailed'), 6000); return; }
+        if (res.status === 'error') { showToast(_('openNotesSaveFailed'), 6000, true); return; }
         const data = (res.status === 'ok') ? res.data : { version: 1, devices: {} };
         data.version = 1;
-        data.devices[cxDeviceId()] = {
-            label: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
+        const key = cxOpenNotesKey();
+        data.devices[key] = {
+            label: cxOpenNotesProfileName()
+                || (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
             updated: new Date().toISOString(),
             notes
         };
+        // Старият запис под случайния номер на това устройство вече е пренесен под профила.
+        if (key !== cxDeviceId()) delete data.devices[cxDeviceId()];
         const content = JSON.stringify(data, null, 2);
         const ok = (res.status === 'ok')
             ? await updateGDriveFile(res.fileId, content)
             : !!(await createGDriveFile(res.folderId, OPEN_NOTES_DRIVE_FILE, content));
-        if (!ok) { showToast(_('openNotesSaveFailed'), 6000); return; }
+        if (!ok) { showToast(_('openNotesSaveFailed'), 6000, true); return; }
         // Същата подредба и в локалната памет: при следващ старт без връзка се връща тя.
         saveOpenNotesLocalList(ordered);
-        showToast(_('openNotesSaved'), 3000);
+        // Без именуван профил подредбата е под служебния номер на устройството (b5.251):
+        // казва се заедно с резултата, в едно съобщение, за да не се загуби едното зад другото.
+        if (!cxOpenNotesProfileName()) {
+            showToast(_('openNotesSaved') + '. ' + _('openNotesNoProfile'), 8000, true);
+        } else {
+            showToast(_('openNotesSaved'), 4000, true);
+        }
     } catch (e) {
         console.warn('saveOpenNotesBarToGDrive error:', e);
-        showToast(_('openNotesSaveFailed'), 6000);
+        showToast(_('openNotesSaveFailed'), 6000, true);
     } finally {
         if (btn) delete btn.dataset.saving;
     }
@@ -13464,7 +13509,7 @@ function openRestoredNoteEntries(entries) {
     try {
         entries.forEach(entry => {
             const note = allNotesData.find(n => n && ((entry.gdid && String(n.gdid) === entry.gdid) || (entry.id && String(n.id) === entry.id)));
-            if (!note) return; // бележката вече я няма (изтрита в другия раздел/устройство) - прескача се
+            if (!note || note.status === 1) return; // бележката вече я няма или е в кошчето - прескача се
             // Вече отворена бележка не се отваря втори път: списъкът не бива да прави дублиран прозорец.
             if (findNoteWindow(note.id, note.gdid)) return;
             // Точно пътят на камбанката на календара: клик по картата на борда, ако я има, иначе showModal.
@@ -23677,6 +23722,12 @@ async function createSettingsUI(boardsData, boardParseError) {
         deviceNameSelect.addEventListener('change', async () => {
             localStorage.setItem('deviceName', deviceNameSelect.value);
             await loadSettingsFromGDrive(false);
+            // Подредбата на отворените бележки е под името на профила (b5.250): след изчистване
+            // на паметта на браузъра изборът на профила връща и нея, ако още нищо не е отворено.
+            if (!isSingleNoteMode() && !getOpenNoteWindows().length && !isOffline && navigator.onLine !== false) {
+                const entries = await loadOpenNotesFromGDrive();
+                if (entries && entries.length && !getOpenNoteWindows().length) openRestoredNoteEntries(entries);
+            }
         });
     }
     if (addDeviceBtn) {
