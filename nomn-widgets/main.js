@@ -41695,8 +41695,42 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         const editing = win.body && win.body.dataset.cxWidgetEditing === 'true';
         btn.title = editing ? _('widgetCancelEdit')
             : (win._cxWidgetShowText ? _('widgetShowHtml') : _('widgetShowTextInBoard'));
+        // Влачене за 🧩 знака: widget без хедър („Скрий бутоните“) няма за какво
+        // друго да се дърпа. Кратко докосване превключва както досега, влачене
+        // мести прозореца; мястото се брои за промяна при затваряне.
+        btn.style.touchAction = 'none';
+        btn.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            const box = win.box;
+            if (!box || (win.body && win.body.dataset.isExpanded === 'true')) return;
+            const startX = e.clientX, startY = e.clientY;
+            const rect = box.getBoundingClientRect();
+            const baseLeft = parseFloat(box.style.left) || rect.left;
+            const baseTop = parseFloat(box.style.top) || rect.top;
+            let dragged = false;
+            const onMove = (ev) => {
+                const dx = ev.clientX - startX, dy = ev.clientY - startY;
+                if (!dragged && Math.hypot(dx, dy) < 6) return;
+                dragged = true;
+                box.style.left = Math.max(0, Math.min(window.innerWidth - 60, baseLeft + dx)) + 'px';
+                box.style.top = Math.max(0, Math.min(window.innerHeight - 40, baseTop + dy)) + 'px';
+            };
+            const onUp = () => {
+                document.removeEventListener('pointermove', onMove, true);
+                document.removeEventListener('pointerup', onUp, true);
+                document.removeEventListener('pointercancel', onUp, true);
+                if (dragged) {
+                    win._cxWidgetDraggedAt = Date.now();
+                    if (typeof activateNoteWindow === 'function') activateNoteWindow(win, true);
+                }
+            };
+            document.addEventListener('pointermove', onMove, true);
+            document.addEventListener('pointerup', onUp, true);
+            document.addEventListener('pointercancel', onUp, true);
+        });
         btn.onclick = (e) => {
             e.stopPropagation();
+            if (win._cxWidgetDraggedAt && Date.now() - win._cxWidgetDraggedAt < 350) return;
             if (win.body && win.body.dataset.cxWidgetEditing === 'true') {
                 rerenderNote(note, win);
                 return;
