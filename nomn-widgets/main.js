@@ -41902,8 +41902,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             // Записва се само widget частта; notetxt (името/текстът) не се пипа.
             const before = {
                 widget: note.widget, datemod: note.datemod, version: note.version,
-                uiState: note.uiState
+                uiState: note.uiState, color: note.color
             };
+            // Цветът на бележката, избран от палитрата по време на редакцията,
+            // се записва заедно с widget-а, както при обикновения запис.
+            if (win.body && typeof getModalColorValue === 'function') {
+                note.color = getModalColorValue(win.body, note.color);
+            }
             // Както при обикновения запис: разпъването на цял екран, собственият
             // размер и мястото на прозореца се записват в uiState, за да се
             // отвори бележката следващия път така, както е оставена.
