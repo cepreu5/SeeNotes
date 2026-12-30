@@ -824,5 +824,6 @@
   "widgetBoardShowText": "The text",
   "widgetFormatHtml": "Format",
   "widgetShowTextInBoard": "Show the text",
-  "widgetShowAll": "Show all"
+  "widgetShowAll": "Show all",
+  "widgetShowLibrary": "Widget library"
 }

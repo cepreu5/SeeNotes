@@ -824,5 +824,6 @@
   "widgetBoardShowText": "Текстът",
   "widgetFormatHtml": "Форматирай",
   "widgetShowTextInBoard": "Показване на текста",
-  "widgetShowAll": "Покажи всички"
+  "widgetShowAll": "Покажи всички",
+  "widgetShowLibrary": "Widget библиотека"
 }

@@ -10,10 +10,19 @@
     // при отваряне стават собствени widget-бележки. Нов шаблон се добавя там,
     // без да се пипа кодът.
     let catalog = [];
-    fetch('widgets-catalog.json')
-        .then(r => r.ok ? r.json() : [])
-        .then(list => { catalog = Array.isArray(list) ? list : []; render(); })
-        .catch(() => { catalog = []; });
+    let catalogLoaded = false;
+    // Библиотеката се зарежда само когато отметката „Widget библиотека“ е
+    // включена (по подразбиране е); изключена — файлът изобщо не се тегли.
+    const showLibrary = () => localStorage.getItem('cxWidgetShowLibrary') !== '0';
+    function loadCatalog() {
+        if (catalogLoaded || !showLibrary()) return;
+        catalogLoaded = true;
+        fetch('widgets-catalog.json')
+            .then(r => r.ok ? r.json() : [])
+            .then(list => { catalog = Array.isArray(list) ? list : []; render(); })
+            .catch(() => { catalog = []; catalogLoaded = false; });
+    }
+    loadCatalog();
     function hostApi() { return window.CXNotesWidgetHost || null; }
     function escapeText(s) {
         return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -55,10 +64,12 @@
         // По подразбиране панелът показва само widget-ите извън борд (тези в
         // борд вече се виждат там); „Покажи всички“ ги връща в списъка.
         const showAll = localStorage.getItem('cxWidgetShowAll') === '1';
+        const library = showLibrary();
         const custom = showAll ? allCustom : allCustom.filter(x => !x.inBoard);
         root.innerHTML = `<div class="cxw-head"><div><strong>Widgets</strong><small>${escapeText(t('widgetPanelSubtitle'))}</small></div><button type="button" data-close aria-label="${escapeText(t('widgetClose'))}">×</button></div>
-        <div class="cxw-list">${catalog.map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t(x.nameKey || 'widgetCalculatorName'))}</b><small>${escapeText(t(x.descriptionKey || 'widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
+        <div class="cxw-list">${(library ? catalog : []).map(x => `<article class="cxw-item"><span class="cxw-icon">${x.icon}</span><div><b>${escapeText(t(x.nameKey || 'widgetCalculatorName'))}</b><small>${escapeText(t(x.descriptionKey || 'widgetCalculatorDescription'))}</small></div><button type="button" data-open="${x.id}">${escapeText(t('widgetOpen'))}</button></article>`).join('')}
         ${custom.map(x => `<article class="cxw-item"><span class="cxw-icon">🧩</span><div><b>${escapeText(x.name)}</b><small>${escapeText(itemSubtitle(x))}</small></div><button type="button" data-custom="${escapeText(x.id)}">${escapeText(t('widgetOpen'))}</button><button type="button" data-edit="${escapeText(x.id)}" aria-label="${escapeText(t('widgetEdit'))} ${escapeText(x.name)}">✎</button>${x.inBoard ? '' : `<button type="button" data-board="${escapeText(x.id)}">${escapeText(t('widgetAddToBoard'))}</button>`}<button type="button" data-delete="${escapeText(x.id)}" aria-label="${escapeText(t('widgetDelete'))} ${escapeText(x.name)}">×</button></article>`).join('')}</div>
+        <label class="cxw-show-all"><input type="checkbox" data-show-library ${library ? 'checked' : ''}> ${escapeText(t('widgetShowLibrary'))}</label>
         <label class="cxw-show-all"><input type="checkbox" data-show-all ${showAll ? 'checked' : ''}> ${escapeText(t('widgetShowAll'))}</label>
         <div class="cxw-actions"><button type="button" data-add>＋ ${escapeText(t('widgetAddHtml'))}</button><button type="button" data-help>${escapeText(t('widgetAbout'))}</button></div>
         <p class="cxw-foot">${escapeText(t('widgetPanelFoot'))}</p>`;
@@ -70,6 +81,11 @@
             try { closePanel(); await host.createWidgetNote(); }
             catch (err) { fail(err); }
             finally { render(); }
+        };
+        root.querySelector('[data-show-library]').onchange = (e) => {
+            localStorage.setItem('cxWidgetShowLibrary', e.currentTarget.checked ? '1' : '0');
+            if (e.currentTarget.checked) loadCatalog();
+            render();
         };
         root.querySelector('[data-show-all]').onchange = (e) => {
             localStorage.setItem('cxWidgetShowAll', e.currentTarget.checked ? '1' : '0');
