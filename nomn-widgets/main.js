@@ -41737,7 +41737,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 } catch (e) { return false; }
             })();
             if (!editingHtml && geometryChanged) {
-                if (confirm(_('widgetSaveOnClose'))) {
+                if (confirm(_('confirmSaveChanges'))) {
                     try {
                         const storedUiState = normalizeNoteUiState(note.uiState);
                         const isExpanded = win.body.dataset.isExpanded === 'true';
@@ -41769,7 +41769,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                     win._cxWidgetEditorBoardRadios.text.checked !== ((widgetOf(note) || {}).boardShow === 'text')) ||
                     normalizeHexColor(area.style.color) !== normalizeHexColor((widgetOf(note) || {}).editorColor || '') ||
                     normalizeHexColor(area.style.backgroundColor) !== normalizeHexColor((widgetOf(note) || {}).editorBackground || '');
-                if ((area.value !== initial || hideChanged || geometryChanged) && confirm(_('widgetSaveOnClose'))) {
+                if ((area.value !== initial || hideChanged || geometryChanged) && confirm(_('confirmSaveChanges'))) {
                     if (!(await win._cxWidgetEditorSave())) return;
                 } else {
                     rerenderNote(note, win);
