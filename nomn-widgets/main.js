@@ -41902,7 +41902,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             // Записва се само widget частта; notetxt (името/текстът) не се пипа.
             const before = {
                 widget: note.widget, datemod: note.datemod, version: note.version,
-                uiState: note.uiState, color: note.color
+                uiState: note.uiState, color: note.color,
+                calendarDate: note.calendarDate, timer: note.timer
             };
             // Цветът на бележката, избран от палитрата по време на редакцията,
             // се записва заедно с widget-а, както при обикновения запис.
@@ -41920,12 +41921,24 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 const windowPosition = movedPosition || getValidWindowPosition(storedUiState);
                 const savedSize = editorSize || (!isExpanded && windowPosition && win.body
                     ? getNoteWindowCurrentSize(win.body) : null);
-                note.uiState = {
+                note.uiState = applyNoteCalDraft({
                     ...storedUiState,
                     exp: isExpanded,
                     ...noteUiSizeKey(savedSize),
                     ...noteUiPosKey(windowPosition)
-                };
+                }, win.body ? getModalCalDraft(win.body) : { time: '', repeat: null });
+                // Датата от календара и таймерът, както при обикновения запис.
+                if (win.body && win.body.dataset.calendarDate !== undefined) {
+                    const oldCalendarDate = note.calendarDate || 0;
+                    note.calendarDate = parseInt(win.body.dataset.calendarDate, 10) || 0;
+                    if (typeof automatedTimer !== 'undefined' && automatedTimer) {
+                        if (note.calendarDate > 0) note.timer = note.calendarDate + 33000;
+                        else if (oldCalendarDate > 0 &&
+                            (note.timer === oldCalendarDate || note.timer === oldCalendarDate + 33000)) {
+                            note.timer = 0;
+                        }
+                    }
+                }
                 if (movedPosition && win.body) setNoteWindowBaseGeometry(win.body);
             } catch (e) { console.warn('[Widgets] uiState save', e); }
             const current = widgetOf(note) || {};
