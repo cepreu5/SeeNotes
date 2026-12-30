@@ -141,7 +141,7 @@
         const button = document.createElement('button');
         button.id = 'cx-widget-launcher';
         button.type = 'button';
-        button.textContent = '▦';
+        button.textContent = '🧩';
         button.title = 'Widgets';
         button.setAttribute('aria-label', 'Widgets');
         button.addEventListener('click', () => {

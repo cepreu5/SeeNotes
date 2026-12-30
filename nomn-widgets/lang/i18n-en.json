@@ -824,5 +824,6 @@
   "widgetFormatHtml": "Format",
   "widgetShowTextInBoard": "Show the text",
   "widgetShowAll": "Show all",
-  "widgetShowLibrary": "Widget library"
+  "widgetShowLibrary": "Widget library",
+  "widgetModuleLabel": "Widgets module:"
 }

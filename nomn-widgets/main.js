@@ -41512,6 +41512,36 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
  * през markdown редактора (preEdit/postEdit) HTML-ът би се повредил.
  */
 (function installSeeNotesWidgetHost() {
+    // Модулът не присъства, докато не се включи от Настройки: без отметката
+    // няма бутон, панел и Wrapper-и, а widgets.js изобщо не се зарежда.
+    const widgetsModuleEnabled = localStorage.getItem('cxWidgetsEnabled') === '1';
+    const addWidgetsSettingsRow = () => {
+        const anchor = document.getElementById('hide-assistant');
+        if (!anchor || document.getElementById('widgets-module')) return;
+        const row = document.createElement('div');
+        row.className = 'settings-mobile-row zoom-control-wrapper';
+        row.id = 'widgets-module';
+        row.style.marginTop = '10px';
+        const label = document.createElement('label');
+        label.htmlFor = 'widgets-module-checkbox';
+        label.style.cssText = 'margin-right:10px;flex-basis:265px;flex-shrink:0;text-align:left;';
+        label.textContent = _('widgetModuleLabel');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.id = 'widgets-module-checkbox';
+        checkbox.className = 'settings-checkbox';
+        checkbox.checked = widgetsModuleEnabled;
+        checkbox.addEventListener('change', () => {
+            localStorage.setItem('cxWidgetsEnabled', checkbox.checked ? '1' : '0');
+            location.reload();
+        });
+        row.append(label, checkbox);
+        anchor.after(row);
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', addWidgetsSettingsRow, { once: true });
+    } else addWidgetsSettingsRow();
+    if (!widgetsModuleEnabled) return;
     const originalRenderNoteWindow = renderNoteWindow;
     const originalEnableNoteEditing = enableNoteEditing;
     const originalApplyFilters = applyFilters;
@@ -42609,4 +42639,8 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             return win;
         }
     });
+    // Панелът се зарежда чак когато модулът е включен от Настройки.
+    const widgetsScript = document.createElement('script');
+    widgetsScript.src = 'widgets.js';
+    document.body.appendChild(widgetsScript);
 })();
