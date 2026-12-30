@@ -17043,12 +17043,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 // While a released selection is held, only the field's own changes (a new popup
                 // opening) may replace it - never a press inside the popup.
                 if (!force && colorTargetReleased && colorTarget && colorTarget.field && colorTarget.field.isConnected) return;
-                let field = typeof getActiveModalEditor === 'function' ? getActiveModalEditor() : null;
-                // HTML редактор на widget: полето за код не е стандартното поле
-                // на бележката, затова се взима направо от прозореца.
-                if (modalBody.dataset && modalBody.dataset.cxWidgetEditing === 'true') {
-                    field = modalBody.querySelector('.cx-widget-code') || field;
-                }
+                const field = typeof getActiveModalEditor === 'function' ? getActiveModalEditor() : null;
                 colorTarget = field ? { field, start: field.selectionStart, end: field.selectionEnd } : null;
             };
             const releaseNativeSelection = () => {
@@ -17083,11 +17078,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 [4, 5].forEach(type => {
                     const grid = textGrids[type];
                     if (!grid) return;
-                    let current = field ? getNoteEditColorAt(field, type, t ? t.start : undefined, t ? t.end : undefined) : null;
-                    if (field && field.dataset && field.dataset.cxWidgetEditor === '1') {
-                        const hex = normalizeHexColor(type === 4 ? field.style.color : field.style.backgroundColor);
-                        current = /^#[0-9A-F]{6}$/.test(hex) ? hexToColorInt(hex) : null;
-                    }
+                    const current = field ? getNoteEditColorAt(field, type, t ? t.start : undefined, t ? t.end : undefined) : null;
                     let found = false;
                     grid.querySelectorAll('[data-color-int]').forEach(sw => {
                         const on = current !== null && Number(sw.dataset.colorInt) === current;
@@ -17123,16 +17114,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (!keepTarget || !colorTarget) snapColorTarget();
                 const t = colorTarget;
                 if (!t || !t.field || !t.field.isConnected) return;
-                // HTML редактор на widget: цветът на текста и фонът на текста
-                // важат за самото поле, само докато се редактира, и не се записват.
-                if (t.field.dataset && t.field.dataset.cxWidgetEditor === '1') {
-                    const hex = (colorInt === null || colorInt === undefined)
-                        ? '' : normalizeHexColor(colorIntToHex(colorInt));
-                    if (type === 4) t.field.style.color = hex;
-                    else t.field.style.backgroundColor = hex;
-                    refreshTextColorMarks();
-                    return;
-                }
                 applyNoteEditColor(t.field, type, colorInt, t.start, t.end);
                 // applyNoteEditColor puts the selection back; with a released one that would raise
                 // the native handles over the popup again, so it goes back to the collapsed state.
@@ -17173,13 +17154,9 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const openTextPicker = (anchor, startHex) => {
                     snapColorTarget();
                     const prevField = colorTarget ? colorTarget.field : null;
-                    let prevColor = (prevField && prevField.isConnected)
+                    const prevColor = (prevField && prevField.isConnected)
                         ? getNoteEditColorAt(prevField, type, colorTarget.start, colorTarget.end)
                         : null;
-                    if (prevField && prevField.dataset && prevField.dataset.cxWidgetEditor === '1') {
-                        const hex = normalizeHexColor(type === 4 ? prevField.style.color : prevField.style.backgroundColor);
-                        prevColor = /^#[0-9A-F]{6}$/.test(hex) ? hexToColorInt(hex) : null;
-                    }
                     const refocus = () => {
                         const t = colorTarget;
                         if (t && t.field && t.field.isConnected) {
@@ -42434,6 +42411,64 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             }
         });
     }
+
+    // Цветовете на полето за код: палитрата не се пипа. Когато прозорецът е в
+    // HTML редакция, кликовете в секциите „Цвят на текста“ и „Фон на текста“
+    // се прихващат тук, преди палитрата, и оцветяват самото поле за код.
+    document.addEventListener('click', (e) => {
+        const swatch = e.target && e.target.closest
+            ? e.target.closest('.color-swatch, .color-swatch-default, .color-swatch-custom, .color-palette-brush')
+            : null;
+        if (!swatch) return;
+        const box = swatch.closest('.modal-content-box');
+        const body = box ? box.querySelector('[data-cx-widget-editing="true"]') : null;
+        const area = body ? body.querySelector('.cx-widget-code') : null;
+        if (!area) return;
+        const grid = swatch.closest('.color-palette-grid');
+        const labelRow = swatch.closest('.color-palette-label') ? null : swatch.parentElement;
+        const kind = grid ? grid.dataset.kind
+            : (labelRow && labelRow.querySelector('.color-palette-label')
+                ? (swatch.closest('.cxw-manager') ? '' : '') : '');
+        // Четката стои до надписа на секцията; видът ѝ се познава по реда на
+        // секциите в палитрата: текст, фон на текста, фон на бележката.
+        let section = kind;
+        if (!section && swatch.classList.contains('color-palette-brush')) {
+            const palette = swatch.closest('.color-palette, [class*="palette"]') || box;
+            const brushes = Array.from(palette.querySelectorAll('.color-palette-brush'));
+            const idx = brushes.indexOf(swatch);
+            section = idx === 0 ? 'text-color' : (idx === 1 ? 'text-background' : '');
+        }
+        if (section !== 'text-color' && section !== 'text-background') return;
+        e.stopPropagation();
+        e.preventDefault();
+        const apply = (hex) => {
+            if (section === 'text-color') area.style.color = hex || '';
+            else area.style.backgroundColor = hex || '';
+        };
+        if (swatch.classList.contains('color-palette-brush')) {
+            try {
+                const saved = JSON.parse(localStorage.getItem('copiedPaletteColors') || 'null');
+                const value = saved ? (section === 'text-color' ? saved.textColor : saved.textBg) : null;
+                apply(value === null || value === undefined ? '' : normalizeHexColor(colorIntToHex(value)));
+            } catch (err) { /* няма записани цветове */ }
+            return;
+        }
+        if (swatch.classList.contains('color-swatch-custom')
+            || (swatch.classList.contains('color-swatch-default') && swatch.dataset.isCustom === '1')) {
+            const prev = section === 'text-color' ? area.style.color : area.style.backgroundColor;
+            openCustomColorPicker({
+                initialColor: swatch.dataset.customHex || normalizeHexColor(prev)
+                    || (section === 'text-color' ? '#000000' : '#FFFF00'),
+                anchorEl: swatch,
+                onInput: (hex) => { swatch.dataset.customHex = hex; apply(hex); },
+                onApply: (hex) => { swatch.dataset.customHex = hex; apply(hex); area.focus({ preventScroll: true }); },
+                onCancel: () => { apply(prev); area.focus({ preventScroll: true }); }
+            });
+            return;
+        }
+        if (swatch.classList.contains('color-swatch-default')) { apply(''); return; }
+        apply(normalizeHexColor(swatch.dataset.color || ''));
+    }, true);
 
     window.CXNotesWidgetHost = Object.freeze({
         makeDraggable(element, storageKey) {
