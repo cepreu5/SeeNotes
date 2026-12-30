@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect x="8" y="8" width="496" height="496" rx="96" fill="#c68b4e"/>
+  <rect x="8" y="8" width="496" height="496" rx="96" fill="none" stroke="#a96f35" stroke-width="6"/>
+  <g transform="rotate(2 300 300)">
+    <rect x="170" y="170" width="280" height="280" fill="#f48fb1"/>
+    <rect x="170" y="170" width="280" height="52" fill="#ec6f9c"/>
+  </g>
+  <g transform="rotate(-3 230 240)">
+    <rect x="80" y="100" width="300" height="300" fill="#ffee58"/>
+    <rect x="80" y="100" width="300" height="56" fill="#fdd835"/>
+    <text x="230" y="330" font-family="Comic Sans MS, Segoe Print, cursive" font-size="150" font-weight="bold" fill="#1a1a2e" text-anchor="middle">CX</text>
+  </g>
+</svg>
