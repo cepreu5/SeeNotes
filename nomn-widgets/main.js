@@ -17078,7 +17078,11 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 [4, 5].forEach(type => {
                     const grid = textGrids[type];
                     if (!grid) return;
-                    const current = field ? getNoteEditColorAt(field, type, t ? t.start : undefined, t ? t.end : undefined) : null;
+                    let current = field ? getNoteEditColorAt(field, type, t ? t.start : undefined, t ? t.end : undefined) : null;
+                    if (field && field.dataset && field.dataset.cxWidgetEditor === '1') {
+                        const hex = normalizeHexColor(type === 4 ? field.style.color : field.style.backgroundColor);
+                        current = /^#[0-9A-F]{6}$/.test(hex) ? hexToColorInt(hex) : null;
+                    }
                     let found = false;
                     grid.querySelectorAll('[data-color-int]').forEach(sw => {
                         const on = current !== null && Number(sw.dataset.colorInt) === current;
@@ -17114,6 +17118,16 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 if (!keepTarget || !colorTarget) snapColorTarget();
                 const t = colorTarget;
                 if (!t || !t.field || !t.field.isConnected) return;
+                // HTML редактор на widget: цветът на текста и фонът на текста
+                // важат за самото поле, само докато се редактира, и не се записват.
+                if (t.field.dataset && t.field.dataset.cxWidgetEditor === '1') {
+                    const hex = (colorInt === null || colorInt === undefined)
+                        ? '' : normalizeHexColor(colorIntToHex(colorInt));
+                    if (type === 4) t.field.style.color = hex;
+                    else t.field.style.backgroundColor = hex;
+                    refreshTextColorMarks();
+                    return;
+                }
                 applyNoteEditColor(t.field, type, colorInt, t.start, t.end);
                 // applyNoteEditColor puts the selection back; with a released one that would raise
                 // the native handles over the popup again, so it goes back to the collapsed state.
@@ -17154,9 +17168,13 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const openTextPicker = (anchor, startHex) => {
                     snapColorTarget();
                     const prevField = colorTarget ? colorTarget.field : null;
-                    const prevColor = (prevField && prevField.isConnected)
+                    let prevColor = (prevField && prevField.isConnected)
                         ? getNoteEditColorAt(prevField, type, colorTarget.start, colorTarget.end)
                         : null;
+                    if (prevField && prevField.dataset && prevField.dataset.cxWidgetEditor === '1') {
+                        const hex = normalizeHexColor(type === 4 ? prevField.style.color : prevField.style.backgroundColor);
+                        prevColor = /^#[0-9A-F]{6}$/.test(hex) ? hexToColorInt(hex) : null;
+                    }
                     const refocus = () => {
                         const t = colorTarget;
                         if (t && t.field && t.field.isConnected) {
@@ -41840,6 +41858,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         htmlLabel.textContent = _('widgetHtmlLabel');
         const area = document.createElement('textarea');
         area.className = 'cx-widget-code';
+        area.dataset.cxWidgetEditor = '1';
         area.spellcheck = false;
         area.value = String((widgetOf(note) || {}).html || defaultWidgetHtml());
         htmlLabel.appendChild(area);
