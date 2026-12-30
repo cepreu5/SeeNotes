@@ -41723,6 +41723,43 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             if (!editingHtml && editingText) return; // текстова редакция: старият път
             e.stopPropagation();
             e.preventDefault();
+            // Размерът, мястото и разпъването на прозореца също са промени:
+            // сравняват се със записаното в uiState, както при обикновения запис.
+            const geometryChanged = (() => {
+                try {
+                    if (!win.body) return false;
+                    const stored = normalizeNoteUiState(note.uiState);
+                    const isExpanded = win.body.dataset.isExpanded === 'true';
+                    if (isExpanded !== getNoteExpanded(stored)) return true;
+                    const editorSize = getModalEditorSize(win.body);
+                    if (JSON.stringify(editorSize) !== JSON.stringify(getValidEditorSize(stored))) return true;
+                    return !!getMovedNoteWindowPosition(win.body);
+                } catch (e) { return false; }
+            })();
+            if (!editingHtml && geometryChanged) {
+                if (confirm(_('widgetSaveOnClose'))) {
+                    try {
+                        const storedUiState = normalizeNoteUiState(note.uiState);
+                        const isExpanded = win.body.dataset.isExpanded === 'true';
+                        const movedPosition = getMovedNoteWindowPosition(win.body);
+                        const editorSize = getModalEditorSize(win.body);
+                        const windowPosition = movedPosition || getValidWindowPosition(storedUiState);
+                        const savedSize = editorSize || (!isExpanded && windowPosition
+                            ? getNoteWindowCurrentSize(win.body) : null);
+                        note.uiState = {
+                            ...storedUiState,
+                            exp: isExpanded,
+                            ...noteUiSizeKey(savedSize),
+                            ...noteUiPosKey(windowPosition)
+                        };
+                        if (movedPosition) setNoteWindowBaseGeometry(win.body);
+                        note.datemod = Date.now();
+                        note.version = (Number(note.version) || 0) + 1;
+                        await writeNoteToSources(note, win.body);
+                        showToast(_('widgetSaved'));
+                    } catch (err) { console.warn('[Widgets] geometry save', err); }
+                }
+            }
             if (editingHtml && win._cxWidgetEditorSave && win._cxWidgetEditorArea) {
                 const area = win._cxWidgetEditorArea;
                 const initial = String((widgetOf(note) || {}).html || defaultWidgetHtml());
@@ -41732,7 +41769,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                     win._cxWidgetEditorBoardRadios.text.checked !== ((widgetOf(note) || {}).boardShow === 'text')) ||
                     normalizeHexColor(area.style.color) !== normalizeHexColor((widgetOf(note) || {}).editorColor || '') ||
                     normalizeHexColor(area.style.backgroundColor) !== normalizeHexColor((widgetOf(note) || {}).editorBackground || '');
-                if ((area.value !== initial || hideChanged) && confirm(_('widgetSaveOnClose'))) {
+                if ((area.value !== initial || hideChanged || geometryChanged) && confirm(_('widgetSaveOnClose'))) {
                     if (!(await win._cxWidgetEditorSave())) return;
                 } else {
                     rerenderNote(note, win);
