@@ -7641,7 +7641,7 @@ header.title-hidden>div:first-child {
     height: 28px; min-width: 28px;
     background: transparent; box-shadow: none; border: none;
 }
-.cxw-item button[data-board] { padding: 7px 9px; font-size: 12px; white-space: nowrap; }
+.cxw-item button.cxw-icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; }
 
 /* Стрелката за скрол на хедъра се показва чак когато е центрирана,
    за да не премигва първо по-нагоре. */
