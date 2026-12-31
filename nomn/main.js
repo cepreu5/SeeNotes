@@ -4234,6 +4234,7 @@ async function authCallback(tokenResponse) {
         const tokenWithTimestamp = { ...tokenResponse, issued_at: Date.now() };
         const rememberMeEl = document.getElementById('rememberMe');
         const rememberMe = rememberMeEl ? rememberMeEl.checked : (localStorage.getItem('rememberMe') !== 'false');
+        localStorage.setItem('rememberMe', String(rememberMe));
         storeAuthToken(tokenWithTimestamp, rememberMe);
         try {
             console.log('Fetching user info...');
@@ -4335,6 +4336,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
         rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
+        rememberMeCheckbox.addEventListener('change', () => { rememberMeCheckbox.dataset.userTouched = '1'; });
     }
     const kbFabButton = document.getElementById('kb-fab');
     if (kbFabButton) {
@@ -9327,8 +9329,11 @@ async function initLoginPage() {
     }
     const rememberMeCheckbox = document.getElementById('rememberMe');
     if (rememberMeCheckbox) {
-        rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
+        if (!rememberMeCheckbox.dataset.userTouched) {
+            rememberMeCheckbox.checked = localStorage.getItem('rememberMe') !== 'false';
+        }
         rememberMeCheckbox.onchange = () => {
+            rememberMeCheckbox.dataset.userTouched = '1';
             localStorage.setItem('rememberMe', rememberMeCheckbox.checked);
         };
     }
@@ -23240,7 +23245,7 @@ const appSettingsKeys = [
     'useGoogleDb', 'updateGDrive', 'useIndexedDb', 'useLocalDb', 'updateLocalFolder', 'useArhDb',
     'forceGDriveRead', 'checkEmptyBoards', 'mdBold', 'mdItalic', 'mdStrike', 'mdUnderline', 'mdClear', 'mdBullet',
     'sortCriteria', 'sortInReverse', 'sortRemindersTop', 'maxSavedSearches',
-    'folderId', 'language', 'rememberMe',
+    'folderId', 'language',
     'showBoardAll', 'showPhotosBoard', 'showVideosBoard', 'showSoundsBoard', 'showOtherBoard', 'showBoardRemind', 'showExpiredBoard',
     'enableNoteSorting', 'guide', 'showAdvancedSettings', 'promoImageIndex', 'urlToken',
     'gdrive_folder_names', 'deviceName',
@@ -23805,7 +23810,7 @@ async function loadSettingsFromGDrive(silent = false) {
                 localStorage.setItem('language', pendingLang);
                 currentLang = pendingLang;
             }
-            const preservedKeys = ['useGoogleDb', 'useLocalDb', 'useArhDb', 'useIndexedDb', 'active_folder_name', 'gdrive_folder_names', 'gdrive_multinotes_data_id', 'folderId', 'deviceName', 'savedSearches'];
+            const preservedKeys = ['useGoogleDb', 'useLocalDb', 'useArhDb', 'useIndexedDb', 'active_folder_name', 'gdrive_folder_names', 'gdrive_multinotes_data_id', 'folderId', 'deviceName', 'savedSearches', 'rememberMe'];
             if (window.hasUrlLanguage || pendingLang) preservedKeys.push('language');
             // Ключове, сменени от Настройки и още не записани в профила: профилът не ги презаписва,
             // иначе изключен борд се връща в менюто при следващия старт.
