@@ -13772,6 +13772,8 @@ function showNoteWindow(win) {
     if (!win || !win.hidden) return;
     win.hidden = false;
     win.el.classList.remove('note-window-hidden');
+    // Скрита бележка се показва пак: GIF анимациите (loop=1) тръгват отначало.
+    restartGifImagesIn(win.el);
     if (activeNoteWindow === win && win.open) setExpandedModalFloatingControls(win.body.dataset.isExpanded === 'true');
 }
 
@@ -27681,6 +27683,65 @@ function inlineImageFileBlobUrl(fileId) {
     return entry;
 }
 
+// GIF с loop=1 се изпълнява веднъж и браузърът пази последния кадър за същия адрес:
+// при повторно отваряне на бележката новият <img> със същия src не тръгва отначало.
+// Затова вече игран GIF в отворена бележка се презарежда през нов blob адрес от същия
+// файл (fetch на blob: адрес чете от паметта, на https адрес - обикновено от HTTP кеша,
+// без ново питане на Drive). Първото показване не се пипа - анимацията тръгва сама.
+const gifPlayedSrcs = new Set();
+
+function isGifFileName(fileName) {
+    return /\.gif$/i.test(String(fileName || ''));
+}
+
+/** Рестартира анимацията на един GIF <img> от първия кадър. */
+async function restartGifImage(img) {
+    if (!img || img.dataset.nmGifRestarting === 'true') return;
+    const src = img.currentSrc || img.src;
+    if (!src) return;
+    img.dataset.nmGifRestarting = 'true';
+    try {
+        const resp = await fetch(src);
+        if (!resp.ok) throw new Error('gif reload ' + resp.status);
+        const blob = await resp.blob();
+        if (!img.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        const prev = img.dataset.nmGifUrl;
+        img.dataset.nmGifUrl = url;
+        img.src = url;
+        // Старият собствен blob адрес се пуска чак след смяната; оригиналният адрес от
+        // кешовете на картинките не се отменя - той е споделен с други карти/плочки.
+        if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1000);
+    } catch (e) {
+        // fetch не мина (напр. CORS на thumbnail адреса): нов адрес с параметър пак
+        // кара браузъра да зареди картинката отначало.
+        if (/^https?:/i.test(src)) {
+            img.src = src + (src.includes('?') ? '&' : '?') + 'nmr=' + Date.now();
+        }
+    } finally {
+        delete img.dataset.nmGifRestarting;
+    }
+}
+
+/**
+ * Бележи GIF картинка и я рестартира, ако адресът ѝ вече е игран в тази сесия и
+ * картинката е в отворена бележка (на борда не се рестартира при всеки рендер).
+ */
+function markGifImage(img, fileName, src, inNote) {
+    if (!img || !isGifFileName(fileName)) return;
+    img.dataset.nmGif = '1';
+    const key = String(src || '');
+    const seen = gifPlayedSrcs.has(key);
+    gifPlayedSrcs.add(key);
+    if (seen && inNote) restartGifImage(img);
+}
+
+/** Рестартира всички белязани GIF картинки в елемент - при показване на скрита бележка. */
+function restartGifImagesIn(rootEl) {
+    if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+    rootEl.querySelectorAll('img[data-nm-gif="1"]').forEach(restartGifImage);
+}
+
 /** Рамката показва името и защо я няма - бележката трябва да покаже, че там е имало снимка. */
 function markInlineImageUnavailable(box, state) {
     if (!box || box.dataset.nmState === 'ready') return;
@@ -27918,6 +27979,8 @@ function hydrateInlineImages(rootEl) {
         });
         img.src = src;
         box.appendChild(img);
+        // Вграден GIF в отворена бележка тръгва отначало при всяко отваряне (loop=1).
+        markGifImage(img, fileName, src, !nmInlineOnBoard(box));
         return true;
     };
     for (const box of boxes) {
@@ -28000,6 +28063,7 @@ async function fillAttachmentThumb(photoEl, tile, fileName, attachment) {
         pendingImg.addEventListener('error', () => dropAttachmentThumb(photoEl, tile, 'unavailable'));
         pendingImg.src = pendingSrc;
         photoEl.appendChild(pendingImg);
+        markGifImage(pendingImg, fileName, pendingSrc, true);
         return;
     }
     // Запис с id в Drive не се търси по име (търсенето изостава след качване), а снимка от тази
@@ -28040,6 +28104,8 @@ async function fillAttachmentThumb(photoEl, tile, fileName, attachment) {
         });
         img.src = info.src;
         photoEl.appendChild(img);
+        // Прикачен GIF в плочката тръгва отначало при всяко отваряне на бележката (loop=1).
+        markGifImage(img, fileName, info.src, true);
     } catch (e) {
         if (photoEl.isConnected) dropAttachmentThumb(photoEl, tile, 'unavailable');
     }
