@@ -42140,7 +42140,13 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
     // Само стойности по подразбиране с нулева специфичност (:where): собственият
     // CSS на widget-а печели, а неоформен widget взима цвета на бележката и
     // полетата му остават четими. Нищо не се налага с !important.
-    function prepareWidgetHtml(source, backgroundColor, hideScrollbars) {
+    function prepareWidgetHtml(source, backgroundColor, hideScrollbars, noteText) {
+        // Текстът на собствената бележка се подава на widget-а (Сергей,
+        // 2026-12-31): window.CX_WIDGET_TEXT, само notetxt на тази бележка,
+        // нищо друго от приложението. Скриптът се слага най-отпред, за да е
+        // наличен преди кода на widget-а.
+        const textScript = '<script>window.CX_WIDGET_TEXT=' +
+            JSON.stringify(String(noteText || '')).replace(/</g, '\\u003c') + ';</' + 'script>';
         const bg = safeColor(backgroundColor);
         const defaults = '<style id="cx-widget-defaults">' +
             ':where(html,body){background-color:' + bg + ';color:#111;min-height:100%;}' +
@@ -42155,12 +42161,15 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                   '*::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important;}'
                 : '') +
             '</style>';
-        const html = String(source || defaultWidgetHtml());
+        let html = String(source || defaultWidgetHtml());
+        if (/<head(\s[^>]*)?>/i.test(html)) html = html.replace(/<head(\s[^>]*)?>/i, m => m + textScript);
+        else if (/<html(\s[^>]*)?>/i.test(html)) html = html.replace(/<html(\s[^>]*)?>/i, m => m + textScript);
+        else html = textScript + html;
         if (/<\/body\s*>/i.test(html)) return html.replace(/<\/body\s*>/i, defaults + '</body>');
         if (/<\/html\s*>/i.test(html)) return html.replace(/<\/html\s*>/i, defaults + '</html>');
         return html + defaults;
     }
-    function makeWidgetFrame(body, widget, title, noteColor) {
+    function makeWidgetFrame(body, widget, title, noteColor, noteText) {
         body.replaceChildren();
         const frame = document.createElement('iframe');
         frame.className = 'cx-widget-frame';
@@ -42168,7 +42177,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         frame.setAttribute('sandbox', 'allow-scripts allow-forms');
         frame.setAttribute('referrerpolicy', 'no-referrer');
         frame.style.background = safeColor(noteColor);
-        frame.srcdoc = prepareWidgetHtml(widget && widget.html, noteColor);
+        frame.srcdoc = prepareWidgetHtml(widget && widget.html, noteColor, false, noteText);
         body.appendChild(frame);
     }
     // 🧩 като първи бутон в горния тулбар на прозореца: превключва между
@@ -42313,7 +42322,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
         markWidgetWindow(win, body);
         // „Скрий бутоните“: ключ в widget записа; важи само за HTML резултата.
         if (widgetOf(note).hideButtons === true) win.el.classList.add('cx-widget-hide-buttons');
-        makeWidgetFrame(body, widgetOf(note), noteTitle(note), getNoteColorCss(note.color));
+        makeWidgetFrame(body, widgetOf(note), noteTitle(note), getNoteColorCss(note.color), note.notetxt);
     }
     function rerenderNote(note, win) {
         if (!note || !win) return;
@@ -42621,7 +42630,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
                 previewFrame.title = noteTitle(note);
                 previewFrame.setAttribute('sandbox', 'allow-scripts allow-forms');
                 previewFrame.setAttribute('referrerpolicy', 'no-referrer');
-                previewFrame.srcdoc = prepareWidgetHtml(area.value, getNoteColorCss(note.color));
+                previewFrame.srcdoc = prepareWidgetHtml(area.value, getNoteColorCss(note.color), false, note.notetxt);
                 body.appendChild(previewFrame);
                 editor.style.display = 'none';
             } else if (!on && previewFrame) {
@@ -42902,7 +42911,7 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             let frame = card.querySelector(':scope > .cx-widget-card-frame');
             const wrapper = card.querySelector(':scope > .note-content-wrapper');
             if (showHtml) {
-                const html = prepareWidgetHtml(widgetOf(note).html, getNoteColorCss(note.color), true);
+                const html = prepareWidgetHtml(widgetOf(note).html, getNoteColorCss(note.color), true, note.notetxt);
                 if (!frame) {
                     frame = document.createElement('iframe');
                     frame.className = 'cx-widget-card-frame';
