@@ -13235,6 +13235,20 @@ let openNotesRestoreDone = false;
 // и без този белег то би изтрило списъка от предишното пускане, преди възстановяването да го е
 // прочело. Значи трие се само преходът „видима → скрита".
 let openNotesBarWasVisible = false;
+// Изтрит списък (общ или бордов, b5.267): локалният списък огледалва текущо отворените бележки
+// при всяко опресняване на лентата и при зареждане е резервата, когато в Drive няма общ списък -
+// значи само изчистването му не стига, лентата го записва наново веднага, докато бележките още са
+// отворени, и презареждането ги отваря пак. Затова след изтриване се помни ПОДПИСЪТ на текущия
+// набор отворени бележки и локалният списък не се пише, докато наборът е същият (показване/
+// скриване и преподреждане не го променят). Отваряне или затваряне на бележка сменя набора и
+// огледалването продължава нормално. Само в паметта: след презареждане локалният списък вече е
+// изчистен и няма какво да се потиска.
+let openNotesLocalSuppressedSig = null;
+
+/** Подпис на набор бележки [{id,gdid}] - без ред, за сравнение на набори. */
+function openNotesEntriesSig(entries) {
+    return (entries || []).map(e => `${e.id || ''}|${e.gdid || ''}`).sort().join('\n');
+}
 
 /** Прочетеният списък от локалната памет: [{id, gdid}] като низове, или null при липса/повреда. */
 function readOpenNotesLocalList() {
@@ -13262,6 +13276,16 @@ function saveOpenNotesLocalList(openNotes) {
             id: (win.body.dataset.id || '').toString(),
             gdid: (win.body.dataset.gdid || '').toString()
         })).filter(entry => entry.id || entry.gdid);
+        // Изтрит списък за точно този набор бележки: локалният не се записва наново (виж
+        // openNotesLocalSuppressedSig). Друг набор значи потребителят е отворил/затворил бележка
+        // след изтриването - потискането пада и огледалването продължава.
+        if (openNotesLocalSuppressedSig !== null) {
+            if (openNotesEntriesSig(list) === openNotesLocalSuppressedSig) {
+                localStorage.removeItem(OPEN_NOTES_LIST_STORE);
+                return;
+            }
+            openNotesLocalSuppressedSig = null;
+        }
         // Прозорец без бележка (празен модал) не влиза в списъка - няма какво да се отвори наново.
         if (!list.length) { localStorage.removeItem(OPEN_NOTES_LIST_STORE); return; }
         localStorage.setItem(OPEN_NOTES_LIST_STORE, JSON.stringify(list));
@@ -13272,6 +13296,21 @@ function saveOpenNotesLocalList(openNotes) {
 function clearOpenNotesLocalList() {
     if (openNotesRestoreRunning) return;
     try { localStorage.removeItem(OPEN_NOTES_LIST_STORE); } catch (e) { }
+}
+
+/** След изтриване на списък от Drive (общ или бордов): локалният списък се чисти и не се пише
+ *  наново за същия набор отворени бележки, иначе презареждането ги отваря пак от локалната
+ *  резерва. Чисти се и записът за една бележка - той би върнал една от тях. */
+function suppressOpenNotesLocalList() {
+    const entries = getOpenNoteWindows().map(win => ({
+        id: (win.body.dataset.id || '').toString(),
+        gdid: (win.body.dataset.gdid || '').toString()
+    })).filter(entry => entry.id || entry.gdid);
+    openNotesLocalSuppressedSig = openNotesEntriesSig(entries);
+    try {
+        localStorage.removeItem(OPEN_NOTES_LIST_STORE);
+        localStorage.removeItem(OPEN_NOTE_SINGLE_STORE);
+    } catch (e) { }
 }
 
 // --- ЕДНА отворена бележка в локалната памет (b3.70) ------------------------------------------
@@ -13317,6 +13356,12 @@ function saveOpenNoteSingleRecord(win) {
     if (!openNotesRestoreDone || openNotesRestoreRunning) return;
     const entry = openNoteSingleEntry(win);
     if (!entry) { clearOpenNoteSingleRecord(); return; }
+    // Изтрит списък за точно тази бележка: записът не се пише наново (виж suppressOpenNotesLocalList).
+    if (openNotesLocalSuppressedSig !== null
+        && openNotesEntriesSig([entry]) === openNotesLocalSuppressedSig) {
+        try { localStorage.removeItem(OPEN_NOTE_SINGLE_STORE); } catch (e) { }
+        return;
+    }
     try {
         const prev = readOpenNoteSingleRecord();
         if (prev && prev.id === entry.id && prev.gdid === entry.gdid) return;
@@ -13446,8 +13491,9 @@ async function readOpenNotesDriveFile() {
     } catch (e) { return { status: 'error' }; }
 }
 
-/** Записаната подредба на това устройство: [{id,gdid}], празен списък при записан празен, или null,
- *  когато няма запис за устройството / файлът липсва / четенето се провали. */
+/** Записаната подредба на това устройство: {entries:[{id,gdid}], blur:true/false/undefined},
+ *  или null, когато няма запис за устройството / файлът липсва / четенето се провали.
+ *  blur липсва в стари записи (преди b5.268) - тогава текущият блур не се пипа. */
 async function loadOpenNotesFromGDrive() {
     try {
         const res = await readOpenNotesDriveFile();
@@ -13469,10 +13515,13 @@ async function loadOpenNotesFromGDrive() {
             }
         }
         if (!mine || !Array.isArray(mine.notes)) return null;
-        return mine.notes.map(entry => ({
-            id: (entry && entry.id !== undefined && entry.id !== null) ? String(entry.id) : '',
-            gdid: (entry && entry.gdid !== undefined && entry.gdid !== null) ? String(entry.gdid) : ''
-        })).filter(entry => entry.id || entry.gdid);
+        return {
+            entries: mine.notes.map(entry => ({
+                id: (entry && entry.id !== undefined && entry.id !== null) ? String(entry.id) : '',
+                gdid: (entry && entry.gdid !== undefined && entry.gdid !== null) ? String(entry.gdid) : ''
+            })).filter(entry => entry.id || entry.gdid),
+            blur: typeof mine.blur === 'boolean' ? mine.blur : undefined
+        };
     } catch (e) {
         console.warn('loadOpenNotesFromGDrive error:', e);
         return null;
@@ -13505,6 +13554,9 @@ async function saveOpenNotesBarToGDrive(btn) {
                 || (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
             updated: new Date().toISOString(),
             ...(saveBoard ? { board: cxOpenNotesBoardTitle(saveBoard), boardId: saveBoard } : {}),
+            // Състоянието на блура при записа (Сергей, 31.12.2026): изпълнението на списъка
+            // го възстановява; стар запис без стойност не пипа текущия блур.
+            blur: isNoteShadeOn(),
             notes
         };
         openNotesDriveCache = data.devices;
@@ -13516,6 +13568,8 @@ async function saveOpenNotesBarToGDrive(btn) {
             : !!(await createGDriveFile(res.folderId, OPEN_NOTES_DRIVE_FILE, content));
         if (!ok) { showToast(_('openNotesSaveFailed'), 6000, true); return; }
         // Същата подредба и в локалната памет: при следващ старт без връзка се връща тя.
+        // Изричен запис с дискетата сваля потискането след изтриване - списъкът пак съществува.
+        openNotesLocalSuppressedSig = null;
         saveOpenNotesLocalList(ordered);
         // Без именуван профил подредбата е под служебния номер на устройството (b5.251):
         // казва се заедно с резултата, в едно съобщение, за да не се загуби едното зад другото.
@@ -13568,6 +13622,11 @@ async function deleteOpenNotesListGesture(mode) {
     const answer = await showConfirmation(msg, { showCancel: true });
     if (answer !== true) return;
     const result = await deleteOpenNotesList(key);
+    // Локалният списък огледалва отворените бележки и при зареждане е резервата без общ списък
+    // в Drive: без изчистване и потискане презареждането отваря бележките пак, все едно нищо не
+    // е изтрито. При общ списък това важи и когато в Drive такъв не е имало ('none') - локалният
+    // е единственият и жестът е точно за него. При бордов 'none' няма какво да се възкресява.
+    if (result === 'deleted' || (result === 'none' && !isBoard)) suppressOpenNotesLocalList();
     if (result === 'deleted') showToast(_('openNotesListDeleted'), 4000, true);
     else if (result === 'none') showToast(_('openNotesListNone'), 4000, true);
     else showToast(_('openNotesSaveFailed'), 6000, true);
@@ -13598,7 +13657,7 @@ async function applyOpenNotesBoardList(boardId) {
     openRestoredNoteEntries(entry.notes.map(e => ({
         id: (e && e.id !== undefined && e.id !== null) ? String(e.id) : '',
         gdid: (e && e.gdid !== undefined && e.gdid !== null) ? String(e.gdid) : ''
-    })).filter(e => e.id || e.gdid));
+    })).filter(e => e.id || e.gdid), typeof entry.blur === 'boolean' ? entry.blur : undefined);
     return true;
 }
 
@@ -13633,19 +13692,25 @@ function restoreOpenNotesFromLocal() {
     let settled = false;
     const useLocal = () => { if (!settled) { settled = true; openRestoredNoteEntries(localEntries); } };
     const timer = setTimeout(useLocal, 5000);
-    loadOpenNotesFromGDrive().then(driveEntries => {
+    loadOpenNotesFromGDrive().then(drive => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         // Докато се чакаше, потребителят вече е отворил бележка - подредбата не се налага отгоре.
         if (getOpenNoteWindows().length) return;
-        openRestoredNoteEntries(driveEntries !== null ? driveEntries : localEntries);
+        if (drive !== null) openRestoredNoteEntries(drive.entries, drive.blur);
+        else openRestoredNoteEntries(localEntries);
     }).catch(() => { clearTimeout(timer); useLocal(); });
 }
 
-/** Отваря бележките от списък [{id,gdid}] в неговия ред. Празен списък не прави нищо. */
-function openRestoredNoteEntries(entries) {
-    if (!entries || !entries.length) return; // няма какво да се отваря
+/** Отваря бележките от списък [{id,gdid}] в неговия ред и възстановява записания блур
+ *  (true/false; undefined - стар запис, текущият блур не се пипа). Блурът се прилага СЛЕД
+ *  отварянето: при нула отворени бележки лентата го сваля сама. Празен списък не отваря нищо. */
+function openRestoredNoteEntries(entries, blur) {
+    if (!entries || !entries.length) {
+        if (blur === false) setNoteShadeOn(false);
+        return; // няма какво да се отваря
+    }
     openNotesRestoreRunning = true; // флагът се вдига ПРЕДИ първото отваряне - виж обяснението при него
     try {
         entries.forEach(entry => {
@@ -13677,6 +13742,9 @@ function openRestoredNoteEntries(entries) {
     if (getOpenNoteWindows().length < OPEN_NOTES_BAR_MIN) clearOpenNotesLocalList();
     // Състоянието на лентата се опреснява накрая, вече без флага: лентата се показва и запише списъка.
     refreshOpenNotesBar();
+    // Записаният блур на списъка (b5.268). Ако нито една бележка не се е отворила, опресняването
+    // в setNoteShadeOn го сваля само - блур без отворена бележка не живее.
+    if (typeof blur === 'boolean') setNoteShadeOn(blur);
 }
 
 // --- Скриване на бележките без затваряне (b2.70) ----------------------------------------------
@@ -23986,8 +24054,8 @@ async function createSettingsUI(boardsData, boardParseError) {
             // Подредбата на отворените бележки е под името на профила (b5.250): след изчистване
             // на паметта на браузъра изборът на профила връща и нея, ако още нищо не е отворено.
             if (!isSingleNoteMode() && !getOpenNoteWindows().length && !isOffline && navigator.onLine !== false) {
-                const entries = await loadOpenNotesFromGDrive();
-                if (entries && entries.length && !getOpenNoteWindows().length) openRestoredNoteEntries(entries);
+                const drive = await loadOpenNotesFromGDrive();
+                if (drive && drive.entries.length && !getOpenNoteWindows().length) openRestoredNoteEntries(drive.entries, drive.blur);
             }
         });
     }
@@ -31755,10 +31823,13 @@ function navigateBoard(direction) {
 (function () {
     const saveBtn = document.getElementById('save-btn');
     if (saveBtn) {
-        saveBtn.addEventListener('click', () => {
+        saveBtn.addEventListener('click', async () => {
             document.getElementById('settings-modal').classList.remove('visible');
-            if (typeof exportNotes === 'function') exportNotes();
-            else console.error('exportNotes function not found');
+            if (typeof exportNotes !== 'function') { console.error('exportNotes function not found'); return; }
+            // Спинър в бутона за презареждане, докато трае записът на архива (както при другите дълги операции).
+            if (typeof setRefreshBusy === 'function') setRefreshBusy(true);
+            try { await exportNotes(); }
+            finally { if (typeof setRefreshBusy === 'function') setRefreshBusy(false); }
         });
     }
     const saveIndividualBtn = document.getElementById('save-individual-btn');
