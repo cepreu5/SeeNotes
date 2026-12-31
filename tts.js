@@ -74,6 +74,7 @@
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
   let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
   let loadConfirmShown = false;
+  let pendingRecord = false; // „Запис“ е натиснат преди моделът да е готов: при ready се синтезира за WAV, без пускане
   let panelMinimized = false; // панелът е свит в квадратче долу вдясно; четенето продължава
   let miniBtn = null; // квадратчето с 🔊 при минимизиран панел // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
 
@@ -120,6 +121,11 @@
       ttsRestorePanel: 'Покажи панела за четене',
       ttsResumeReading: 'Продължи четенето',
       ttsReloadModel: 'Презареди модела',
+      ttsRecordWav: '● Запис',
+      ttsRecordWavTitle: 'Запиши генерирания глас в WAV файл',
+      ttsRecordUnavailable: 'Записът е само за българските гласове — гласът на устройството не може да се запише.',
+      ttsRecording: 'Генерирам за запис…',
+      ttsRecordSaved: 'WAV файлът е записан.',
     },
     en: {
       ttsReadAloudTooltip: 'Read aloud',
@@ -145,6 +151,11 @@
       ttsRestorePanel: 'Show the reading panel',
       ttsResumeReading: 'Resume reading',
       ttsReloadModel: 'Reload the model',
+      ttsRecordWav: '● Record',
+      ttsRecordWavTitle: 'Save the generated voice to a WAV file',
+      ttsRecordUnavailable: 'Recording is only for the Bulgarian voices — the device voice cannot be recorded.',
+      ttsRecording: 'Generating for recording…',
+      ttsRecordSaved: 'The WAV file has been saved.',
     },
   };
   function t(key, lang) {
@@ -217,7 +228,7 @@
     const btn = panel.querySelector('#tts-pause');
     if (!btn) return;
     btn.textContent = paused ? t('ttsResume', panelLang) : t('ttsPause', panelLang);
-    btn.disabled = !readingActive();
+    btn.disabled = !readingActive() || !!(job && job.record); // записът не се паузира
     btn.style.opacity = btn.disabled ? '0.45' : '';
   }
   // Бутонът за презареждане на модела (🔄 до избора на глас, само
@@ -322,7 +333,7 @@
       // този клик е самото потвърждение - зареждаме и после четем.
       loadConfirmShown = false;
       primeAudio();
-      startReading(text);
+      startReading(text, pendingRecord); // потвърждението може да е за „Запис“
     } else if (!worker) {
       firstUseConfirm();
     } else if (ready) {
@@ -333,6 +344,83 @@
       suppressReadyAuto = false;
       setStatus('Гласът още се зарежда…', null);
     }
+  }
+
+  // „Запис“ (само български гласове): речта се синтезира както при
+  // четене, но парчетата не се пускат — събират се и накрая се свалят
+  // като WAV файл (ръчно писан, без библиотека). Гласът на устройството
+  // (speechSynthesis) не дава достъп до звука, затова там бутонът е
+  // неактивен с обяснение.
+  function recordPending() {
+    if (panelLang !== 'bg') {
+      setStatus(t('ttsRecordUnavailable', panelLang), null);
+      return;
+    }
+    const text = stripLinks(String(pendingText || '')).trim();
+    if (!text) {
+      setStatus('Бележката е празна.', null);
+      return;
+    }
+    pendingText = text;
+    if (!worker && loadConfirmShown) {
+      loadConfirmShown = false;
+      pendingRecord = true;
+      startReading(text, true);
+    } else if (!worker) {
+      pendingRecord = true;
+      firstUseConfirm();
+    } else if (ready) {
+      startReading(text, true);
+    } else {
+      pendingRecord = true;
+      suppressReadyAuto = false;
+      setStatus('Гласът още се зарежда…', null);
+    }
+  }
+
+  // WAV (PCM 16-bit, едноканален) от събраните Float32 парчета на модела.
+  function downloadWav(chunks, sampleRate) {
+    let total = 0;
+    chunks.forEach((c) => { total += c.length; });
+    const buffer = new ArrayBuffer(44 + total * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + total * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // размер на fmt блока
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // канали
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); // байтове/секунда
+    view.setUint16(32, 2, true); // байтове на семпъл (всички канали)
+    view.setUint16(34, 16, true); // битове на семпъл
+    writeStr(36, 'data');
+    view.setUint32(40, total * 2, true);
+    let off = 44;
+    chunks.forEach((c) => {
+      for (let i = 0; i < c.length; i++) {
+        const v = Math.max(-1, Math.min(1, c[i]));
+        view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+        off += 2;
+      }
+    });
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    a.href = url;
+    a.download =
+      'cx-notes-tts-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+      '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.wav';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   // Говорителчето е графичен SVG в стила на останалите бутони в хедъра
@@ -710,6 +798,7 @@
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:8px">' +
       '<label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer;flex:0 0 auto"><input type="checkbox" id="tts-buffer"> Буфер</label>' +
       '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit">▶ Прочети</button>' +
+      '<button id="tts-record" title="' + t('ttsRecordWavTitle', 'bg') + '" style="flex:0 0 auto;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">' + t('ttsRecordWav', 'bg') + '</button>' +
       '</div>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:6px">' +
       '<button id="tts-stop" style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">■ Спри</button>' +
@@ -739,6 +828,7 @@
     panel.querySelector('#tts-stop').addEventListener('click', stopAll);
     panel.querySelector('#tts-pause').addEventListener('click', togglePause);
     panel.querySelector('#tts-play').addEventListener('click', playPending);
+    panel.querySelector('#tts-record').addEventListener('click', recordPending);
     panel.querySelector('#tts-reload').addEventListener('click', reloadModel);
     bindLangSelect();
     updatePauseBtn();
@@ -765,6 +855,7 @@
       '<option value="0.8">0.8×</option><option value="1">1×</option>' +
       '<option value="1.2">1.2×</option><option value="1.5">1.5×</option></select>' +
       '<button id="tts-play" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#35507a;color:#eee;cursor:pointer;font:inherit">' + t('ttsEnRead', 'en') + '</button>' +
+      '<button id="tts-record" disabled title="' + t('ttsRecordUnavailable', 'en') + '" style="flex:0 0 auto;padding:8px 10px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;font:inherit;white-space:nowrap;opacity:0.45">' + t('ttsRecordWav', 'en') + '</button>' +
       '</div>' +
       '<div style="display:flex;gap:6px;align-items:stretch;margin-top:6px">' +
       '<button id="tts-stop" style="flex:1 1 0;min-width:0;padding:8px 6px;border-radius:8px;border:1px solid #4a5578;background:#2a3350;color:#eee;cursor:pointer;font:inherit;white-space:nowrap">' + t('ttsEnStop', 'en') + '</button>' +
@@ -1080,7 +1171,8 @@
           // Презареждане от 🔄: панелът е чист и чака „Прочети“, не
           // тръгва да чете само (освен ако междувременно е натиснато).
           suppressReadyAuto = false;
-        } else if (pendingText) startReading(pendingText);
+        } else if (pendingText) startReading(pendingText, pendingRecord);
+        pendingRecord = false;
       }
     } else if (m.type === 'error') {
       if (m.id != null && synthInFlight === m.id) synthInFlight = null;
@@ -1103,6 +1195,14 @@
       // Без буфер свиренето тръгва с първото парче, без подготовка.
       if (job && m.id === job.id && playing) {
         const frac = m.n ? (m.i + 1) / m.n : null;
+        if (job.record) {
+          // Запис: парчетата се събират за WAV, без пускане и без буфер.
+          if (m.wav && m.wav.length) {
+            job.recordChunks.push(m.wav);
+            job.recordSr = m.sr || job.recordSr || 24000;
+          }
+          setStatus(t('ttsRecording', 'bg'), frac);
+        } else
         if (job.useBuffer && !playbackStarted && m.n !== 1 && pendingChunks.length === 0) {
           pendingChunks.push([m.wav, m.sr]);
           setStatus(paused ? t('ttsPaused', 'bg') : 'Подготвям…', frac);
@@ -1130,8 +1230,22 @@
         flushQueuedSynth();
         return;
       }
+      const recordJob = job.record ? job : null;
       job = null;
       synthDone = true;
+      if (recordJob) {
+        playing = false;
+        clearPaused();
+        endAuto();
+        if (recordJob.recordChunks.length) {
+          downloadWav(recordJob.recordChunks, recordJob.recordSr || 24000);
+          setStatus(t('ttsRecordSaved', 'bg'), 1);
+        } else {
+          setStatus('Грешка: няма генериран звук.', null);
+        }
+        updatePauseBtn();
+        return;
+      }
       // Ако са дошли по-малко парчета от очакваното, задържаното тръгва сега.
       if (flushPendingChunks())
         setStatus(paused ? t('ttsPaused', 'bg') : 'Чета…', 1);
@@ -1160,7 +1274,7 @@
   // Цялата бележка се подава с ЕДИН synth: worker-ът сам я реже на парчета
   // (pieces) и връща chunk-ове поточно по време на синтеза. Така следващото
   // парче се синтезира, докато текущото свири, и няма паузи между параграфите.
-  function startReading(text) {
+  function startReading(text, record) {
     pendingText = text;
     suppressReadyAuto = false; // изрично четене: при ready да тръгне
     if (!worker || !ready) {
@@ -1175,10 +1289,10 @@
     pendingChunks = [];
     playbackStarted = false;
     // Проверката за буфера е при всяко изговаряне, от localStorage.
-    const useBuffer = bufferEnabled();
-    setStatus(useBuffer ? 'Подготвям…' : 'Чета…', null);
+    const useBuffer = !record && bufferEnabled();
+    setStatus(record ? t('ttsRecording', 'bg') : useBuffer ? 'Подготвям…' : 'Чета…', null);
     updatePauseBtn(); // пауза и по време на синтез/подготовка, преди звука
-    job = { id: ++seq, useBuffer };
+    job = { id: ++seq, useBuffer, record: !!record, recordChunks: [], recordSr: 24000 };
     // След „Спри“ отмененият synth още може да върви в worker-а. Нов synth
     // паралелно с него върху същите ONNX сесии увисваше без chunk-ове
     // („Чета…“, но нищо не се случва), затова чакаме неговия done/error.
@@ -1284,6 +1398,7 @@
   }
 
   function stopAll() {
+    pendingRecord = false;
     stopPlaybackOnly();
     endAuto();
     if (panel)

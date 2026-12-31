@@ -2862,8 +2862,9 @@ code {
     /* Padding */
     position: fixed;
     /* Sit on top of the screen */
-    z-index: 1001;
-    /* Add a z-index if needed */
+    /* Над прозорците на бележките (10001) и лентата: иначе съобщението при отворени бележки
+       остава зад тях и натискане като дискетата изглежда без ефект (b5.249). */
+    z-index: 10200;
     left: 50%;
     /* Center the snackbar */
     bottom: 0;
@@ -6268,7 +6269,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide,
-.open-notes-bar-close {
+.open-notes-bar-close,
+.open-notes-bar-save {
     flex: 0 0 40px;
     width: 40px;
     height: 40px;
@@ -6291,7 +6293,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide:hover,
-.open-notes-bar-close:hover {
+.open-notes-bar-close:hover,
+.open-notes-bar-save:hover {
     background: #607D8B;
 }
 
@@ -6305,7 +6308,8 @@ body.selection-locked .note.active-selection-note .note-content {
 }
 
 .open-notes-bar-hide svg,
-.open-notes-bar-close svg {
+.open-notes-bar-close svg,
+.open-notes-bar-save svg {
     width: 22px;
     height: 22px;
 }
