@@ -31965,7 +31965,8 @@ const parseFormatsString = (str) => {
     if (!str || str.trim() === "") return [];
     return str.split(/[|\n]/).filter(f => f.trim() !== "").map(f => {
         try { return JSON.parse(f); } catch (e) { return null; }
-    }).filter(f => f !== null && f.start !== undefined && f.end !== undefined);
+    }).filter(f => f !== null && f.start !== undefined && f.end !== undefined
+        && !(Number(f.type) === 8 && !(Number(f.end) > Number(f.start))));
 };
 
 // Helper to stringify array of objects back to format string
@@ -35039,7 +35040,10 @@ function readNoteEditFormats(modalBodyElem, key) {
     }).filter(f => f && f.start !== undefined);
 }
 function writeNoteEditFormats(modalBodyElem, key, formats) {
-    if (modalBodyElem) modalBodyElem.dataset[key] = formats.map(f => JSON.stringify(f)).join('|');
+    // Изтриването на маркера на вградена картинка свива диапазона ѝ до start==end;
+    // такъв запис се маха изцяло, иначе картинката остава в text_span.
+    const kept = (formats || []).filter(f => !(Number(f.type) === 8 && !(Number(f.end) > Number(f.start))));
+    if (modalBodyElem) modalBodyElem.dataset[key] = kept.map(f => JSON.stringify(f)).join('|');
 }
 
 // Where an edit field keeps its text and formats: the note textarea itself, the title, or a text
