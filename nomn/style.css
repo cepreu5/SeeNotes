@@ -7512,3 +7512,44 @@ header.title-hidden>div:first-child {
 .cx-dict-pick.is-selected { background: #e8f0fe; }
 .cx-note-link { color: #1a56db; text-decoration: underline; cursor: pointer; }
 .cx-note-link.is-missing { color: inherit; text-decoration: underline dotted #999; cursor: default; }
+
+/* Панел „Борд“ (b5.288): хедър с ✕ в десния ъгъл и футър с бутона не се
+   скролират, скролира само съдържанието между тях. Общото правило
+   .modal-close { position: static !important } слагаше ✕ в потока горе
+   вляво, затова тук е в хедъра като flex елемент вдясно. */
+#new-board-modal .new-board-box {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+}
+#new-board-modal .new-board-header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px 10px;
+}
+#new-board-modal .new-board-header .modal-close {
+    width: auto;
+    height: auto;
+    margin-left: auto;
+    padding: 0 2px;
+    background: none;
+    border: none;
+    border-radius: 0;
+    color: white;
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+}
+#new-board-modal .new-board-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 20px 5px;
+}
+#new-board-modal .new-board-footer {
+    flex: none;
+    padding: 10px 20px 20px;
+}
