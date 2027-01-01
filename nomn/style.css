@@ -7553,3 +7553,10 @@ header.title-hidden>div:first-child {
     flex: none;
     padding: 10px 20px 20px;
 }
+
+/* Панел „Борд“: примерите за фон наполовина по височина (b5.289),
+   за да се събира панелът на екрана. Inline aspect-ratio 15/10 в
+   main.js се надделява оттук. */
+#new-board-modal #new-board-backgrounds > div {
+    aspect-ratio: 15/5 !important;
+}
