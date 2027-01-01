@@ -803,7 +803,7 @@
   "boardMenuImport": "Import",
   "boardMenuDisable": "Disable",
   "exportNoteFileTooltip": "Export as file (.cxnote)",
-  "exportNoteDone": "File downloaded: {name}",
+  "exportNoteDone": "{count} notes in file {name}, saved in {folder}.",
   "exportNoteMissingFiles": "{count} attachments were not found and are not in the package.",
   "exportNoteMissingFiles.one": "1 attachment was not found and is not in the package.",
   "importNoteDone": "The note was imported.",
@@ -826,5 +826,10 @@
   "importStatsFailed.one": "1 note failed",
   "exportBoardBackgroundMissing": "The board background was not found and is not in the package.",
   "importNoteTooLarge": "Not enough memory to unpack: at least {size} MB are needed and the memory limit is {limit} MB. Import stopped.",
-  "exportNoteTooLarge": "The package is too large for memory: at least {size} MB are needed with a limit of {limit} MB, so it was not created. Select fewer notes."
+  "exportNoteTooLarge": "The package is too large for memory: at least {size} MB are needed with a limit of {limit} MB, so it was not created. Select fewer notes.",
+  "selectionAll": "All",
+  "selectionAllInBoard": "In board",
+  "selectionAllNotes": "Notes",
+  "exportNoteDone.one": "1 note in file {name}, saved in {folder}.",
+  "exportNoteFolder": "the downloads folder"
 }

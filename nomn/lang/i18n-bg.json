@@ -803,7 +803,7 @@
   "boardMenuImport": "Импорт",
   "boardMenuDisable": "Изключи",
   "exportNoteFileTooltip": "Експорт като файл (.cxnote)",
-  "exportNoteDone": "Файлът е изтеглен: {name}",
+  "exportNoteDone": "{count} бележки във файл {name}, записан в {folder}.",
   "exportNoteMissingFiles": "{count} прикачени файла не бяха намерени и не влязоха в пакета.",
   "exportNoteMissingFiles.one": "1 прикачен файл не беше намерен и не влезе в пакета.",
   "importNoteDone": "Бележката е импортирана.",
@@ -826,5 +826,10 @@
   "importStatsFailed.one": "Неуспешна е 1 бележка",
   "exportBoardBackgroundMissing": "Фонът на борда не беше намерен и не влезе в пакета.",
   "importNoteTooLarge": "Няма място за разархивиране: нужни са поне {size} MB, а лимитът за паметта е {limit} MB. Импортът е спрян.",
-  "exportNoteTooLarge": "Пакетът е твърде голям за паметта: нужни са поне {size} MB при лимит {limit} MB и не беше създаден. Изберете по-малко бележки."
+  "exportNoteTooLarge": "Пакетът е твърде голям за паметта: нужни са поне {size} MB при лимит {limit} MB и не беше създаден. Изберете по-малко бележки.",
+  "selectionAll": "Всички",
+  "selectionAllInBoard": "В борда",
+  "selectionAllNotes": "Бележки",
+  "exportNoteDone.one": "1 бележка във файл {name}, записан в {folder}.",
+  "exportNoteFolder": "папката за изтегляния"
 }

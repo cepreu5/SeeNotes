@@ -7600,7 +7600,9 @@ function showMessagePopup(message, showInput = false) {
     folderIdPromptPopup = document.getElementById('folderIdPromptPopup');
     folderIdInput = document.getElementById('folderIdInput');
     submitFolderIdBtn = document.getElementById('submitFolderIdBtn');
-    document.querySelector('#folderIdPromptPopup p').textContent = message;
+    const msgPara = document.querySelector('#folderIdPromptPopup p');
+    msgPara.textContent = message;
+    msgPara.style.whiteSpace = /\n/.test(message) ? 'pre-line' : '';
     if (showInput) {
         folderIdInput.style.display = 'block';
         submitFolderIdBtn.textContent = _('submitButton');
@@ -21626,6 +21628,7 @@ const selectionState = {
     keys: new Set(), // ключове на избраните бележки
     anchorKey: null, // котва за Shift+клик (последната карта, отбелязана без Shift)
     boardId: null, // бордът, в който е започнал изборът
+    allScope: null, // 'board' = всички в борда, 'notes' = всички бележки в базата, null = ръчен избор
     active: false // дали сме в режим на избор
 };
 
@@ -21657,41 +21660,35 @@ function ensureSelectionBar() {
     bar = document.createElement('div');
     bar.id = 'selection-bar';
     bar.hidden = true;
+    // Първи ред: брой, „Всички“ с чекбоксове за обхвата и ✕.
+    const rowTop = document.createElement('div');
+    rowTop.className = 'selection-bar-row';
     const count = document.createElement('span');
     count.id = 'selection-count';
-    bar.appendChild(count);
-    const moveBtn = document.createElement('button');
-    moveBtn.type = 'button';
-    moveBtn.id = 'selection-move-btn';
-    moveBtn.className = 'selection-bar-btn';
-    moveBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        bulkMoveSelectedNotes();
-    });
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.id = 'selection-copy-btn';
-    copyBtn.className = 'selection-bar-btn';
-    copyBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        bulkCopySelectedNotes();
-    });
-    const shareBtn = document.createElement('button');
-    shareBtn.type = 'button';
-    shareBtn.id = 'selection-share-btn';
-    shareBtn.className = 'selection-bar-btn';
-    shareBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        bulkShareSelectedNotes();
-    });
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.id = 'selection-delete-btn';
-    delBtn.className = 'selection-bar-btn selection-bar-danger';
-    delBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        bulkDeleteSelectedNotes();
-    });
+    rowTop.appendChild(count);
+    const allLabel = document.createElement('span');
+    allLabel.id = 'selection-all-label';
+    allLabel.className = 'selection-bar-all-label';
+    rowTop.appendChild(allLabel);
+    const mkScope = (id, scope) => {
+        const label = document.createElement('label');
+        label.className = 'selection-bar-check';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.id = id;
+        box.addEventListener('change', (e) => {
+            e.stopPropagation();
+            if (box.checked) selectAllNotesScope(scope);
+            else exitSelectionMode();
+        });
+        const text = document.createElement('span');
+        text.id = id + '-label';
+        label.appendChild(box);
+        label.appendChild(text);
+        return label;
+    };
+    rowTop.appendChild(mkScope('selection-all-board', 'board'));
+    rowTop.appendChild(mkScope('selection-all-notes', 'notes'));
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.id = 'selection-clear-btn';
@@ -21703,11 +21700,28 @@ function ensureSelectionBar() {
         e.stopPropagation();
         exitSelectionMode();
     });
-    bar.appendChild(moveBtn);
-    bar.appendChild(copyBtn);
-    bar.appendChild(shareBtn);
-    bar.appendChild(delBtn);
-    bar.appendChild(clearBtn);
+    rowTop.appendChild(clearBtn);
+    bar.appendChild(rowTop);
+    // Втори ред: действията по партида.
+    const rowActions = document.createElement('div');
+    rowActions.className = 'selection-bar-row';
+    const mkBtn = (id, cls, fn) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = id;
+        btn.className = cls;
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fn();
+        });
+        rowActions.appendChild(btn);
+        return btn;
+    };
+    mkBtn('selection-move-btn', 'selection-bar-btn', bulkMoveSelectedNotes);
+    mkBtn('selection-copy-btn', 'selection-bar-btn', bulkCopySelectedNotes);
+    mkBtn('selection-share-btn', 'selection-bar-btn', bulkShareSelectedNotes);
+    mkBtn('selection-delete-btn', 'selection-bar-btn selection-bar-danger', bulkDeleteSelectedNotes);
+    bar.appendChild(rowActions);
     document.body.appendChild(bar);
     return bar;
 }
@@ -21723,6 +21737,16 @@ function updateSelectionBar() {
     bar.hidden = false;
     const countEl = document.getElementById('selection-count');
     if (countEl) countEl.textContent = String(count);
+    const allLabel = document.getElementById('selection-all-label');
+    if (allLabel) allLabel.textContent = _('selectionAll') || 'All';
+    const boardBox = document.getElementById('selection-all-board');
+    if (boardBox) boardBox.checked = selectionState.allScope === 'board';
+    const boardBoxLabel = document.getElementById('selection-all-board-label');
+    if (boardBoxLabel) boardBoxLabel.textContent = _('selectionAllInBoard') || 'In board';
+    const notesBox = document.getElementById('selection-all-notes');
+    if (notesBox) notesBox.checked = selectionState.allScope === 'notes';
+    const notesBoxLabel = document.getElementById('selection-all-notes-label');
+    if (notesBoxLabel) notesBoxLabel.textContent = _('selectionAllNotes') || 'Notes';
     const moveBtn = document.getElementById('selection-move-btn');
     if (moveBtn) moveBtn.textContent = _('selectionMove') || 'Move';
     const copyBtn = document.getElementById('selection-copy-btn');
@@ -21732,7 +21756,7 @@ function updateSelectionBar() {
         shareBtn.textContent = _('selectionShare') || 'Share';
         shareBtn.title = _('exportNoteFileTooltip') || '';
         // В кошчето не се споделя, а и „Изтрий окончателно“ е дълъг надпис.
-        shareBtn.hidden = currentBoardFilter === 'trash';
+        shareBtn.hidden = currentBoardFilter === 'trash' && selectionState.allScope !== 'notes';
     }
     const delBtn = document.getElementById('selection-delete-btn');
     if (delBtn) {
@@ -21806,14 +21830,18 @@ function applySelectionToDom() {
         return;
     }
     // Сменили сме борда или отворили календара → изборът се изчиства.
-    if (selectionState.boardId !== null && String(selectionState.boardId) !== String(currentBoardFilter)) {
+    // Изключение: „Всички бележки“ обхваща цялата база и не зависи от борда на екрана.
+    if (selectionState.allScope !== 'notes'
+        && selectionState.boardId !== null && String(selectionState.boardId) !== String(currentBoardFilter)) {
         exitSelectionMode();
         return;
     }
-    const present = new Set(getNoteCards(false).map(getNoteCardKey));
-    Array.from(selectionState.keys).forEach(k => {
-        if (!present.has(k)) selectionState.keys.delete(k);
-    });
+    if (selectionState.allScope !== 'notes') {
+        const present = new Set(getNoteCards(false).map(getNoteCardKey));
+        Array.from(selectionState.keys).forEach(k => {
+            if (!present.has(k)) selectionState.keys.delete(k);
+        });
+    }
     if (selectionState.keys.size === 0) {
         exitSelectionMode();
         return;
@@ -21840,6 +21868,7 @@ function exitSelectionMode() {
     selectionState.keys.clear();
     selectionState.anchorKey = null;
     selectionState.boardId = null;
+    selectionState.allScope = null;
     applySelectionDomOnly();
     updateSelectionBar();
 }
@@ -21847,6 +21876,7 @@ function exitSelectionMode() {
 /** Слага/маха отметка на един ключ, без да пипа останалите. */
 function setNoteSelected(key, selected) {
     if (!key) return;
+    selectionState.allScope = null; // ръчна промяна — вече не е „всички“
     if (selected) {
         if (selectionState.keys.size >= MASS_SELECTION_LIMIT && !selectionState.keys.has(key)) {
             showToast((_('selectionTooMany') || '').replace('{max}', MASS_SELECTION_LIMIT), 3000);
@@ -21874,6 +21904,7 @@ function dropFromSelectionIfPresent(key) {
 /** Обикновен клик в режим на избор: сменя отметката на картата. */
 function toggleNoteSelection(key) {
     if (!key) return;
+    selectionState.allScope = null;
     if (selectionState.keys.has(key)) {
         selectionState.keys.delete(key);
         selectionState.anchorKey = key;
@@ -21891,6 +21922,7 @@ function toggleNoteSelection(key) {
 
 /** Shift+клик: отбелязва диапазона от котвата до тази карта. */
 function extendSelectionTo(key) {
+    selectionState.allScope = null;
     const keys = getNoteCards(true).map(getNoteCardKey);
     const targetIndex = keys.indexOf(key);
     if (targetIndex === -1) return;
@@ -21918,6 +21950,8 @@ function selectAllVisibleNotes() {
     if (!cards.length) return;
     selectionState.active = true;
     selectionState.boardId = currentBoardFilter;
+    selectionState.allScope = 'board';
+    selectionState.keys.clear();
     if (cards.length > MASS_SELECTION_LIMIT) showToast((_('selectionTooMany') || '').replace('{max}', MASS_SELECTION_LIMIT), 3000);
     for (const card of cards) {
         if (selectionState.keys.size >= MASS_SELECTION_LIMIT) break;
@@ -21926,6 +21960,36 @@ function selectAllVisibleNotes() {
     if (selectionState.keys.size === 0) {
         exitSelectionMode();
         return;
+    }
+    applySelectionDomOnly();
+    updateSelectionBar();
+}
+
+/**
+ * „Всички“ от лентата: обхват „В борда“ = показаните карти на текущия борд,
+ * обхват „Бележки“ = всички бележки в базата (без кошчето), от всички бордове —
+ * така цялата база се маркира и споделя с един файл. Махането на отметката
+ * изчиства избора (лентата се затваря).
+ */
+function selectAllNotesScope(scope) {
+    if (scope === 'board') {
+        selectAllVisibleNotes();
+        return;
+    }
+    const notes = (Array.isArray(allNotesData) ? allNotesData : [])
+        .filter(n => n && n.status !== 1 && String(n.gdid || n.id || '') !== '');
+    if (!notes.length) {
+        exitSelectionMode();
+        return;
+    }
+    selectionState.active = true;
+    selectionState.boardId = currentBoardFilter;
+    selectionState.allScope = 'notes';
+    selectionState.keys.clear();
+    if (notes.length > MASS_SELECTION_LIMIT) showToast((_('selectionTooMany') || '').replace('{max}', MASS_SELECTION_LIMIT), 3000);
+    for (const note of notes) {
+        if (selectionState.keys.size >= MASS_SELECTION_LIMIT) break;
+        selectionState.keys.add(String(note.gdid || note.id));
     }
     applySelectionDomOnly();
     updateSelectionBar();
@@ -23205,13 +23269,17 @@ async function exportNotesCxFile(notes) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+    // Съобщение с бутон OK: колко бележки, във файл с какво име и къде.
+    // Папката е тази за изтегляния на браузъра — точното ѝ място браузърът не казва.
+    let doneMsg = (_n('exportNoteDone', list.length) || '')
+        .replace('{name}', fileName)
+        .replace('{folder}', _('exportNoteFolder') || 'Downloads');
     if (missing > 0) {
-        showToast(_n('exportNoteMissingFiles', missing + (missingBackground ? 1 : 0)), 6000);
+        doneMsg += '\n' + _n('exportNoteMissingFiles', missing + (missingBackground ? 1 : 0));
     } else if (missingBackground) {
-        showToast(_('exportBoardBackgroundMissing'), 6000);
-    } else {
-        showToast(_('exportNoteDone').replace('{name}', fileName), 4000);
+        doneMsg += '\n' + _('exportBoardBackgroundMissing');
     }
+    showMessagePopup(doneMsg);
 }
 
 function pickCxNoteFile(boardId) {
