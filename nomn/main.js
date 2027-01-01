@@ -5845,6 +5845,7 @@ async function permanentlyDeleteNote(noteGdid, noteId, skipUI = false, opts = {}
     }
 
     // 4. Памет и екран - само след като източниците са изчистени.
+    deleteNoteDraftForNote(actualGdid, noteToDelete ? noteToDelete.id : noteId); // черновата пада с бележката (b5.283)
     const midx = allNotesData.findIndex(n => n === noteToDelete || (actualGdid && String(n.gdid) === String(actualGdid)));
     if (midx !== -1) allNotesData.splice(midx, 1);
     const noteEl = document.querySelector(`.note[data-g="${actualGdid}"]`) ||
@@ -9939,7 +9940,10 @@ async function handleAccountSwitchReset(previousEmail, newEmail) {
     }
     try {
         const deleted = await deleteNotesDB();
-        if (deleted) dbExists = false;
+        if (deleted) {
+            dbExists = false;
+            clearNoteDrafts(); // черновите са от стария акаунт, без записани бележки (b5.283)
+        }
         return deleted;
     } catch (e) {
         console.warn('Error deleting old NotesDB on account switch:', e);
@@ -13826,8 +13830,11 @@ async function closeHiddenNoteWindows() {
                     saveEditedNote(true);
                 });
             });
+        } else {
+            dirty.forEach(w => discardNewNoteDraft(w)); // изхвърлена нова бележка - и черновата ѝ (b5.284)
         }
     }
+    hidden.forEach(w => { if (!dirty.includes(w)) discardNewNoteDraft(w); });
     hidden.forEach(w => { if (w.open) closeNoteWindow(w); });
 }
 
@@ -15437,8 +15444,15 @@ async function closeAllNoteWindows() {
                     saveEditedNote(true);
                 });
             });
+        } else {
+            // „Не“ значи изхвърляне: черновата на нова бележка пада с нея (b5.284),
+            // иначе при следващо пускане ще се предложи бележка, която човекът е отказал.
+            dirty.forEach(w => discardNewNoteDraft(w));
         }
     }
+    // Празна нова бележка не е „мръсна“, но чернова от изтрит преди малко текст може
+    // още да стои (таймерът не е изтекъл) - и тя пада при затваряне.
+    open.forEach(w => { if (!dirty.includes(w)) discardNewNoteDraft(w); });
     getOpenNoteWindows().forEach(closeNoteWindow);
     return true;
 }
@@ -15472,6 +15486,9 @@ window.forgetDeletedNotes = function (ids) {
         });
         // Прозорец на бележка, която вече не е в паметта.
         wanted.forEach(gdid => closeWin(null, gdid));
+        // Черновите на изтритите бележки падат с тях (b5.283), и за бележки извън паметта.
+        gone.forEach(note => deleteNoteDraftForNote(note.gdid, note.id));
+        wanted.forEach(gdid => deleteNoteDraftForNote(gdid, null));
         if (!gone.length) return 0;
         const safe = (fn) => { try { fn(); } catch (e) { console.warn('forgetDeletedNotes: refresh failed', e); } };
         boardIds.forEach(b => safe(() => updateBoardCounterUI(b)));
@@ -17197,6 +17214,7 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     delete modalBody.dataset.initialTitleFormat;
     delete modalBody.dataset.draftText;
     delete modalBody.dataset.draftTitle;
+    delete modalBody.dataset.noteDraftPendingChoice;
     // Затворен преглед (окото) без запис оставяше флага на тялото и следващата бележка в същия прозорец се
     // смяташе за преглед: празни полета в реда, а промяна на часа не се записваше (b2.18). previewEditedNote
     // ги вдига наново след showModal.
@@ -17208,6 +17226,12 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
     delete modalBody.dataset.previewDraftJoined;
     modalBody.dataset.boardId = (options && options.boardId) ? options.boardId : '';
     modalBody.dataset.isNewNote = options.isNewNote ? 'true' : 'false';
+    // Ключът на черновата на нова бележка (b5.284): свой, уникален - временното id на новата
+    // бележка може да се повтори при следващо пускане и черновата би се показала за друга.
+    // При възстановяване на чернова ключът идва от options, за да се презаписва същата чернова.
+    if (options && options.noteDraftKey) modalBody.dataset.noteDraftKey = options.noteDraftKey;
+    else if (options.isNewNote) modalBody.dataset.noteDraftKey = newNoteDraftKey();
+    else delete modalBody.dataset.noteDraftKey;
     modalBody.dataset.color = typeof noteColor === 'string' ? noteColor.toUpperCase() : (noteColor || '');
     if (options.maskedLinks) {
         modalBody.dataset.maskedLinks = JSON.stringify(options.maskedLinks);
@@ -18068,6 +18092,9 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const isNewNote = modalBody.dataset.isNewNote === 'true';
                 if (isEditing || isNewNote) {
                     modalBody.dataset.boardId = newBoardId;
+                    // Черновата пази борда (b5.284), а изборът е извън прозореца и кликът
+                    // в него не пуска таймера - пускаме го тук.
+                    if (win) scheduleNoteDraft(win);
                     const b = boardsData.find(board => (board.gdid || board.id) == newBoardId);
                     const currentBoardNameEl = document.getElementById('modal-board-name');
                     if (currentBoardNameEl && b) {
@@ -19053,8 +19080,16 @@ function showAllBoardsModal(onSelectCallback = null, hint = '', options = {}) {
             if (headerButton) {
                 // Затваряме модала
                 boardsModal.classList.remove('visible');
-                // Симулираме клик върху бутона в хедъра
-                headerButton.click();
+                // Активният борд и оттук показва менюто „Борд“/„Импорт“ (b5.285): кликът
+                // върху хедъра е програмен и менюто там се отваря само при истинско докосване.
+                if (Array.isArray(boardsData)
+                    && boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+                    && String(boardMenuActiveId()) === String(boardId)) {
+                    showActiveBoardMenu(headerButton, boardId);
+                } else {
+                    // Симулираме клик върху бутона в хедъра
+                    headerButton.click();
+                }
             }
         }
     });
@@ -21639,6 +21674,14 @@ function ensureSelectionBar() {
         e.stopPropagation();
         bulkCopySelectedNotes();
     });
+    const shareBtn = document.createElement('button');
+    shareBtn.type = 'button';
+    shareBtn.id = 'selection-share-btn';
+    shareBtn.className = 'selection-bar-btn';
+    shareBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        bulkShareSelectedNotes();
+    });
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.id = 'selection-delete-btn';
@@ -21660,6 +21703,7 @@ function ensureSelectionBar() {
     });
     bar.appendChild(moveBtn);
     bar.appendChild(copyBtn);
+    bar.appendChild(shareBtn);
     bar.appendChild(delBtn);
     bar.appendChild(clearBtn);
     document.body.appendChild(bar);
@@ -21676,16 +21720,23 @@ function updateSelectionBar() {
     }
     bar.hidden = false;
     const countEl = document.getElementById('selection-count');
-    if (countEl) countEl.textContent = (_('selectionCount') || 'Selected: {count}').replace('{count}', count);
+    if (countEl) countEl.textContent = String(count);
     const moveBtn = document.getElementById('selection-move-btn');
     if (moveBtn) moveBtn.textContent = _('selectionMove') || 'Move';
     const copyBtn = document.getElementById('selection-copy-btn');
     if (copyBtn) copyBtn.textContent = _('selectionCopy') || 'Copy';
+    const shareBtn = document.getElementById('selection-share-btn');
+    if (shareBtn) {
+        shareBtn.textContent = _('selectionShare') || 'Share';
+        shareBtn.title = _('exportNoteFileTooltip') || '';
+        // В кошчето не се споделя, а и „Изтрий окончателно“ е дълъг надпис.
+        shareBtn.hidden = currentBoardFilter === 'trash';
+    }
     const delBtn = document.getElementById('selection-delete-btn');
     if (delBtn) {
         delBtn.textContent = (currentBoardFilter === 'trash')
             ? (_('selectionDeletePermanent') || 'Delete permanently')
-            : (_('selectionDelete') || 'Delete {count}').replace('{count}', count);
+            : (_('selectionDelete') || 'Delete');
     }
     const clearBtn = document.getElementById('selection-clear-btn');
     if (clearBtn) {
@@ -22097,6 +22148,18 @@ async function bulkCopySelectedNotes() {
     localStorage.setItem(COPIED_NOTES_STORAGE_KEY, JSON.stringify(gdids));
     exitSelectionMode();
     showToast((_('selectionCopied') || 'Copied {count} notes for pasting.').replace('{count}', gdids.length), 3000);
+}
+
+/** Сподели избраните като .cxnote файл (една бележка или пакет с всички избрани). */
+async function bulkShareSelectedNotes() {
+    if (selectionState.keys.size === 0) return;
+    const targets = getSelectedNotes();
+    if (!targets.length) {
+        exitSelectionMode();
+        return;
+    }
+    await exportNotesCxFile(targets);
+    exitSelectionMode();
 }
 
 /** Поставя копираните бележки от localStorage в текущия борд (пропуска бележки от същия борд). */
@@ -22660,6 +22723,524 @@ function boardTextColorOn(background, preferred) {
     return best;
 }
 
+/* --- СПОДЕЛЯНЕ НА БЕЛЕЖКА С ФАЙЛ (.cxnote) И МЕНЮ НА АКТИВНИЯ БОРД (b5.285) ---
+ * Докосването на бутона на вече активния борд не го презарежда, а показва меню с две опции:
+ * „Борд“ — панелът, който се отваря и с моливчето в менюто на бордовете (showNewBoardModal);
+ * „Импорт“ — зарежда получен .cxnote файл в този борд.
+ * .cxnote е ZIP пакет (без външна библиотека: CompressionStream/DecompressionStream на
+ * браузъра, CRC32 тук): note.json с записа на бележката както е (заключената пътува
+ * шифрована, с общата парола) и files/ с прикачените файлове и вградените картинки.
+ * Експортът е бутон „Сподели“ в лентата на избора (дълго натискане на картата). */
+let activeBoardMenuEl = null;
+let activeBoardMenuAnchor = null;
+
+function closeActiveBoardMenu() {
+    if (activeBoardMenuEl) activeBoardMenuEl.remove();
+    activeBoardMenuEl = null;
+    activeBoardMenuAnchor = null;
+    document.removeEventListener('pointerdown', activeBoardMenuOutside, true);
+    document.removeEventListener('keydown', activeBoardMenuKey, true);
+}
+
+function activeBoardMenuOutside(e) {
+    if (activeBoardMenuEl && !activeBoardMenuEl.contains(e.target)) closeActiveBoardMenu();
+}
+
+function activeBoardMenuKey(e) {
+    if (e.key === 'Escape') closeActiveBoardMenu();
+}
+
+function showActiveBoardMenu(anchor, boardId) {
+    // Второ докосване на същия бутон затваря менюто.
+    if (activeBoardMenuEl && activeBoardMenuAnchor === anchor) {
+        closeActiveBoardMenu();
+        return;
+    }
+    closeActiveBoardMenu();
+    const menu = document.createElement('div');
+    menu.className = 'nm-inline-menu';
+    menu.style.minWidth = '150px';
+    const addRow = (label, action) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'nm-inline-menu-row';
+        row.textContent = label;
+        row.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeActiveBoardMenu();
+            action();
+        });
+        menu.appendChild(row);
+    };
+    addRow(_('boardMenuBoard'), () => showNewBoardModal());
+    addRow(_('boardMenuImport'), () => pickCxNoteFile(boardId));
+    document.body.appendChild(menu);
+    const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 8, bottom: 8 };
+    const width = menu.offsetWidth || 150;
+    menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+    menu.style.top = (rect.bottom + 6) + 'px';
+    activeBoardMenuEl = menu;
+    activeBoardMenuAnchor = anchor;
+    document.addEventListener('pointerdown', activeBoardMenuOutside, true);
+    document.addEventListener('keydown', activeBoardMenuKey, true);
+}
+
+// --- ZIP без библиотека: запис с deflate-raw (CompressionStream), четене на store/deflate ---
+const cxZipCrcTable = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        table[n] = c >>> 0;
+    }
+    return table;
+})();
+
+function cxZipCrc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) crc = cxZipCrcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+async function cxZipDeflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return { method: 0, data: bytes };
+    try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+        const data = new Uint8Array(await new Response(stream).arrayBuffer());
+        return data.length < bytes.length ? { method: 8, data } : { method: 0, data: bytes };
+    } catch (e) {
+        return { method: 0, data: bytes };
+    }
+}
+
+async function cxZipInflate(bytes) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('DecompressionStream missing');
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function cxZipBuild(entries) {
+    const encoder = new TextEncoder();
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    for (const entry of entries) {
+        const nameBytes = encoder.encode(entry.name);
+        const { method, data } = await cxZipDeflate(entry.data);
+        const crc = cxZipCrc32(entry.data);
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true);
+        local.setUint16(4, 20, true);
+        local.setUint16(6, 0x0800, true); // UTF-8 имена
+        local.setUint16(8, method, true);
+        local.setUint16(10, dosTime, true);
+        local.setUint16(12, dosDate, true);
+        local.setUint32(14, crc, true);
+        local.setUint32(18, data.length, true);
+        local.setUint32(22, entry.data.length, true);
+        local.setUint16(26, nameBytes.length, true);
+        chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+        const head = new DataView(new ArrayBuffer(46));
+        head.setUint32(0, 0x02014b50, true);
+        head.setUint16(4, 20, true);
+        head.setUint16(6, 20, true);
+        head.setUint16(8, 0x0800, true);
+        head.setUint16(10, method, true);
+        head.setUint16(12, dosTime, true);
+        head.setUint16(14, dosDate, true);
+        head.setUint32(16, crc, true);
+        head.setUint32(20, data.length, true);
+        head.setUint32(24, entry.data.length, true);
+        head.setUint16(28, nameBytes.length, true);
+        head.setUint32(42, offset, true);
+        central.push(new Uint8Array(head.buffer), nameBytes);
+        offset += 30 + nameBytes.length + data.length;
+    }
+    const centralSize = central.reduce((sum, chunk) => sum + chunk.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, centralSize, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/octet-stream' });
+}
+
+async function cxZipRead(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 65536; i--) {
+        if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('not a zip');
+    const count = view.getUint16(eocd + 10, true);
+    let pos = view.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder();
+    const files = new Map();
+    for (let n = 0; n < count; n++) {
+        if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('bad zip directory');
+        const method = view.getUint16(pos + 10, true);
+        const compSize = view.getUint32(pos + 20, true);
+        const nameLen = view.getUint16(pos + 28, true);
+        const extraLen = view.getUint16(pos + 30, true);
+        const commentLen = view.getUint16(pos + 32, true);
+        const localOffset = view.getUint32(pos + 42, true);
+        const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+        const localNameLen = view.getUint16(localOffset + 26, true);
+        const localExtraLen = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+        const comp = bytes.subarray(dataStart, dataStart + compSize);
+        files.set(name, method === 8 ? await cxZipInflate(comp) : new Uint8Array(comp));
+        pos += 46 + nameLen + extraLen + commentLen;
+    }
+    return files;
+}
+
+// Прикачените на бележката + вградените картинки без собствен запис — както при копиране.
+function cxNoteAttachmentItems(note) {
+    const items = new Map();
+    const addItem = (rawName, type, record) => {
+        const name = inlineImageName(rawName);
+        const t = [1, 2, 3, 4].includes(Number(type)) ? Number(type) : 1;
+        if (!name) return;
+        const key = t + '|' + name.toLowerCase();
+        const existing = items.get(key);
+        if (existing) {
+            if (!existing.record && record) existing.record = record;
+            return;
+        }
+        items.set(key, { name, type: t, record: record || null });
+    };
+    for (const m of (Array.isArray(mediaData) ? mediaData : [])) {
+        if (m && mediaEntryBelongsToNote(m, note.gdid, note.id)) addItem(m.path, m.type, m);
+    }
+    for (const name of noteInlineImageNames(note)) addItem(name, 1, null);
+    return [...items.values()];
+}
+
+async function cxFetchDriveBlob(fileId) {
+    const token = await driveMediaToken();
+    if (!token) return null;
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    return response.ok ? await response.blob() : null;
+}
+
+async function cxFetchAttachmentBlob(item, note) {
+    try {
+        if (item.record && looksLikeDriveFileId(item.record.pathGD) && !isOffline) {
+            const blob = await cxFetchDriveBlob(String(item.record.pathGD));
+            if (blob) return blob;
+        }
+        const mode = await inlineImageSourceMode();
+        if (mode === 'local' || mode === 'archive') {
+            const handle = await ensureInlineDirHandle(mode);
+            if (handle) {
+                const folders = mode === 'local'
+                    ? [ATTACHMENT_TYPE_FOLDERS[item.type] || 'Images']
+                    : ['', 'Images', 'Sound', 'Video', 'Other'];
+                for (const folder of folders) {
+                    try {
+                        const dir = folder ? await handle.getDirectoryHandle(folder, { create: false }) : handle;
+                        return await (await dir.getFileHandle(item.name)).getFile();
+                    } catch (e) { /* следващата папка */ }
+                }
+            }
+        }
+        if (!isOffline && typeof resolveInlineImageFile === 'function') {
+            const resolved = await resolveInlineImageFile(item.name, { gdid: note.gdid, id: note.id });
+            if (resolved && resolved.status === 'ok' && resolved.fileId) {
+                return await cxFetchDriveBlob(String(resolved.fileId));
+            }
+        }
+    } catch (e) {
+        console.warn('[cxnote] Файлът не се прочете:', item.name, e);
+    }
+    return null;
+}
+
+// Име на споделения файл: cx-note.cxnote, cx-note-1.cxnote, cx-note-2.cxnote…
+// Без заглавие/текст от бележката. Поредният номер се пази локално, защото
+// браузърът при повторение сам би добавил „ (1)“ вместо „-1“.
+function cxNoteExportFileName() {
+    let count = 0;
+    try {
+        count = parseInt(localStorage.getItem('cx_note_export_count') || '0', 10) || 0;
+        localStorage.setItem('cx_note_export_count', String(count + 1));
+    } catch (e) { /* без localStorage всеки файл е cx-note.cxnote */ }
+    return count === 0 ? 'cx-note.cxnote' : `cx-note-${count}.cxnote`;
+}
+
+async function exportNotesCxFile(notes) {
+    const list = (Array.isArray(notes) ? notes : [notes]).filter(Boolean);
+    if (!list.length) return;
+    const entries = [];
+    const packed = [];
+    let missing = 0;
+    for (let noteIndex = 0; noteIndex < list.length; noteIndex++) {
+        const note = list[noteIndex];
+        const media = [];
+        for (const item of cxNoteAttachmentItems(note)) {
+            const blob = await cxFetchAttachmentBlob(item, note);
+            if (!blob) { missing++; continue; }
+            // При пакет с няколко бележки имената носят и номера на бележката,
+            // за да не се сблъскат еднакви имена от различни бележки.
+            const fileName = list.length === 1
+                ? `files/${media.length}-${item.name}`
+                : `files/${noteIndex}-${media.length}-${item.name}`;
+            entries.push({ name: fileName, data: new Uint8Array(await blob.arrayBuffer()) });
+            media.push({
+                path: item.name,
+                type: item.type,
+                description: (item.record && item.record.description) || '',
+                file: fileName
+            });
+        }
+        const noteCopy = JSON.parse(JSON.stringify(note));
+        delete noteCopy.gdid;
+        delete noteCopy.boardid;
+        packed.push({ note: noteCopy, media });
+    }
+    // Една бележка пази стария вид на пакета; няколко пътуват в notes[].
+    const manifest = list.length === 1
+        ? { format: 'cxnote', version: 1, exportedAt: Date.now(), note: packed[0].note, media: packed[0].media }
+        : { format: 'cxnote', version: 1, exportedAt: Date.now(), notes: packed };
+    entries.unshift({ name: 'note.json', data: new TextEncoder().encode(JSON.stringify(manifest)) });
+    const blob = await cxZipBuild(entries);
+    const fileName = cxNoteExportFileName();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    if (missing > 0) {
+        showToast(_n('exportNoteMissingFiles', missing), 6000);
+    } else {
+        showToast(_('exportNoteDone').replace('{name}', fileName), 4000);
+    }
+}
+
+function pickCxNoteFile(boardId) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.cxnote,application/zip,application/octet-stream';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', async () => {
+        const file = input.files && input.files[0];
+        input.remove();
+        if (file) await importCxNoteFile(file, boardId);
+    });
+    input.click();
+}
+
+function cxRenameInlineImages(formatString, renameMap) {
+    if (!formatString || !renameMap.size) return formatString;
+    return String(formatString).split('|').map(part => {
+        try {
+            const fmt = JSON.parse(part);
+            if (Number(fmt.type) === 8) {
+                const renamed = renameMap.get(inlineImageName(fmt.paramstring).toLowerCase());
+                if (renamed) fmt.paramstring = renamed;
+            }
+            return JSON.stringify(fmt);
+        } catch (e) {
+            return part;
+        }
+    }).join('|');
+}
+
+async function importCxNoteFile(file, boardId) {
+    let manifest;
+    let files;
+    let entries;
+    try {
+        files = await cxZipRead(file);
+        const raw = files.get('note.json');
+        if (!raw) throw new Error('note.json missing');
+        manifest = JSON.parse(new TextDecoder().decode(raw));
+        // Пакетът е или с една бележка (note/media), или с няколко (notes[]).
+        entries = (manifest && Array.isArray(manifest.notes))
+            ? manifest.notes
+            : [{ note: manifest && manifest.note, media: manifest && manifest.media }];
+        if (!manifest || manifest.format !== 'cxnote' || !entries.length
+            || entries.some(e => !e || !e.note || typeof e.note.notetxt !== 'string')) {
+            throw new Error('bad cxnote');
+        }
+    } catch (e) {
+        console.warn('[cxnote] Импортът се провали:', e);
+        showToast(_('importNoteError'), 5000);
+        return;
+    }
+    const board = (Array.isArray(boardsData) ? boardsData : [])
+        .find(b => String(b.gdid || b.id) === String(boardId));
+    if (!board) {
+        showToast(_('pasteSelectBoard'), 4000);
+        return;
+    }
+    const targetBoardId = useArhDb ? board.id : (board.gdid || board.id);
+    const imported = [];
+    setRefreshBusy(true);
+    try {
+        for (const entry of entries) {
+            try {
+                imported.push(await importCxNoteEntry(entry, files, targetBoardId));
+            } catch (e) {
+                console.error('[cxnote] Импортът се провали:', e);
+            }
+        }
+    } finally {
+        setRefreshBusy(false);
+    }
+    if (!imported.length) {
+        showToast(_('importNoteError'), 5000);
+        return;
+    }
+    updateBoardCounterUI(targetBoardId);
+    applyFilters();
+    if (imported.length === 1) {
+        showToast(_('importNoteDone'), 4000);
+        openNoteByData(imported[0]);
+    } else {
+        showToast(_n('importNotesDone', imported.length), 4000);
+    }
+}
+
+/** Една бележка от пакета: нов запис в борда + прикачените ѝ файлове. */
+async function importCxNoteEntry(entry, files, targetBoardId) {
+    const mediaList = (Array.isArray(entry.media) ? entry.media : [])
+        .filter(m => m && m.path && m.file && files.has(m.file));
+    // Свободни имена тук: заето име се преименува и вградената картинка в текста сочи новото.
+    const renameMap = new Map();
+    for (const m of mediaList) {
+        m.newName = nmUniqueAttachmentName(inlineImageName(m.path));
+        if (m.newName.toLowerCase() !== inlineImageName(m.path).toLowerCase()) {
+            renameMap.set(inlineImageName(m.path).toLowerCase(), m.newName);
+        }
+    }
+    const src = entry.note;
+    trackMaxIds(allNotesData);
+    noteId++;
+    noteNumord++;
+    const now = Date.now();
+    const note = {
+        ...src,
+        boardid: targetBoardId,
+        id: noteId,
+        numord: noteNumord,
+        status: 0,
+        datemod: now,
+        timer: 0,
+        timer_type: -1,
+        calendarDate: 0,
+        eventId: 0,
+        gdid: String(noteId)
+    };
+    note.text_span = cxRenameInlineImages(src.text_span || '', renameMap);
+    note.title_span = cxRenameInlineImages(src.title_span || '', renameMap);
+    if (note.uiState && typeof note.uiState === 'object' && !Array.isArray(note.uiState)) {
+        const kept = {};
+        if (note.uiState.imgbase && typeof note.uiState.imgbase === 'object') {
+            kept.imgbase = {};
+            for (const [name, base] of Object.entries(note.uiState.imgbase)) {
+                kept.imgbase[renameMap.get(name.toLowerCase()) || name] = base;
+            }
+        }
+        if (note.uiState.sp !== undefined) kept.sp = note.uiState.sp;
+        note.uiState = Object.keys(kept).length ? kept : undefined;
+    }
+    allNotesData.push(note);
+    // Същият път като запис на бележка: Drive файл (ново gdid), локална папка, IndexedDB.
+    await writeNoteToSources(note, null);
+    if (!looksLikeDriveFileId(note.gdid) && !(useGoogleDb && !isOffline)) {
+        // Само база/офлайн: локален идентификатор, за да сочат media записите към бележката.
+        note.gdid = `L${Date.now()}`;
+        if (localStorage.getItem('useIndexedDb') !== 'false') {
+            await bulkPutDB(NOTE_STORE_NAME, note, true);
+        }
+    }
+    for (const m of mediaList) {
+        const type = [1, 2, 3, 4].includes(Number(m.type)) ? Number(m.type) : 1;
+        const folderName = ATTACHMENT_TYPE_FOLDERS[type] || 'Images';
+        const blob = new Blob([files.get(m.file)]);
+        const attachFile = new File([blob], m.newName, { type: blob.type || '' });
+        let uploaded = false;
+        if (useGoogleDb && !isOffline) {
+            try {
+                const folderId = await getFolderID();
+                let targetFolderId = folderIds[folderName] || localStorage.getItem(`gdrive_folder_id_${folderName}`);
+                if (!targetFolderId && folderId) {
+                    targetFolderId = await createNewGDriveFolder(folderName, folderId);
+                    if (targetFolderId) {
+                        folderIds[folderName] = targetFolderId;
+                        localStorage.setItem(`gdrive_folder_id_${folderName}`, targetFolderId);
+                    }
+                }
+                if (folderId && targetFolderId) {
+                    const imageGdid = await uploadBlobToGDrive(targetFolderId, m.newName, attachFile, attachFile.type);
+                    if (imageGdid) {
+                        if (type === 1) rememberFreshAttachmentBlob(imageGdid, attachFile);
+                        const pendingEntry = { path: m.newName, pathGD: String(imageGdid), type, description: m.description || '', _pending: true, _blobUrl: '' };
+                        addPendingAttachment(note.id, pendingEntry);
+                        await linkPendingAttachmentInBackground(note.id, attachFile, folderName,
+                            String(imageGdid), pendingEntry, folderId, m.newName, type);
+                        uploaded = true;
+                    }
+                }
+            } catch (e) {
+                console.warn('[cxnote] Качването на прикачен файл се провали:', m.newName, e);
+            }
+        }
+        if (!uploaded) {
+            // Без Drive: файлът в локалната папка (ако има такава) и запис в паметта/базата.
+            try {
+                const mode = await inlineImageSourceMode();
+                if (mode === 'local') {
+                    const handle = await ensureInlineDirHandle(mode);
+                    if (handle) {
+                        const dir = await handle.getDirectoryHandle(folderName, { create: true });
+                        const fileHandle = await dir.getFileHandle(m.newName, { create: true });
+                        const writable = await fileHandle.createWritable();
+                        await writable.write(blob);
+                        await writable.close();
+                    }
+                }
+            } catch (e) {
+                console.warn('[cxnote] Локалният запис на прикачен файл се провали:', m.newName, e);
+            }
+            const maxMediaId = mediaData.reduce((max, entry) => Math.max(max, +(entry.id || 0)), 0);
+            const mediaEntry = {
+                datemod: Date.now(),
+                description: m.description || '',
+                gdid: '',
+                id: maxMediaId + 1,
+                noteid: note.gdid,
+                path: m.newName,
+                pathGD: '',
+                type
+            };
+            mediaData.push(mediaEntry);
+            if (localStorage.getItem('useIndexedDb') !== 'false') {
+                await bulkPutDB(MEDIA_STORE_NAME, [mediaEntry], true);
+            }
+        }
+    }
+    if (notesContainer && typeof createNoteElement === 'function') {
+        const el = await createNoteElement(note);
+        if (el) notesContainer.appendChild(el);
+    }
+    return note;
+}
+
 async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
     const { boardCounts = new Map(), reminderCount = 0, calendarCount = 0, expiredCount = 0 } = extraCounts;
     const boardsNote = document.createElement('div');
@@ -22732,6 +23313,15 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
                 showAllBoardsModal();
                 return;
             }
+        }
+        // Докосване на вече активния борд: меню „Борд“/„Импорт“ вместо презареждане (b5.285).
+        // Само истинско докосване (isTrusted) и само реален борд: програмните кликове при
+        // зареждане/връщане от календар и служебните изгледи вървят както досега.
+        if (e.isTrusted && !e.ctrlKey && !forcePreview
+            && boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+            && String(boardMenuActiveId()) === String(boardId)) {
+            showActiveBoardMenu(link, boardId);
+            return;
         }
         // 2. Standard Navigation & Scroll
         if (link && link.scrollIntoView) {
@@ -31016,7 +31606,12 @@ async function renderUI({ boardParseError, rerenderOnlyMenu = false }) {
     // пълно изчертаване (applyFilters по-горе вече е сложил картите, значи бележка може да се отвори
     // и по пътя на клика). Функцията сама помни, че е минала: renderUI се вика много пъти.
     // rerenderOnlyMenu не брои - то не строи борда, значи карти още няма.
-    if (!rerenderOnlyMenu) restoreOpenNotesFromLocal();
+    if (!rerenderOnlyMenu) {
+        restoreOpenNotesFromLocal();
+        // Чернова на нова, още незаписана бележка (b5.284) се предлага веднъж при пускане,
+        // след първото пълно изчертаване - бордовете вече са заредени и бордът ѝ се знае.
+        setTimeout(() => offerNewNoteDrafts(), 600);
+    }
 }
 
 
@@ -37919,7 +38514,12 @@ function mergeNotes(baseNote, localNote, serverNote) {
     return { result, conflicts };
 }
 
-async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedConflicts) {
+// options (b5.282, чернова срещу записана версия): localLabel/serverLabel сменят надписите на
+// табчетата, deferApply значи изборът НЕ се прилага тук (нито в отворения прозорец, нито с
+// нов datemod) - викащият решава какво да прави с върнатата версия.
+async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedConflicts, options) {
+    const deferApply = !!(options && options.deferApply);
+    const modalContentBefore = currentModalContent;
     return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.id = 'dual-conflict-overlay';
@@ -37967,7 +38567,7 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
             closeBtn.innerHTML = '&times;';
             closeBtn.title = _('closeButton') || 'Close';
             closeBtn.style.cssText = 'position:absolute;top:10px;right:10px;width:32px;height:32px;padding:0;box-sizing:border-box;border:1px solid #aaa;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:22px;line-height:1;color:#333;z-index:2;';
-            closeBtn.onclick = () => { overlay.remove(); resolve(null); };
+            closeBtn.onclick = () => { if (deferApply) currentModalContent = modalContentBefore; overlay.remove(); resolve(null); };
             card.appendChild(closeBtn);
 
             const bdy = document.createElement('div');
@@ -38006,6 +38606,9 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
             btnEdit.onclick = () => {
                 // Remove the ID collision risk: don't use 'modal-body' here
                 bdy.id = 'conflict-modal-body';
+                // Редакторът чете текста от currentModalContent: при чернова/записана версия
+                // там трябва да е текстът на ТАЗИ карта, иначе се редактира другата версия.
+                if (deferApply) currentModalContent = note.notetxt || '';
                 // Instead of swapping global modalBody, provide it to enableNoteEditing as local param
                 enableNoteEditing(bdy);
                 btnEdit.style.display = 'none'; btnSave.style.right = '50px'; btnEye.style.display = 'flex';
@@ -38045,6 +38648,11 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
                         removedMarkers += tRes.removedLinkMarkers;
                     }
                     notifyRemovedLinkMarkers(removedMarkers);
+                }
+                if (deferApply) {
+                    currentModalContent = modalContentBefore;
+                    overlay.remove(); resolve(note);
+                    return;
                 }
                 note.datemod = Date.now();
 
@@ -38089,8 +38697,8 @@ async function showNoteConflictModal(unusedBase, localNote, serverNote, unusedCo
             t.style = `padding:8px 20px; border:none; border-radius:0 0 10px 10px; cursor:pointer; font-weight:bold; background:${active ? 'darkorange' : '#444'}; color:${active ? '#000' : '#fff'}; transition: 0.3s;`;
             return t;
         };
-        const tabL = createTab(_('conflictTabLocal'), true);
-        const tabS = createTab(_('conflictTabServer'), false);
+        const tabL = createTab((options && options.localLabel) || _('conflictTabLocal'), true);
+        const tabS = createTab((options && options.serverLabel) || _('conflictTabServer'), false);
 
         const switchView = (isLocal) => {
             local.card.style.zIndex = isLocal ? 60 : 40; local.card.style.opacity = isLocal ? '1' : '0.4'; local.card.style.transform = isLocal ? 'scale(1)' : 'scale(0.85) translateY(20px)'; local.card.style.pointerEvents = isLocal ? 'auto' : 'none';
@@ -38150,18 +38758,32 @@ async function resolveLoadedConflicts(duplicates) {
 // Незаписаният текст се пази локално, за да не се губи при срив/затваряне: при промяна се
 // пуска таймер 1.5 s (рестартира се при продължаващо писане) и при пауза черновата се записва
 // веднъж; допълнително се записва при скриване/затваряне на страницата. При запис на бележката
-// черновата се изтрива. При отваряне, ако черновата се различава от записаното, се предлага
-// възстановяване. Пази се в localStorage (синхронен запис - pagehide не чака IndexedDB),
-// по бележка (gdid, иначе id), с текста и форматите на редактора. Заключени бележки не се
-// черновят - откритият текст не бива да стои в localStorage.
+// черновата се изтрива. При отваряне, ако черновата се различава от записаното, тя и
+// записаната версия се показват в конфликтния модал и потребителят избира (b5.282). Пази се в localStorage (синхронен запис - pagehide не чака IndexedDB),
+// по бележка (gdid, иначе id), с текста и форматите на редактора и борда на бележката
+// (boardid/boardTitle, b5.284). И нови, още незаписани бележки се черновят (b5.284) - под
+// свой уникален ключ, с борда и цвета им; при пускане се предлагат в конфликтния модал
+// (чернова срещу „изхвърли“) и избраната се отваря като нова бележка на същия борд.
+// Заключени бележки не се черновят - откритият текст не бива да стои в localStorage.
 const NOTE_DRAFTS_KEY = 'cx_note_drafts';
 const NOTE_DRAFT_DELAY_MS = 1500;
 const noteDraftTimers = new Map();
+const noteDraftSavingWindows = new Set();
 
 function noteDraftKey(gdid, id) {
     if (gdid) return 'g:' + gdid;
     if (id !== undefined && id !== null && id !== '') return 'i:' + id;
     return '';
+}
+function newNoteDraftKey() {
+    return 'n:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+// Изхвърлена нова бележка (затваряне с „Не“ на въпроса за запис, празна нова бележка):
+// черновата ѝ пада, иначе при следващо пускане ще се предложи отказана бележка (b5.284).
+function discardNewNoteDraft(win) {
+    if (!win || !win.body || win.body.dataset.isNewNote !== 'true') return;
+    cancelNoteDraftTimer(win);
+    deleteNoteDraft(win.body.dataset.noteDraftKey);
 }
 function readNoteDrafts() {
     try { return JSON.parse(localStorage.getItem(NOTE_DRAFTS_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -38177,21 +38799,74 @@ function deleteNoteDraft(key) {
     const drafts = readNoteDrafts();
     if (drafts[key]) { delete drafts[key]; writeNoteDrafts(drafts); }
 }
+// Черновата на окончателно изтрита бележка пада с нея (b5.283): иначе остава в localStorage
+// без записана версия - никога не се предлага (предлагането е при отваряне на съществуваща
+// бележка), а при съвпадение на id с друга бележка би се показала за нея. И двата ключа,
+// защото черновата може да е записана преди бележката да получи gdid.
+function deleteNoteDraftForNote(gdid, id) {
+    deleteNoteDraft(noteDraftKey(gdid, null));
+    deleteNoteDraft(noteDraftKey(null, id));
+}
+function clearNoteDrafts() {
+    try { localStorage.removeItem(NOTE_DRAFTS_KEY); } catch (e) { }
+}
+// Триe само чернова, записана до даден момент: по-нова е от редакция след началото на записа
+// на бележката и не бива да пада заради него.
+function deleteNoteDraftIfOlder(key, ts) {
+    if (!key) return;
+    const drafts = readNoteDrafts();
+    if (drafts[key] && (drafts[key].ts || 0) <= ts) { delete drafts[key]; writeNoteDrafts(drafts); }
+}
+// Чернова, равна на записаното, е излишна, когато и да е записана (напр. от pagehide
+// по време на записа на бележката, b5.278).
+function deleteNoteDraftIfMatchesStored(key, noteObj) {
+    if (!key || !noteObj) return;
+    const draft = readNoteDrafts()[key];
+    if (!draft) return;
+    let maskedLinks = [];
+    try { maskedLinks = JSON.parse(draft.maskedLinks || '[]'); } catch (e) { }
+    const draftState = postEditNoteState(draft.body, draft.format, draft.title, draft.titleFormat, draft.hasTitle && !!draft.title, maskedLinks);
+    if (draftState.text === nmEncPlainTextOf(noteObj) && draftState.format === (noteObj.text_span || '') && draftState.titleFormat === (noteObj.title_span || '')) {
+        deleteNoteDraft(key);
+    }
+}
+function cancelNoteDraftTimer(win) {
+    if (!win) return;
+    clearTimeout(noteDraftTimers.get(win));
+    noteDraftTimers.delete(win);
+}
 
 // Снимка на редактора на активния прозорец (вика се през withNoteWindow за другите).
 function snapshotNoteDraft() {
     const modalBodyElem = document.getElementById('modal-body');
-    if (!modalBodyElem || modalBodyElem.dataset.isNewNote === 'true') return null;
-    const key = noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id);
+    if (!modalBodyElem) return null;
+    const isNew = modalBodyElem.dataset.isNewNote === 'true';
+    if (isNew && !modalBodyElem.dataset.noteDraftKey) modalBodyElem.dataset.noteDraftKey = newNoteDraftKey();
+    const key = isNew ? modalBodyElem.dataset.noteDraftKey
+        : noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id);
     if (!key) return null;
-    const noteObj = findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10));
-    if (!noteObj || noteObj.pass === true || (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(noteObj.notetxt))) return null;
+    const noteObj = isNew ? null
+        : findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10));
+    if (!isNew && !noteObj) return null;
+    // Заключена бележка (и нова, с натиснато катинарче) не се чернови; ако чернова вече
+    // има отпреди заключването, тя пада тук, за да не стои открит текст в localStorage.
+    if ((noteObj && (noteObj.pass === true || (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(noteObj.notetxt))))
+        || modalBodyElem.dataset.nmEncPending === 'lock') {
+        deleteNoteDraft(key);
+        return null;
+    }
     const textarea = document.getElementById('note-edit-textarea');
     const titleTextarea = document.getElementById('note-edit-title-textarea');
     const isPreview = modalBodyElem.dataset.isPreview === 'true';
     if (!textarea && modalBodyElem.dataset.draftText === undefined) return null;
+    const boardid = modalBodyElem.dataset.boardId || (noteObj && noteObj.boardid) || currentBoardFilter || '';
+    const board = (boardsData || []).find(b => b && (String(b.gdid) === String(boardid) || String(b.id) === String(boardid)));
     return {
         key,
+        isNew,
+        boardid,
+        boardTitle: board ? board.title : '',
+        color: getModalColorValue(modalBodyElem, noteObj ? noteObj.color : 0),
         body: textarea ? textarea.value : (modalBodyElem.dataset.draftText || ''),
         title: titleTextarea ? titleTextarea.value : (modalBodyElem.dataset.draftTitle || ''),
         hasTitle: !!titleTextarea || (isPreview && modalBodyElem.dataset.previewHasTitle === 'true'),
@@ -38203,12 +38878,33 @@ function snapshotNoteDraft() {
 }
 
 // Записва черновата на прозореца сега; върнат ли е текстът към записаното - черновата пада.
-function flushNoteDraft(win) {
+function flushNoteDraft(win, force) {
     if (!win || !win.open) return;
+    // По време на запис на бележката таймерът не бива да връща черновата, която записът
+    // току-що е направил излишна (b5.278); при скриване/затваряне на страницата (force)
+    // пак се записва, защото записът може да не завърши.
+    if (!force && noteDraftSavingWindows.has(win)) return;
     withNoteWindow(win, () => {
         const snap = snapshotNoteDraft();
         if (!snap) return;
-        if (getNoteUnsavedKind() !== 'edit') { deleteNoteDraft(snap.key); return; }
+        const modalBodyElem = document.getElementById('modal-body');
+        // Чернова, за която потребителят още не е избрал (затворил е конфликтния модал с
+        // хикса, b5.282), не пада от клик/скриване на страницата: пада едва когато текстът
+        // в прозореца стане друг (редакция) и черновата се презапише с него.
+        const pendingChoice = !!(modalBodyElem && modalBodyElem.dataset.noteDraftPendingChoice === 'true');
+        if (getNoteUnsavedKind() !== 'edit') { if (!pendingChoice) deleteNoteDraft(snap.key); return; }
+        // Само цвят/ui промяна също е 'edit', но текстът е записан - чернова не трябва (b5.278).
+        const storedNote = !snap.isNew && modalBodyElem && findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10));
+        if (storedNote) {
+            let maskedLinks = [];
+            try { maskedLinks = JSON.parse(snap.maskedLinks || '[]'); } catch (e) { }
+            const snapState = postEditNoteState(snap.body, snap.format, snap.title, snap.titleFormat, snap.hasTitle && !!snap.title, maskedLinks);
+            if (snapState.text === nmEncPlainTextOf(storedNote) && snapState.format === (storedNote.text_span || '') && snapState.titleFormat === (storedNote.title_span || '')) {
+                if (!pendingChoice) deleteNoteDraft(snap.key);
+                return;
+            }
+        }
+        if (modalBodyElem) delete modalBodyElem.dataset.noteDraftPendingChoice;
         const drafts = readNoteDrafts();
         drafts[snap.key] = snap;
         writeNoteDrafts(drafts);
@@ -38220,7 +38916,7 @@ function scheduleNoteDraft(win) {
     noteDraftTimers.set(win, setTimeout(() => { noteDraftTimers.delete(win); flushNoteDraft(win); }, NOTE_DRAFT_DELAY_MS));
 }
 function flushAllNoteDrafts() {
-    getOpenNoteWindows().forEach(win => { clearTimeout(noteDraftTimers.get(win)); noteDraftTimers.delete(win); flushNoteDraft(win); });
+    getOpenNoteWindows().forEach(win => { cancelNoteDraftTimer(win); flushNoteDraft(win, true); });
 }
 document.addEventListener('input', (e) => {
     if (!e.target || (e.target.id !== 'note-edit-textarea' && e.target.id !== 'note-edit-title-textarea')) return;
@@ -38230,13 +38926,20 @@ document.addEventListener('input', (e) => {
 // Форматните бутони (bold, цвят...) не пускат input - клик в прозореца също пуска таймера;
 // снимката сама решава има ли незаписана промяна.
 document.addEventListener('click', (e) => {
+    // Кликът върху „Запис“ не пуска таймера: той би записал черновата отново след като
+    // записът я е изтрил (b5.278).
+    if (e.target && e.target.closest && e.target.closest('#note-save-btn')) return;
     const win = noteWindows.find(w => w.open && w.el && w.el.contains(e.target));
     if (win) scheduleNoteDraft(win);
 }, true);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAllNoteDrafts(); });
 window.addEventListener('pagehide', flushAllNoteDrafts);
 
-// При отваряне: чернова, различна от записаното, се предлага за възстановяване; отказът я трие.
+// При отваряне: чернова, различна от записаното, се показва в готовия конфликтен модал
+// срещу записаната версия (b5.282) - потребителят вижда двата текста и избира; избраната
+// версия влиза в прозореца като незаписана промяна, записаната бележка не се пипа до „Запис".
+// Затваряне с хикса не избира нищо: черновата остава и модалът ще се покаже при следващо
+// отваряне (noteDraftPendingChoice пази черновата от кликове/скриване междувременно).
 async function offerNoteDraftRestore(win, noteObj) {
     if (!win || !noteObj || noteObj.pass === true) return;
     const key = noteDraftKey(noteObj.gdid, noteObj.id);
@@ -38244,27 +38947,130 @@ async function offerNoteDraftRestore(win, noteObj) {
     if (!draft) return;
     let maskedLinks = [];
     try { maskedLinks = JSON.parse(draft.maskedLinks || '[]'); } catch (e) { }
-    const draftState = postEditNoteState(draft.body, draft.format, draft.title, draft.titleFormat, draft.hasTitle, maskedLinks);
+    // Празно заглавие не се съединява с тялото при запис, значи и тук не се брои (b5.278):
+    // иначе чернова, равна на записаното, изглежда различна и се предлага за възстановяване.
+    const draftState = postEditNoteState(draft.body, draft.format, draft.title, draft.titleFormat, draft.hasTitle && !!draft.title, maskedLinks);
     const storedState = { text: nmEncPlainTextOf(noteObj), format: noteObj.text_span || '', titleFormat: noteObj.title_span || '' };
     if (draftState.text === storedState.text && draftState.format === storedState.format && draftState.titleFormat === storedState.titleFormat) {
         deleteNoteDraft(key);
         return;
     }
-    const restore = await showConfirmation(_('noteDraftRestore') || 'There is an unsaved draft of this note. Restore it?');
+    // Двете карти са копия: модалът редактира/връща тях, записаната бележка не се променя.
+    // Датата на картата на черновата е моментът на черновата, на записаната - datemod.
+    const draftNote = { ...noteObj, notetxt: draftState.text, text_span: draftState.format, title_span: draftState.titleFormat, datemod: draft.ts || noteObj.datemod, _cxDraftVersion: 'draft' };
+    const storedNote = { ...noteObj, notetxt: storedState.text, _cxDraftVersion: 'stored' };
+    const resolved = await showNoteConflictModal(null, draftNote, storedNote, {}, {
+        localLabel: _('conflictTabDraft') || 'DRAFT',
+        serverLabel: _('conflictTabStored') || 'SAVED',
+        deferApply: true
+    });
     if (!win.open || findNoteForWindow(win) !== noteObj) return;
-    if (!restore) { deleteNoteDraft(key); return; }
+    if (!resolved) {
+        withNoteWindow(win, () => {
+            const modalBodyElem = document.getElementById('modal-body');
+            if (modalBodyElem) modalBodyElem.dataset.noteDraftPendingChoice = 'true';
+        });
+        return;
+    }
+    const resolvedState = { text: resolved.notetxt || '', format: resolved.text_span || '', titleFormat: resolved.title_span || '' };
+    if (resolved._cxDraftVersion === 'stored'
+        && resolvedState.text === storedState.text && resolvedState.format === storedState.format && resolvedState.titleFormat === storedState.titleFormat) {
+        // Избрана е записаната версия така, както е: черновата пада, прозорецът вече я показва.
+        deleteNoteDraft(key);
+        withNoteWindow(win, () => {
+            const modalBodyElem = document.getElementById('modal-body');
+            if (modalBodyElem) delete modalBodyElem.dataset.noteDraftPendingChoice;
+        });
+        return;
+    }
+    // Избраната версия (черновата или редактирана в модала) влиза като незаписана промяна:
+    // редакторът се отваря върху нея, а черновата в localStorage се презаписва с нея веднага,
+    // за да не се предложи пак старата при срив преди „Запис".
     withNoteWindow(win, () => {
         const modalBodyElem = document.getElementById('modal-body');
         if (!modalBodyElem) return;
-        modalBodyElem.dataset.draftText = draft.body;
-        modalBodyElem.dataset.draftTitle = draft.title || '';
-        modalBodyElem.dataset.format = draft.format || '';
-        modalBodyElem.dataset.titleFormat = draft.titleFormat || '';
-        modalBodyElem.dataset.maskedLinks = draft.maskedLinks || '[]';
-        if (draft.hasTitle && !draft.title) modalBodyElem.dataset.forceTitle = 'true';
+        delete modalBodyElem.dataset.noteDraftPendingChoice;
+        if (modalBodyElem.querySelector('textarea') || modalBodyElem.dataset.isPreview === 'true') disableNoteEditing(modalBodyElem);
+        delete modalBodyElem.dataset.draftText;
+        delete modalBodyElem.dataset.draftTitle;
+        delete modalBodyElem.dataset.isPreview;
+        currentModalContent = resolvedState.text;
+        modalBodyElem.dataset.format = resolvedState.format;
+        modalBodyElem.dataset.titleFormat = resolvedState.titleFormat;
+        modalBodyElem.innerHTML = getFormattedNoteHtml(resolvedState.text, resolvedState.format, resolvedState.titleFormat, true);
+        hydrateInlineImages(modalBodyElem);
+        if (resolved._cxDraftVersion === 'draft' && draft.hasTitle && !draft.title) {
+            modalBodyElem.dataset.forceTitle = 'true';
+        }
         modalBodyElem.dataset.draftRestored = 'true';
         enableNoteEditing(modalBodyElem);
     });
+    flushNoteDraft(win, true);
+}
+
+// При пускане: чернова на нова, още незаписана бележка няма записана версия, срещу която
+// да се сравни, затова в готовия конфликтен модал срещу нея стои празна карта „ИЗХВЪРЛИ“
+// (b5.284). Избраната чернова се отваря като нова бележка на борда от черновата (ако бордът
+// вече го няма - на първия борд) и продължава да се чернови под същия ключ до „Запис“;
+// „изхвърли“ трие черновата, хиксът не избира нищо и тя се предлага при следващо пускане.
+let noteNewDraftsOffered = false;
+let noteNewDraftsTimer = null;
+async function offerNewNoteDrafts() {
+    if (noteNewDraftsOffered) return;
+    const entries = Object.entries(readNoteDrafts()).filter(([, d]) => d && d.isNew);
+    if (!entries.length) { noteNewDraftsOffered = true; return; }
+    // Бордовете още не са заредени (или лоудърът още стои): изчакваме и опитваме пак,
+    // за да не се предложи черновата на грешен (първи) борд.
+    const loader = document.getElementById('loader-container');
+    if (!(boardsData || []).length || (loader && loader.style.display === 'block')) {
+        if (!noteNewDraftsTimer) noteNewDraftsTimer = setTimeout(() => { noteNewDraftsTimer = null; offerNewNoteDrafts(); }, 1000);
+        return;
+    }
+    noteNewDraftsOffered = true;
+    for (const [key, draft] of entries) {
+        if (getOpenNoteWindows().some(w => w.body && w.body.dataset.noteDraftKey === key)) continue;
+        if (!String(draft.body || '').trim() && !String(draft.title || '').trim()) { deleteNoteDraft(key); continue; }
+        const board = boardsData.find(b => b && (String(b.gdid) === String(draft.boardid) || String(b.id) === String(draft.boardid)))
+            || boardsData[0];
+        const boardId = board.gdid || board.id;
+        let maskedLinks = [];
+        try { maskedLinks = JSON.parse(draft.maskedLinks || '[]'); } catch (e) { }
+        const draftState = postEditNoteState(draft.body, draft.format, draft.title, draft.titleFormat, draft.hasTitle && !!draft.title, maskedLinks);
+        const draftNote = { notetxt: draftState.text, text_span: draftState.format, title_span: draftState.titleFormat, color: draft.color, boardid: boardId, datemod: draft.ts || Date.now(), _cxDraftVersion: 'draft' };
+        const discardNote = { notetxt: '', text_span: '', title_span: '', color: draft.color, boardid: boardId, datemod: draft.ts || Date.now(), _cxDraftVersion: 'discard' };
+        const boardTitle = board.title || draft.boardTitle || '';
+        const resolved = await showNoteConflictModal(null, draftNote, discardNote, {}, {
+            localLabel: (_('conflictTabDraft') || 'DRAFT') + (boardTitle ? ' · ' + boardTitle : ''),
+            serverLabel: _('conflictTabDiscard') || 'DISCARD',
+            deferApply: true
+        });
+        if (!resolved) continue;
+        if (resolved._cxDraftVersion === 'discard') { deleteNoteDraft(key); continue; }
+        trackMaxIds(allNotesData);
+        noteId++;
+        noteNumord++;
+        showModal({
+            raw: resolved.notetxt || '',
+            format: resolved.text_span || '',
+            titleFormat: resolved.title_span || '',
+            color: getNoteColorCss(resolved.color !== undefined ? resolved.color : draft.color),
+            boardId,
+            id: noteId,
+            gdid: '',
+            numord: noteNumord,
+            isNewNote: true,
+            noteDraftKey: key,
+            maskedLinks
+        });
+        const win = activeNoteWindow;
+        if (win && win.body) {
+            if (draft.hasTitle && !draft.title) win.body.dataset.forceTitle = 'true';
+            enableNoteEditing(win.body);
+            // Избраната (евентуално редактирана в модала) версия се презаписва в черновата
+            // веднага, за да не се предложи старата при срив преди „Запис“.
+            flushNoteDraft(win, true);
+        }
+    }
 }
 
 // Текстът и форматите, както биха се записали (postEdit) от дадено състояние на редактора.
@@ -38358,8 +39164,12 @@ function getNoteUnsavedKind() {
 
 async function checkUnsavedChanges(isClosingModal = true) {
     const kind = getNoteUnsavedKind();
-    if (!kind) return true;
     const win = activeNoteWindow;
+    if (!kind) {
+        // Празна нова бележка: чернова от изтрит преди малко текст може още да стои.
+        discardNewNoteDraft(win);
+        return true;
+    }
     const confirmed = await showConfirmation(_('confirmSaveChanges') || "Save changes?");
     // The question may have taken a while: the answer belongs to the window that asked.
     if (win && noteWindows.includes(win)) activateNoteWindow(win, false);
@@ -38368,6 +39178,7 @@ async function checkUnsavedChanges(isClosingModal = true) {
         await saveEditedNote();
         return false;
     }
+    discardNewNoteDraft(win); // „Не“ - новата бележка се изхвърля заедно с черновата ѝ (b5.284)
     return true;
 }
 
@@ -38382,13 +39193,21 @@ function saveEditedNote(forceClose = false) {
         if (contentModal) contentModal.classList.remove('visible');
     }
     showToast(_('savingChanges') || 'Saving changes...', 2000);
+    // Чакащият таймер за черновата се отменя и докато записът върви, таймер не записва
+    // чернова (b5.278): иначе черновата, изтрита от записа, се връщаше след 1.5 s от
+    // редактора, който още стои отворен, и при следващо отваряне се предлагаше по-ранен
+    // вариант на вече записаната бележка.
+    cancelNoteDraftTimer(saveWindow);
+    if (saveWindow) noteDraftSavingWindows.add(saveWindow);
+    const draftKeyAtSave = noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id);
+    const draftNewKeyAtSave = modalBodyElem.dataset.isNewNote === 'true' ? (modalBodyElem.dataset.noteDraftKey || '') : '';
+    const draftSaveStartedAt = Date.now();
+    let draftSaveCompleted = false;
     // --- The rest of the function now runs in the background ---
     (async () => {
         const textarea = document.getElementById('note-edit-textarea');
         const titleTextarea = document.getElementById('note-edit-title-textarea');
         if (!textarea && !modalBodyElem.dataset.draftText) return;
-        // Записът прави черновата излишна (auto save, b5.276).
-        deleteNoteDraft(noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id));
         delete modalBodyElem.dataset.draftRestored;
 
         // Мястото на редакцията за показването след записа (b5.231): съотношението на скрола
@@ -38903,7 +39722,26 @@ function saveEditedNote(forceClose = false) {
         if (isNewNote) {
             syncFolderDataAsync();
         }
-    })(); // End of async background function
+        draftSaveCompleted = true;
+    })().finally(() => {
+        if (saveWindow) noteDraftSavingWindows.delete(saveWindow);
+        // Черновата пада едва след завършен запис, и само ако не е от по-нова редакция;
+        // при отказ/грешка остава, за да не се губи текстът (b5.278).
+        if (draftSaveCompleted) {
+            if (draftNewKeyAtSave) {
+                // Нова бележка: черновата ѝ е под собствения ѝ ключ; ключът по временното id
+                // не се пипа - той може да е чернова на друга, съществуваща бележка (b5.284).
+                deleteNoteDraftIfOlder(draftNewKeyAtSave, draftSaveStartedAt);
+            } else {
+                deleteNoteDraftIfOlder(draftKeyAtSave, draftSaveStartedAt);
+                const keyNow = noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id);
+                deleteNoteDraftIfOlder(keyNow, draftSaveStartedAt);
+                const savedNote = findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10));
+                deleteNoteDraftIfMatchesStored(draftKeyAtSave, savedNote);
+                deleteNoteDraftIfMatchesStored(keyNow, savedNote);
+            }
+        }
+    }); // End of async background function
 }
 
 // Запис на една бележка към всички включени източници (b5.53). Ползва се от катинарчето, за да

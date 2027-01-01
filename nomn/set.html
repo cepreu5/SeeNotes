@@ -1208,6 +1208,17 @@
                 try {
                     if (window.opener && typeof window.opener.forgetDeletedNotes === 'function') window.opener.forgetDeletedNotes(ids);
                 } catch (e) { console.warn('forgetDeletedNotes failed:', e); }
+                // Черновите (cx_note_drafts в localStorage) на изтритите бележки падат с тях
+                // и когато главният прозорец не е отворен да го направи (b5.283).
+                try {
+                    const drafts = JSON.parse(localStorage.getItem('cx_note_drafts') || '{}');
+                    let draftsChanged = false;
+                    ids.forEach(id => { if (drafts['g:' + id]) { delete drafts['g:' + id]; draftsChanged = true; } });
+                    if (draftsChanged) {
+                        if (Object.keys(drafts).length) localStorage.setItem('cx_note_drafts', JSON.stringify(drafts));
+                        else localStorage.removeItem('cx_note_drafts');
+                    }
+                } catch (e) { console.warn('draft cleanup failed:', e); }
                 found = null;
                 confirmBox.style.display = 'none';
                 $('del-board-notes-cancel2').disabled = false;
@@ -1245,8 +1256,6 @@
                 openNotesColLabel: "Етикет",
                 openNotesColUpdated: "Записан",
                 openNotesColNotes: "Бележки",
-                openNotesProfilePrefix: "профил: ",
-                openNotesBoardSuffix: " · борд: {board}",
                 openNotesDeleteConfirm: "Да се изтрие ли списъкът „{name}“? Отворените бележки на това устройство/профил няма да се възстановяват от Drive.",
                 openNotesDeleting: "Изтриване на списъка „{name}“...",
                 openNotesDeleted: "Списъкът „{name}“ е изтрит.",
@@ -1375,8 +1384,6 @@ dupBoardsTitle: "Дублирани бордове",
                 openNotesColLabel: "Label",
                 openNotesColUpdated: "Saved",
                 openNotesColNotes: "Notes",
-                openNotesProfilePrefix: "profile: ",
-                openNotesBoardSuffix: " · board: {board}",
                 openNotesDeleteConfirm: "Delete the list \"{name}\"? The open notes of this device/profile will no longer be restored from Drive.",
                 openNotesDeleting: "Deleting the list \"{name}\"...",
                 openNotesDeleted: "The list \"{name}\" has been deleted.",
@@ -1773,16 +1780,23 @@ dupBoardsTitle: "Duplicate boards",
 
         function openNotesKeyName(key, entry) {
             // Бордов списък (b5.266): ключът е профил.борд, заглавието на борда е в записа.
+            // Показва се като профил.борд, без борд само профилът.
             let name = key;
             if (entry && entry.board) {
                 const base = entry.boardId && key.endsWith('.' + entry.boardId)
                     ? key.slice(0, key.length - entry.boardId.length - 1) : key;
-                name = (base.startsWith('profile:') ? st('openNotesProfilePrefix') + base.slice(8) : base)
-                    + st('openNotesBoardSuffix', { board: entry.board });
+                name = (base.startsWith('profile:') ? base.slice(8) : base) + '.' + entry.board;
             } else if (key.startsWith('profile:')) {
-                name = st('openNotesProfilePrefix') + key.slice(8);
+                name = key.slice(8);
             }
             return name;
+        }
+
+        function formatDriveDate(iso) {
+            const d = new Date(iso);
+            if (!iso || isNaN(d.getTime())) return '—';
+            const p = (n) => String(n).padStart(2, '0');
+            return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
         }
 
         function initOpenNotesLists() {
@@ -1824,7 +1838,7 @@ dupBoardsTitle: "Duplicate boards",
                     const labelCell = document.createElement('td');
                     labelCell.textContent = entry.label || '—';
                     const updCell = document.createElement('td');
-                    updCell.textContent = formatDriveTime(entry.updated);
+                    updCell.textContent = formatDriveDate(entry.updated);
                     const countCell = document.createElement('td');
                     countCell.textContent = Array.isArray(entry.notes) ? entry.notes.length : 0;
                     const delCell = document.createElement('td');
