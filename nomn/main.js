@@ -19080,10 +19080,12 @@ function showAllBoardsModal(onSelectCallback = null, hint = '', options = {}) {
             if (headerButton) {
                 // Затваряме модала
                 boardsModal.classList.remove('visible');
-                // Активният борд и оттук показва менюто „Борд“/„Импорт“ (b5.285): кликът
-                // върху хедъра е програмен и менюто там се отваря само при истинско докосване.
+                // Активният борд и оттук показва менюто (b5.285, служебният — с „Изключи“
+                // b5.292): кликът върху хедъра е програмен и менюто там се отваря само при
+                // истинско докосване.
                 if (Array.isArray(boardsData)
-                    && boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+                    && (boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+                        || boardVisibilitySettingKey(boardId))
                     && String(boardMenuActiveId()) === String(boardId)) {
                     showActiveBoardMenu(headerButton, boardId);
                 } else {
@@ -22724,12 +22726,16 @@ function boardTextColorOn(background, preferred) {
 }
 
 /* --- СПОДЕЛЯНЕ НА БЕЛЕЖКА С ФАЙЛ (.cxnote) И МЕНЮ НА АКТИВНИЯ БОРД (b5.285) ---
- * Докосването на бутона на вече активния борд не го презарежда, а показва меню с две опции:
+ * Докосването на бутона на вече активния борд не го презарежда, а показва меню:
  * „Борд“ — панелът, който се отваря и с моливчето в менюто на бордовете (showNewBoardModal);
- * „Импорт“ — зарежда получен .cxnote файл в този борд.
+ * „Импорт“ — зарежда получен .cxnote файл в този борд (само реален борд);
+ * „Изключи“ — само за служебен борд с отметка в Настройки: маха отметката през същия
+ * setBoardVisibilitySetting, който вика чекбоксът там, и бордът се скрива (b5.292).
  * .cxnote е ZIP пакет (без външна библиотека: CompressionStream/DecompressionStream на
- * браузъра, CRC32 тук): note.json с записа на бележката както е (заключената пътува
- * шифрована, с общата парола) и files/ с прикачените файлове и вградените картинки.
+ * браузъра, CRC32 тук): note.json е йерархия борд -> бележките му (само нужните
+ * бордове, с параметрите им и картинката на „Мой фон“ като файл), а files/ носи
+ * прикачените файлове и вградените картинки. Заключената бележка пътува шифрована,
+ * с общата парола. Старите пакети без йерархия се импортират както досега.
  * Експортът е бутон „Сподели“ в лентата на избора (дълго натискане на картата). */
 let activeBoardMenuEl = null;
 let activeBoardMenuAnchor = null;
@@ -22774,7 +22780,12 @@ function showActiveBoardMenu(anchor, boardId) {
         menu.appendChild(row);
     };
     addRow(_('boardMenuBoard'), () => showNewBoardModal());
-    addRow(_('boardMenuImport'), () => pickCxNoteFile(boardId));
+    const visibilityKey = boardVisibilitySettingKey(boardId);
+    if (visibilityKey) {
+        addRow(_('boardMenuDisable'), () => setBoardVisibilitySetting(visibilityKey, false));
+    } else {
+        addRow(_('boardMenuImport'), () => pickCxNoteFile(boardId));
+    }
     document.body.appendChild(menu);
     const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 8, bottom: 8 };
     const width = menu.offsetWidth || 150;
@@ -22787,6 +22798,35 @@ function showActiveBoardMenu(anchor, boardId) {
 }
 
 // --- ZIP без библиотека: запис с deflate-raw (CompressionStream), четене на store/deflate ---
+// Пакетът се държи изцяло в паметта (цяла база може да е голяма), затова има
+// лимит за некомпресирания размер: 40% от heap лимита на браузъра, между
+// 128 MB и 1 GB; без тази информация — 256 MB. deviceMemory (RAM на
+// устройството, където се дава) също ограничава: 128 MB на всеки GB RAM.
+function cxNoteMemoryLimit() {
+    const MB = 1024 * 1024;
+    let limit = 256 * MB;
+    const heap = (typeof performance !== 'undefined' && performance.memory)
+        ? performance.memory.jsHeapSizeLimit : 0;
+    if (heap > 0) limit = Math.min(1024 * MB, Math.max(128 * MB, heap * 0.4));
+    const ram = (typeof navigator !== 'undefined') ? navigator.deviceMemory : 0;
+    if (ram > 0) limit = Math.min(limit, Math.max(128 * MB, ram * 128 * MB));
+    return Math.floor(limit);
+}
+
+function cxNoteTooLargeError(size, limit) {
+    const error = new Error('cxnote too large');
+    error.code = 'CXNOTE_TOO_LARGE';
+    error.size = size;
+    error.limit = limit;
+    return error;
+}
+
+function cxNoteTooLargeMessage(key, size, limit) {
+    return _(key)
+        .replace('{size}', String(Math.ceil(size / (1024 * 1024))))
+        .replace('{limit}', String(Math.floor(limit / (1024 * 1024))));
+}
+
 const cxZipCrcTable = (() => {
     const table = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -22814,13 +22854,34 @@ async function cxZipDeflate(bytes) {
     }
 }
 
-async function cxZipInflate(bytes) {
+async function cxZipInflate(bytes, maxBytes) {
     if (typeof DecompressionStream === 'undefined') throw new Error('DecompressionStream missing');
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+    // Чете се на части с таван: декларираният в каталога размер може да лъже,
+    // а разкомпресирането не бива да препълни паметта, преди да го забележим.
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > maxBytes) {
+            try { await reader.cancel(); } catch (e) { /* вече е спрял */ }
+            throw cxNoteTooLargeError(total, maxBytes);
+        }
+        chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+    return out;
 }
 
 async function cxZipBuild(entries) {
+    const memoryLimit = cxNoteMemoryLimit();
+    const entriesSize = entries.reduce((sum, entry) => sum + entry.data.length, 0);
+    if (entriesSize > memoryLimit) throw cxNoteTooLargeError(entriesSize, memoryLimit);
     const encoder = new TextEncoder();
     const chunks = [];
     const central = [];
@@ -22871,6 +22932,9 @@ async function cxZipBuild(entries) {
 }
 
 async function cxZipRead(file) {
+    const memoryLimit = cxNoteMemoryLimit();
+    // Още самият файл не бива да е над лимита: той се чете цял в паметта.
+    if (file.size > memoryLimit) throw cxNoteTooLargeError(file.size, memoryLimit);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let eocd = -1;
@@ -22881,22 +22945,54 @@ async function cxZipRead(file) {
     const count = view.getUint16(eocd + 10, true);
     let pos = view.getUint32(eocd + 16, true);
     const decoder = new TextDecoder();
-    const files = new Map();
+    // Първо само каталогът: некомпресираните размери са в него, така че
+    // превишението се хваща, преди да се разкомпресира каквото и да е.
+    const items = [];
+    let totalSize = 0;
     for (let n = 0; n < count; n++) {
-        if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('bad zip directory');
+        if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) {
+            throw new Error('bad zip directory');
+        }
         const method = view.getUint16(pos + 10, true);
         const compSize = view.getUint32(pos + 20, true);
+        const plainSize = view.getUint32(pos + 24, true);
         const nameLen = view.getUint16(pos + 28, true);
         const extraLen = view.getUint16(pos + 30, true);
         const commentLen = view.getUint16(pos + 32, true);
         const localOffset = view.getUint32(pos + 42, true);
+        if (pos + 46 + nameLen > bytes.length || localOffset + 30 > bytes.length) {
+            throw new Error('bad zip directory');
+        }
         const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
         const localNameLen = view.getUint16(localOffset + 26, true);
         const localExtraLen = view.getUint16(localOffset + 28, true);
         const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-        const comp = bytes.subarray(dataStart, dataStart + compSize);
-        files.set(name, method === 8 ? await cxZipInflate(comp) : new Uint8Array(comp));
+        if (dataStart + compSize > bytes.length) throw new Error('bad zip directory');
+        // 0xFFFFFFFF е ZIP64 маркер — такива пакети тук не се четат и със
+        // сигурност са над лимита за паметта.
+        totalSize += Math.max(plainSize, method === 8 ? 0 : compSize);
+        if (plainSize === 0xFFFFFFFF || compSize === 0xFFFFFFFF || totalSize > memoryLimit) {
+            throw cxNoteTooLargeError(totalSize, memoryLimit);
+        }
+        items.push({ name, method, comp: bytes.subarray(dataStart, dataStart + compSize) });
         pos += 46 + nameLen + extraLen + commentLen;
+    }
+    const files = new Map();
+    let unpacked = 0;
+    for (const item of items) {
+        let data;
+        try {
+            data = item.method === 8
+                ? await cxZipInflate(item.comp, memoryLimit - unpacked)
+                : new Uint8Array(item.comp);
+        } catch (e) {
+            // Размерът в съобщението да е за целия пакет, не само за файла.
+            if (e && e.code === 'CXNOTE_TOO_LARGE') { e.size += unpacked; e.limit = memoryLimit; }
+            throw e;
+        }
+        unpacked += data.length;
+        if (unpacked > memoryLimit) throw cxNoteTooLargeError(unpacked, memoryLimit);
+        files.set(item.name, data);
     }
     return files;
 }
@@ -22981,20 +23077,42 @@ async function exportNotesCxFile(notes) {
     const list = (Array.isArray(notes) ? notes : [notes]).filter(Boolean);
     if (!list.length) return;
     const entries = [];
-    const packed = [];
+    // Същият лимит като при импорт: пакетът се сглобява цял в паметта, затова
+    // размерът се следи още при събирането на файловете, не накрая.
+    const memoryLimit = cxNoteMemoryLimit();
+    let entriesSize = 0;
+    const addEntry = (name, data) => {
+        entriesSize += data.length;
+        if (entriesSize > memoryLimit) {
+            showToast(cxNoteTooLargeMessage('exportNoteTooLarge', entriesSize, memoryLimit), 8000);
+            return false;
+        }
+        entries.push({ name, data });
+        return true;
+    };
+    // Йерархия борд -> бележки: само бордовете на избраните бележки, в реда
+    // на първото им появяване; името/параметрите на борда пътуват веднъж.
+    const groups = [];
+    const groupByBoard = new Map();
     let missing = 0;
+    let missingBackground = false;
     for (let noteIndex = 0; noteIndex < list.length; noteIndex++) {
         const note = list[noteIndex];
         const media = [];
         for (const item of cxNoteAttachmentItems(note)) {
             const blob = await cxFetchAttachmentBlob(item, note);
             if (!blob) { missing++; continue; }
+            if (entriesSize + blob.size > memoryLimit) {
+                showToast(cxNoteTooLargeMessage(
+                    'exportNoteTooLarge', entriesSize + blob.size, memoryLimit), 8000);
+                return;
+            }
             // При пакет с няколко бележки имената носят и номера на бележката,
             // за да не се сблъскат еднакви имена от различни бележки.
             const fileName = list.length === 1
                 ? `files/${media.length}-${item.name}`
                 : `files/${noteIndex}-${media.length}-${item.name}`;
-            entries.push({ name: fileName, data: new Uint8Array(await blob.arrayBuffer()) });
+            if (!addEntry(fileName, new Uint8Array(await blob.arrayBuffer()))) return;
             media.push({
                 path: item.name,
                 type: item.type,
@@ -23003,15 +23121,80 @@ async function exportNotesCxFile(notes) {
             });
         }
         const noteCopy = JSON.parse(JSON.stringify(note));
-        delete noteCopy.gdid;
-        delete noteCopy.boardid;
-        packed.push({ note: noteCopy, media });
+        // Излишното за получателя не пътува: идентификатори, статус и
+        // таймер/календар на изпращача (импортът ги слага наново/нулира).
+        for (const key of ['gdid', 'boardid', 'id', 'numord', 'status', 'datemod',
+            'timer', 'timer_type', 'calendarDate', 'eventId']) delete noteCopy[key];
+        if (noteCopy.uiState && typeof noteCopy.uiState === 'object' && !Array.isArray(noteCopy.uiState)) {
+            const kept = {};
+            if (noteCopy.uiState.imgbase !== undefined) kept.imgbase = noteCopy.uiState.imgbase;
+            if (noteCopy.uiState.sp !== undefined) kept.sp = noteCopy.uiState.sp;
+            noteCopy.uiState = Object.keys(kept).length ? kept : undefined;
+        }
+        const board = (Array.isArray(boardsData) ? boardsData : [])
+            .find(b => String(b.gdid || b.id) === String(note.boardid)
+                || String(b.id) === String(note.boardid));
+        const groupKey = board ? String(board.gdid || board.id) : 'board:' + String(note.boardid);
+        let group = groupByBoard.get(groupKey);
+        if (!group) {
+            group = { board: board || null, notes: [] };
+            groupByBoard.set(groupKey, group);
+            groups.push(group);
+        }
+        group.notes.push({ note: noteCopy, media });
     }
-    // Една бележка пази стария вид на пакета; няколко пътуват в notes[].
-    const manifest = list.length === 1
-        ? { format: 'cxnote', version: 1, exportedAt: Date.now(), note: packed[0].note, media: packed[0].media }
-        : { format: 'cxnote', version: 1, exportedAt: Date.now(), notes: packed };
-    entries.unshift({ name: 'note.json', data: new TextEncoder().encode(JSON.stringify(manifest)) });
+    const packedBoards = [];
+    for (let boardIndex = 0; boardIndex < groups.length; boardIndex++) {
+        const src = groups[boardIndex].board;
+        const backnum = src && [-1, 0, 1, 2, 3].includes(Number(src.backnum))
+            ? Number(src.backnum) : 0;
+        const packedBoard = {
+            title: src ? String(src.title || '') : '',
+            color: src && src.color !== undefined ? src.color : '#4CAF50',
+            colorfont: src && src.colorfont !== undefined ? src.colorfont : '#000',
+            backnum
+        };
+        // Подредбата пътува само ако бордът е с индивидуална (status >= 10);
+        // status 1 е кошче и не пътува.
+        if (src && Number(src.status) >= 10) packedBoard.status = Number(src.status);
+        if (backnum === -1) {
+            // „Мой фон“: самата картинка влиза в пакета като файл.
+            let blob = null;
+            try {
+                if (src.backpath && customBgCache.has(src.backpath)) {
+                    blob = await (await fetch(customBgCache.get(src.backpath))).blob();
+                }
+                if (!blob && src.backpath && looksLikeDriveFileId(src.backpath) && !isOffline) {
+                    blob = await cxFetchDriveBlob(String(src.backpath));
+                }
+            } catch (e) {
+                console.warn('[cxnote] Фонът на борда не се прочете:', e);
+            }
+            if (blob) {
+                if (entriesSize + blob.size > memoryLimit) {
+                    showToast(cxNoteTooLargeMessage(
+                        'exportNoteTooLarge', entriesSize + blob.size, memoryLimit), 8000);
+                    return;
+                }
+                const fileName = `boards/${boardIndex}-background.png`;
+                if (!addEntry(fileName, new Uint8Array(await blob.arrayBuffer()))) return;
+                packedBoard.backgroundFile = fileName;
+            } else {
+                // Без картинката фонът пада до вграден, вместо да сочи към нищо.
+                missingBackground = true;
+                packedBoard.backnum = 0;
+            }
+        }
+        packedBoards.push({ board: packedBoard, notes: groups[boardIndex].notes });
+    }
+    const manifest = { format: 'cxnote', version: 2, exportedAt: Date.now(), boards: packedBoards };
+    const manifestData = new TextEncoder().encode(JSON.stringify(manifest));
+    if (entriesSize + manifestData.length > memoryLimit) {
+        showToast(cxNoteTooLargeMessage(
+            'exportNoteTooLarge', entriesSize + manifestData.length, memoryLimit), 8000);
+        return;
+    }
+    entries.unshift({ name: 'note.json', data: manifestData });
     const blob = await cxZipBuild(entries);
     const fileName = cxNoteExportFileName();
     const url = URL.createObjectURL(blob);
@@ -23023,7 +23206,9 @@ async function exportNotesCxFile(notes) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     if (missing > 0) {
-        showToast(_n('exportNoteMissingFiles', missing), 6000);
+        showToast(_n('exportNoteMissingFiles', missing + (missingBackground ? 1 : 0)), 6000);
+    } else if (missingBackground) {
+        showToast(_('exportBoardBackgroundMissing'), 6000);
     } else {
         showToast(_('exportNoteDone').replace('{name}', fileName), 4000);
     }
@@ -23059,26 +23244,315 @@ function cxRenameInlineImages(formatString, renameMap) {
     }).join('|');
 }
 
+
+function cxBoardTitleKey(title) {
+    return String(title || '').trim().normalize('NFKC').toLocaleLowerCase();
+}
+
+function cxFindBoardByTitle(title) {
+    const key = cxBoardTitleKey(title);
+    if (!key) return null;
+    return (Array.isArray(boardsData) ? boardsData : [])
+        .find(b => Number(b.status) !== 1 && cxBoardTitleKey(b.title) === key) || null;
+}
+
+function cxBoardTargetId(board) {
+    return useArhDb ? board.id : (board.gdid || board.id);
+}
+
+/** Нов борд от пакета: параметрите на изпращача, запис както при „Борд“ панела. */
+async function cxCreateImportedBoard(srcBoard, title, files) {
+    const src = srcBoard || {};
+    trackMaxBoardIds(boardsData);
+    boardIdCounter++;
+    localStorage.setItem('boardIdCounter', boardIdCounter.toString());
+    syncFolderDataAsync();
+    const backnum = [-1, 0, 1, 2, 3].includes(Number(src.backnum)) ? Number(src.backnum) : 0;
+    const board = {
+        backcolor: 0,
+        backnum,
+        backpath: '',
+        color: src.color !== undefined ? src.color : '#4CAF50',
+        colorfont: src.colorfont !== undefined ? src.colorfont : '#000',
+        datemod: Date.now(),
+        gdid: '',
+        id: boardIdCounter,
+        numord: boardIdCounter,
+        status: Number(src.status) >= 10 ? Number(src.status) : 0,
+        title
+    };
+    // „Мой фон“: същата картинка вече тук се преизползва по хеш, както при запис на борд.
+    let bgBlob = null;
+    let bgMime = 'image/png';
+    let bgHash = '';
+    if (backnum === -1 && src.backgroundFile && files.has(src.backgroundFile)) {
+        const bytes = files.get(src.backgroundFile);
+        if (bytes[0] === 0xFF && bytes[1] === 0xD8) bgMime = 'image/jpeg';
+        else if (bytes[0] === 0x47 && bytes[1] === 0x49) bgMime = 'image/gif';
+        else if (bytes[0] === 0x52 && bytes[1] === 0x49) bgMime = 'image/webp';
+        bgBlob = new Blob([bytes], { type: bgMime });
+        try {
+            const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+            bgHash = Array.from(new Uint8Array(hashBuffer))
+                .map(b => b.toString(16).padStart(2, '0')).join('');
+            const existing = boardsData.find(b => b.customBgHash === bgHash && b.backpath);
+            if (existing) {
+                board.backpath = existing.backpath;
+                board.customBgHash = bgHash;
+                bgBlob = null;
+            }
+        } catch (e) { /* без хеш картинката просто се качва */ }
+    } else if (backnum === -1) {
+        board.backnum = 0;
+    }
+    const updateGDriveNow = useGoogleDb && !isOffline;
+    if (!updateGDriveNow) {
+        board.gdid = 'local-board-' + board.id;
+    } else {
+        const folderId = await getFolderID();
+        const gdid = folderId
+            ? await createGDriveFile(folderId, 'board.txt', JSON.stringify(board)) : null;
+        if (gdid) {
+            board.gdid = gdid;
+            await updateGDriveFile(gdid, JSON.stringify(board));
+        } else {
+            board.gdid = 'local-board-' + board.id;
+        }
+    }
+    if (bgBlob) {
+        // Картинката се качва в основната папка на получателя, както при запис на борд.
+        let uploadedGdid = null;
+        if (useGoogleDb && !isOffline) {
+            try {
+                const folderId = await getFolderID();
+                if (folderId) {
+                    uploadedGdid = await uploadBlobToGDrive(
+                        folderId, 'board_bg_' + Date.now() + '.png', bgBlob, bgMime);
+                }
+            } catch (e) {
+                console.warn('[cxnote] Качването на фона на борда се провали:', e);
+            }
+        }
+        if (uploadedGdid) {
+            board.backpath = uploadedGdid;
+            if (bgHash) board.customBgHash = bgHash;
+            customBgCache.set(uploadedGdid, URL.createObjectURL(bgBlob));
+            try {
+                const cache = await caches.open('app-cache');
+                await cache.put(`https://www.googleapis.com/drive/v3/files/${uploadedGdid}?alt=media`,
+                    new Response(bgBlob, {
+                        headers: { 'Content-Type': bgMime, 'Cache-Control': 'public, max-age=31536000' }
+                    }));
+            } catch (e) { /* кешът е само за бързина */ }
+            if (looksLikeDriveFileId(board.gdid)) {
+                await updateGDriveFile(board.gdid, JSON.stringify(board));
+            }
+        } else {
+            // Без Drive фонът няма къде да стои — пада до вграден.
+            board.backnum = 0;
+            board.backpath = '';
+            delete board.customBgHash;
+            if (looksLikeDriveFileId(board.gdid)) {
+                await updateGDriveFile(board.gdid, JSON.stringify(board));
+            }
+        }
+    }
+    boardsData.push(board);
+    try {
+        const raw = localStorage.getItem('boardMenuOrder');
+        let order = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(order)) order = [];
+        if (!order.includes(title)) order.push(title);
+        order = order.filter(item => item && typeof item === 'string' && item !== 'undefined' && item !== 'null');
+        localStorage.setItem('boardMenuOrder', JSON.stringify(order));
+        syncFolderDataAsync();
+    } catch (e) { /* редът на менюто не е критичен */ }
+    if (useIndexedDb) await bulkPutDB(BOARD_STORE_NAME, board, true);
+    return board;
+}
+
+/** Обща рамка на импорт панела (като другите динамични панели). */
+function cxImportPanel(titleText) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.style.cssText = 'display:flex;align-items:center;justify-content:center;z-index:10100;';
+    const box = document.createElement('div');
+    box.className = 'modal-content-box';
+    box.style.cssText = "background-color:#2c2c2c;background-image:url('skin/Frame.jpg');background-size:cover;"
+        + 'border-radius:12px;padding:24px 20px 20px;width:min(420px,calc(100vw - 24px));max-width:95vw;'
+        + 'max-height:85vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,0.6);'
+        + 'position:relative;border:1px solid rgba(255,255,255,0.3);box-sizing:border-box;';
+    const title = document.createElement('h3');
+    title.textContent = titleText;
+    title.style.cssText = 'margin:0 0 14px;font-size:1.15em;color:#fff;'
+        + 'text-shadow:1px 1px 3px rgba(0,0,0,0.8);text-align:center;overflow-wrap:anywhere;';
+    box.appendChild(title);
+    const body = document.createElement('div');
+    body.style.cssText = 'display:flex;flex-direction:column;gap:10px;overflow-y:auto;';
+    box.appendChild(body);
+    const footer = document.createElement('div');
+    footer.style.cssText = 'display:flex;justify-content:center;gap:12px;margin-top:16px;flex-wrap:wrap;';
+    box.appendChild(footer);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    requestAnimationFrame(() => overlay.classList.add('visible'));
+    return { overlay, body, footer };
+}
+
+function cxImportPanelButton(label, primary, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.style.cssText = 'padding:10px 24px;border:none;border-radius:8px;cursor:pointer;'
+        + 'font-size:1em;font-weight:bold;box-shadow:0 4px 10px rgba(0,0,0,0.3);'
+        + (primary ? 'background:darkorange;color:#fff;' : 'background:#607D8B;color:#fff;');
+    btn.addEventListener('click', onClick);
+    return btn;
+}
+
+/**
+ * Панел за един борд от пакета: къде да влязат бележките му.
+ * Връща {kind:'current'|'existing'|'new', board?, title?} или null при отказ (пропуска се).
+ */
+function cxAskImportBoardDestination(group, currentBoard) {
+    return new Promise(resolve => {
+        const srcTitle = String((group.board && group.board.title) || '');
+        const existing = cxFindBoardByTitle(srcTitle);
+        const existingIsCurrent = existing
+            && String(existing.gdid || existing.id) === String(currentBoard.gdid || currentBoard.id);
+        const panel = cxImportPanel(_('importBoardNotesTitle').replace('{board}', srcTitle));
+        const countLine = document.createElement('div');
+        countLine.textContent = _n('importBoardNotesCount', group.notes.length);
+        countLine.style.cssText = 'color:#fff;text-align:center;text-shadow:1px 1px 3px rgba(0,0,0,0.8);';
+        panel.body.appendChild(countLine);
+
+        const radioName = 'cx-import-dest-' + Math.random().toString(36).slice(2, 9);
+        const options = [];
+        const addOption = (value, label) => {
+            const row = document.createElement('label');
+            row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;'
+                + 'background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.35);'
+                + 'border-radius:8px;color:#fff;overflow-wrap:anywhere;';
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = radioName;
+            radio.value = value;
+            radio.style.cssText = 'width:20px;height:20px;flex-shrink:0;';
+            const text = document.createElement('span');
+            text.textContent = label;
+            row.appendChild(radio);
+            row.appendChild(text);
+            panel.body.appendChild(row);
+            options.push(radio);
+            return radio;
+        };
+        const currentRadio = addOption('current',
+            _('importToBoard').replace('{board}', String(currentBoard.title || '')));
+        let existingRadio = null;
+        if (existing && !existingIsCurrent) {
+            existingRadio = addOption('existing', _('importToBoard').replace('{board}', srcTitle));
+        }
+        const newRadio = addOption('new', _('importToNewBoard'));
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.value = srcTitle;
+        nameInput.placeholder = _('importNewBoardName');
+        nameInput.style.cssText = 'display:none;width:100%;box-sizing:border-box;padding:12px;'
+            + 'border-radius:8px;border:1px solid rgba(255,255,255,0.35);font-size:1em;';
+        panel.body.appendChild(nameInput);
+        const syncNameField = () => {
+            nameInput.style.display = newRadio.checked ? 'block' : 'none';
+        };
+        options.forEach(radio => radio.addEventListener('change', syncNameField));
+        // Подразбиране: бордът със същото име, иначе текущият.
+        (existingRadio || currentRadio).checked = true;
+        syncNameField();
+
+        const finish = (result) => {
+            panel.overlay.remove();
+            resolve(result);
+        };
+        panel.footer.appendChild(cxImportPanelButton(_('cancel'), false, () => finish(null)));
+        panel.footer.appendChild(cxImportPanelButton(_('submitButton'), true, () => {
+            const chosen = options.find(radio => radio.checked);
+            if (!chosen || chosen.value === 'current') {
+                finish({ kind: 'current', board: currentBoard });
+            } else if (chosen.value === 'existing') {
+                finish({ kind: 'existing', board: existing });
+            } else {
+                const title = nameInput.value.trim();
+                if (!title) { showToast(_('errorEmptyTitle'), 3000); nameInput.focus(); return; }
+                if (cxFindBoardByTitle(title)) {
+                    showToast(_('errorDuplicateBoardTitle'), 4000);
+                    nameInput.focus();
+                    return;
+                }
+                finish({ kind: 'new', title });
+            }
+        }));
+    });
+}
+
+/** Статистика след импорта на всички бордове, с бутон за затваряне. */
+function cxShowImportStats(stats) {
+    return new Promise(resolve => {
+        const panel = cxImportPanel(_('importDoneTitle'));
+        const addLine = (text) => {
+            const line = document.createElement('div');
+            line.textContent = text;
+            line.style.cssText = 'color:#fff;text-shadow:1px 1px 3px rgba(0,0,0,0.8);overflow-wrap:anywhere;';
+            panel.body.appendChild(line);
+        };
+        addLine(_n('importNotesDone', stats.imported));
+        for (const [title, count] of stats.destinations) {
+            addLine(_('importStatsBoard').replace('{board}', title).replace('{count}', String(count)));
+        }
+        if (stats.createdBoards.length) {
+            addLine(_n('importStatsCreatedBoards', stats.createdBoards.length)
+                .replace('{boards}', stats.createdBoards.join(', ')));
+        }
+        if (stats.skipped > 0) addLine(_n('importStatsSkipped', stats.skipped));
+        if (stats.failed > 0) addLine(_n('importStatsFailed', stats.failed));
+        panel.footer.appendChild(cxImportPanelButton(_('closeButton'), true, () => {
+            panel.overlay.remove();
+            resolve();
+        }));
+    });
+}
+
 async function importCxNoteFile(file, boardId) {
     let manifest;
     let files;
-    let entries;
+    let groups = null; // йерархия борд -> бележки (version 2)
+    let entries = null; // стар пакет без йерархия
     try {
         files = await cxZipRead(file);
         const raw = files.get('note.json');
         if (!raw) throw new Error('note.json missing');
         manifest = JSON.parse(new TextDecoder().decode(raw));
-        // Пакетът е или с една бележка (note/media), или с няколко (notes[]).
-        entries = (manifest && Array.isArray(manifest.notes))
-            ? manifest.notes
-            : [{ note: manifest && manifest.note, media: manifest && manifest.media }];
-        if (!manifest || manifest.format !== 'cxnote' || !entries.length
+        if (!manifest || manifest.format !== 'cxnote') throw new Error('bad cxnote');
+        if (Array.isArray(manifest.boards)) {
+            groups = manifest.boards
+                .filter(g => g && Array.isArray(g.notes) && g.notes.length)
+                .map(g => ({ board: g.board || {}, notes: g.notes }));
+            entries = groups.flatMap(g => g.notes);
+        } else {
+            // Пакетът е или с една бележка (note/media), или с няколко (notes[]).
+            entries = Array.isArray(manifest.notes)
+                ? manifest.notes
+                : [{ note: manifest.note, media: manifest.media }];
+        }
+        if (!entries.length
             || entries.some(e => !e || !e.note || typeof e.note.notetxt !== 'string')) {
             throw new Error('bad cxnote');
         }
     } catch (e) {
         console.warn('[cxnote] Импортът се провали:', e);
-        showToast(_('importNoteError'), 5000);
+        if (e && e.code === 'CXNOTE_TOO_LARGE') {
+            showToast(cxNoteTooLargeMessage('importNoteTooLarge', e.size, e.limit), 8000);
+        } else {
+            showToast(_('importNoteError'), 5000);
+        }
         return;
     }
     const board = (Array.isArray(boardsData) ? boardsData : [])
@@ -23087,32 +23561,83 @@ async function importCxNoteFile(file, boardId) {
         showToast(_('pasteSelectBoard'), 4000);
         return;
     }
-    const targetBoardId = useArhDb ? board.id : (board.gdid || board.id);
-    const imported = [];
-    setRefreshBusy(true);
-    try {
-        for (const entry of entries) {
-            try {
-                imported.push(await importCxNoteEntry(entry, files, targetBoardId));
-            } catch (e) {
-                console.error('[cxnote] Импортът се провали:', e);
+    const importEntries = async (list, targetBoard) => {
+        const done = [];
+        let failed = 0;
+        setRefreshBusy(true);
+        try {
+            for (const entry of list) {
+                try {
+                    done.push(await importCxNoteEntry(entry, files, cxBoardTargetId(targetBoard)));
+                } catch (e) {
+                    failed++;
+                    console.error('[cxnote] Импортът се провали:', e);
+                }
             }
+        } finally {
+            setRefreshBusy(false);
         }
-    } finally {
-        setRefreshBusy(false);
-    }
-    if (!imported.length) {
-        showToast(_('importNoteError'), 5000);
+        updateBoardCounterUI(cxBoardTargetId(targetBoard));
+        applyFilters();
+        return { done, failed };
+    };
+    // Една бележка общо влиза в текущия борд без въпроси; старите пакети — както досега.
+    if (!groups || entries.length === 1) {
+        const { done: imported } = await importEntries(entries, board);
+        if (!imported.length) {
+            showToast(_('importNoteError'), 5000);
+            return;
+        }
+        if (imported.length === 1) {
+            showToast(_('importNoteDone'), 4000);
+            openNoteByData(imported[0]);
+        } else {
+            showToast(_n('importNotesDone', imported.length), 4000);
+        }
         return;
     }
-    updateBoardCounterUI(targetBoardId);
-    applyFilters();
-    if (imported.length === 1) {
-        showToast(_('importNoteDone'), 4000);
-        openNoteByData(imported[0]);
-    } else {
-        showToast(_n('importNotesDone', imported.length), 4000);
+    // Няколко бележки: панел за всеки борд от пакета, после статистика.
+    const stats = {
+        imported: 0, failed: 0, skipped: 0,
+        destinations: new Map(), createdBoards: []
+    };
+    for (const group of groups) {
+        const choice = await cxAskImportBoardDestination(group, board);
+        if (!choice) {
+            stats.skipped += group.notes.length;
+            continue;
+        }
+        let targetBoard = choice.board;
+        if (choice.kind === 'new') {
+            setRefreshBusy(true);
+            try {
+                targetBoard = await cxCreateImportedBoard(group.board, choice.title, files);
+                stats.createdBoards.push(choice.title);
+            } catch (e) {
+                console.error('[cxnote] Създаването на борда се провали:', e);
+                targetBoard = null;
+            } finally {
+                setRefreshBusy(false);
+            }
+            if (!targetBoard) {
+                stats.failed += group.notes.length;
+                continue;
+            }
+        }
+        const { done, failed } = await importEntries(group.notes, targetBoard);
+        stats.imported += done.length;
+        stats.failed += failed;
+        if (done.length) {
+            const title = String(targetBoard.title || '');
+            stats.destinations.set(title, (stats.destinations.get(title) || 0) + done.length);
+        }
     }
+    if (stats.createdBoards.length) {
+        document.querySelectorAll('header .boards-note').forEach(el => el.remove());
+        await renderUI({ boardParseError: false, rerenderOnlyMenu: true });
+        applyFilters();
+    }
+    await cxShowImportStats(stats);
 }
 
 /** Една бележка от пакета: нов запис в борда + прикачените ѝ файлове. */
@@ -23314,11 +23839,13 @@ async function createBoardsUI(boardsData, boardParseError, extraCounts = {}) {
                 return;
             }
         }
-        // Докосване на вече активния борд: меню „Борд“/„Импорт“ вместо презареждане (b5.285).
-        // Само истинско докосване (isTrusted) и само реален борд: програмните кликове при
-        // зареждане/връщане от календар и служебните изгледи вървят както досега.
+        // Докосване на вече активния борд: меню вместо презареждане (b5.285; служебният
+        // борд с отметка в Настройки получава „Изключи“, b5.292). Само истинско докосване
+        // (isTrusted): програмните кликове при зареждане/връщане от календар и служебните
+        // изгледи без отметка (Резултати, Кошче, Цвят) вървят както досега.
         if (e.isTrusted && !e.ctrlKey && !forcePreview
-            && boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+            && (boardsData.some(b => String(b.gdid || b.id) === String(boardId))
+                || boardVisibilitySettingKey(boardId))
             && String(boardMenuActiveId()) === String(boardId)) {
             showActiveBoardMenu(link, boardId);
             return;
@@ -23865,8 +24392,10 @@ function clearPendingBoardVisibility() {
         localStorage.removeItem(PENDING_BOARD_VISIBILITY_KEY);
     }
 }
-// Кой борд от менюто скрива всеки ключ от Настройки. „Нови" (showNewBoard) не е тук: той се
-// включва само докато има нови бележки, а обработчикът му не пипа менюто.
+// Кой борд от менюто скрива всеки ключ от Настройки. „Нови" (showNewBoard) е тук само за
+// изключването от менюто на активния борд (b5.292): включването му от Настройки остава със
+// стария обработчик, защото бордът се показва само докато има нови бележки и не бива да се
+// влиза в него при отметване.
 const BOARD_VISIBILITY_BOARD_IDS = {
     showBoardAll: 'all',
     showBoardRemind: 'reminder',
@@ -23874,8 +24403,26 @@ const BOARD_VISIBILITY_BOARD_IDS = {
     showPhotosBoard: 'with-photos',
     showVideosBoard: 'with-videos',
     showSoundsBoard: 'with-sounds',
-    showOtherBoard: 'with-other'
+    showOtherBoard: 'with-other',
+    showNewBoard: 'new-updates'
 };
+// Чекбоксът в Настройки за всеки ключ: изключване от менюто на борда трябва да махне и
+// отметката там, иначе Настройки продължават да показват борда включен.
+const BOARD_VISIBILITY_CHECKBOX_IDS = {
+    showBoardAll: 'all-board-checkbox',
+    showBoardRemind: 'remind-board-checkbox',
+    showExpiredBoard: 'show-expired-board-checkbox',
+    showPhotosBoard: 'show-photos-board-checkbox',
+    showVideosBoard: 'show-videos-board-checkbox',
+    showSoundsBoard: 'show-sounds-board-checkbox',
+    showOtherBoard: 'show-other-board-checkbox',
+    showNewBoard: 'show-new-board-checkbox'
+};
+// Обратното търсене: ключът от Настройки за служебен борд от менюто, иначе null.
+function boardVisibilitySettingKey(boardId) {
+    return Object.keys(BOARD_VISIBILITY_BOARD_IDS)
+        .find(key => BOARD_VISIBILITY_BOARD_IDS[key] === String(boardId)) || null;
+}
 // Първият видим борд в менюто: „Всички", ако е включен, иначе първият от списъка.
 function firstVisibleBoard() {
     if (localStorage.getItem('showBoardAll') !== 'false') return 'all';
@@ -23885,6 +24432,8 @@ function firstVisibleBoard() {
 
 async function setBoardVisibilitySetting(key, visible) {
     localStorage.setItem(key, visible ? 'true' : 'false');
+    const visibilityCheckbox = document.getElementById(BOARD_VISIBILITY_CHECKBOX_IDS[key]);
+    if (visibilityCheckbox) visibilityCheckbox.checked = visible;
     const pending = getPendingBoardVisibility();
     if (!pending.includes(key)) pending.push(key);
     localStorage.setItem(PENDING_BOARD_VISIBILITY_KEY, JSON.stringify(pending));

@@ -7560,3 +7560,42 @@ header.title-hidden>div:first-child {
 #new-board-modal #new-board-backgrounds > div {
     aspect-ratio: 15/5 !important;
 }
+
+/* Панел „Борд“ (b5.290): примерните фонове стърчаха отдясно и модалът
+   излизаше от по-малки екрани — grid колоните 1fr имат min-content
+   минимум, а избраният пример се уголемява със scale. Ширината е
+   ограничена до екрана, колоните са minmax(0,1fr), примерите са
+   по-тесни и центрирани, ✕ стои на същата дясна граница като
+   съдържанието (еднакъв padding на хедър/тяло/футър), вертикалните
+   разстояния са свити, височината е до 92dvh и тялото се скролира. */
+#new-board-modal .new-board-box {
+    width: min(380px, calc(100vw - 16px)) !important;
+    max-height: min(92dvh, 720px) !important;
+}
+#new-board-modal .new-board-header { padding: 10px 14px 6px; }
+#new-board-modal .new-board-body {
+    padding: 0 14px 2px;
+    overflow-x: hidden;
+}
+#new-board-modal .new-board-body > div { margin-bottom: 9px !important; min-width: 0; }
+#new-board-modal .new-board-body > div:last-of-type { margin-bottom: 2px !important; }
+#new-board-modal .new-board-footer { padding: 8px 14px 12px; }
+#new-board-modal #new-board-colors,
+#new-board-modal #new-board-font-colors {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    padding: 8px !important;
+    min-width: 0;
+}
+#new-board-modal #new-board-backgrounds {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    padding: 8px !important;
+    min-width: 0;
+}
+#new-board-modal #new-board-backgrounds > div {
+    width: 92% !important;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+#new-board-modal #board-edit-select,
+#new-board-modal #new-board-title { min-width: 0; }
