@@ -15312,6 +15312,10 @@ function showModal(options, noteElement = null) {
     }
     activateNoteWindow(pick.win, true);
     renderNoteWindow(options, noteElement, pick.win, pick.fresh);
+    if (pick.fresh && options && typeof options === 'object' && !options.isNewNote) {
+        const draftNote = findNoteForWindow(pick.win);
+        if (draftNote) setTimeout(() => offerNoteDraftRestore(pick.win, draftNote), 350);
+    }
     cxTtsNoteOpened(options, pick); // TTS sp: отваряне на бележка (не refresh/sync - те не минават оттук)
 }
 
@@ -38142,6 +38146,127 @@ async function resolveLoadedConflicts(duplicates) {
     if (wasVisible && loader) loader.style.display = 'flex';
 }
 
+// --- Auto save чернова (Beta 5.276) ---
+// Незаписаният текст се пази локално, за да не се губи при срив/затваряне: при промяна се
+// пуска таймер 1.5 s (рестартира се при продължаващо писане) и при пауза черновата се записва
+// веднъж; допълнително се записва при скриване/затваряне на страницата. При запис на бележката
+// черновата се изтрива. При отваряне, ако черновата се различава от записаното, се предлага
+// възстановяване. Пази се в localStorage (синхронен запис - pagehide не чака IndexedDB),
+// по бележка (gdid, иначе id), с текста и форматите на редактора. Заключени бележки не се
+// черновят - откритият текст не бива да стои в localStorage.
+const NOTE_DRAFTS_KEY = 'cx_note_drafts';
+const NOTE_DRAFT_DELAY_MS = 1500;
+const noteDraftTimers = new Map();
+
+function noteDraftKey(gdid, id) {
+    if (gdid) return 'g:' + gdid;
+    if (id !== undefined && id !== null && id !== '') return 'i:' + id;
+    return '';
+}
+function readNoteDrafts() {
+    try { return JSON.parse(localStorage.getItem(NOTE_DRAFTS_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function writeNoteDrafts(drafts) {
+    try {
+        if (Object.keys(drafts).length) localStorage.setItem(NOTE_DRAFTS_KEY, JSON.stringify(drafts));
+        else localStorage.removeItem(NOTE_DRAFTS_KEY);
+    } catch (e) { /* пълна квота - черновата просто не се пази */ }
+}
+function deleteNoteDraft(key) {
+    if (!key) return;
+    const drafts = readNoteDrafts();
+    if (drafts[key]) { delete drafts[key]; writeNoteDrafts(drafts); }
+}
+
+// Снимка на редактора на активния прозорец (вика се през withNoteWindow за другите).
+function snapshotNoteDraft() {
+    const modalBodyElem = document.getElementById('modal-body');
+    if (!modalBodyElem || modalBodyElem.dataset.isNewNote === 'true') return null;
+    const key = noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id);
+    if (!key) return null;
+    const noteObj = findNoteByGdidId(modalBodyElem.dataset.gdid, parseInt(modalBodyElem.dataset.id, 10));
+    if (!noteObj || noteObj.pass === true || (typeof nmEncIsEncrypted === 'function' && nmEncIsEncrypted(noteObj.notetxt))) return null;
+    const textarea = document.getElementById('note-edit-textarea');
+    const titleTextarea = document.getElementById('note-edit-title-textarea');
+    const isPreview = modalBodyElem.dataset.isPreview === 'true';
+    if (!textarea && modalBodyElem.dataset.draftText === undefined) return null;
+    return {
+        key,
+        body: textarea ? textarea.value : (modalBodyElem.dataset.draftText || ''),
+        title: titleTextarea ? titleTextarea.value : (modalBodyElem.dataset.draftTitle || ''),
+        hasTitle: !!titleTextarea || (isPreview && modalBodyElem.dataset.previewHasTitle === 'true'),
+        format: isPreview ? (modalBodyElem.dataset.previewDraftFormat || '') : (modalBodyElem.dataset.format || ''),
+        titleFormat: isPreview ? (modalBodyElem.dataset.previewDraftTitleFormat || '') : (modalBodyElem.dataset.titleFormat || ''),
+        maskedLinks: (isPreview ? modalBodyElem.dataset.previewDraftMaskedLinks : modalBodyElem.dataset.maskedLinks) || '[]',
+        ts: Date.now()
+    };
+}
+
+// Записва черновата на прозореца сега; върнат ли е текстът към записаното - черновата пада.
+function flushNoteDraft(win) {
+    if (!win || !win.open) return;
+    withNoteWindow(win, () => {
+        const snap = snapshotNoteDraft();
+        if (!snap) return;
+        if (getNoteUnsavedKind() !== 'edit') { deleteNoteDraft(snap.key); return; }
+        const drafts = readNoteDrafts();
+        drafts[snap.key] = snap;
+        writeNoteDrafts(drafts);
+    });
+}
+function scheduleNoteDraft(win) {
+    if (!win) return;
+    clearTimeout(noteDraftTimers.get(win));
+    noteDraftTimers.set(win, setTimeout(() => { noteDraftTimers.delete(win); flushNoteDraft(win); }, NOTE_DRAFT_DELAY_MS));
+}
+function flushAllNoteDrafts() {
+    getOpenNoteWindows().forEach(win => { clearTimeout(noteDraftTimers.get(win)); noteDraftTimers.delete(win); flushNoteDraft(win); });
+}
+document.addEventListener('input', (e) => {
+    if (!e.target || (e.target.id !== 'note-edit-textarea' && e.target.id !== 'note-edit-title-textarea')) return;
+    const win = noteWindows.find(w => w.el && w.el.contains(e.target));
+    if (win) scheduleNoteDraft(win);
+}, true);
+// Форматните бутони (bold, цвят...) не пускат input - клик в прозореца също пуска таймера;
+// снимката сама решава има ли незаписана промяна.
+document.addEventListener('click', (e) => {
+    const win = noteWindows.find(w => w.open && w.el && w.el.contains(e.target));
+    if (win) scheduleNoteDraft(win);
+}, true);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAllNoteDrafts(); });
+window.addEventListener('pagehide', flushAllNoteDrafts);
+
+// При отваряне: чернова, различна от записаното, се предлага за възстановяване; отказът я трие.
+async function offerNoteDraftRestore(win, noteObj) {
+    if (!win || !noteObj || noteObj.pass === true) return;
+    const key = noteDraftKey(noteObj.gdid, noteObj.id);
+    const draft = readNoteDrafts()[key];
+    if (!draft) return;
+    let maskedLinks = [];
+    try { maskedLinks = JSON.parse(draft.maskedLinks || '[]'); } catch (e) { }
+    const draftState = postEditNoteState(draft.body, draft.format, draft.title, draft.titleFormat, draft.hasTitle, maskedLinks);
+    const storedState = { text: nmEncPlainTextOf(noteObj), format: noteObj.text_span || '', titleFormat: noteObj.title_span || '' };
+    if (draftState.text === storedState.text && draftState.format === storedState.format && draftState.titleFormat === storedState.titleFormat) {
+        deleteNoteDraft(key);
+        return;
+    }
+    const restore = await showConfirmation(_('noteDraftRestore') || 'There is an unsaved draft of this note. Restore it?');
+    if (!win.open || findNoteForWindow(win) !== noteObj) return;
+    if (!restore) { deleteNoteDraft(key); return; }
+    withNoteWindow(win, () => {
+        const modalBodyElem = document.getElementById('modal-body');
+        if (!modalBodyElem) return;
+        modalBodyElem.dataset.draftText = draft.body;
+        modalBodyElem.dataset.draftTitle = draft.title || '';
+        modalBodyElem.dataset.format = draft.format || '';
+        modalBodyElem.dataset.titleFormat = draft.titleFormat || '';
+        modalBodyElem.dataset.maskedLinks = draft.maskedLinks || '[]';
+        if (draft.hasTitle && !draft.title) modalBodyElem.dataset.forceTitle = 'true';
+        modalBodyElem.dataset.draftRestored = 'true';
+        enableNoteEditing(modalBodyElem);
+    });
+}
+
 // Текстът и форматите, както биха се записали (postEdit) от дадено състояние на редактора.
 // includeTitle: заглавието се съединява с тялото през '|', както е в записа.
 function postEditNoteState(bodyText, bodyFormatStr, titleText, titleFormatStr, includeTitle, maskedLinks) {
@@ -38222,7 +38347,7 @@ function getNoteUnsavedKind() {
         const openedState = noteEditOpenedState(modalBodyElem, includeTitle, maskedLinks, noteObj);
         const storedState = { text: originalContent, format: originalFormat, titleFormat: originalTitleFormat };
         const sameNoteState = (a, b) => a.text === b.text && a.format === b.format && a.titleFormat === b.titleFormat;
-        const hasEditorChanged = !sameNoteState(editedState, storedState) && !sameNoteState(editedState, openedState);
+        const hasEditorChanged = !sameNoteState(editedState, storedState) && (modalBodyElem.dataset.draftRestored === 'true' || !sameNoteState(editedState, openedState));
         const initialColor = (noteObj.color !== undefined) ? noteObj.color : 0;
         const currentColor = getModalColorValue(modalBodyElem, initialColor);
         const hasColorChanged = currentColor !== initialColor;
@@ -38262,6 +38387,9 @@ function saveEditedNote(forceClose = false) {
         const textarea = document.getElementById('note-edit-textarea');
         const titleTextarea = document.getElementById('note-edit-title-textarea');
         if (!textarea && !modalBodyElem.dataset.draftText) return;
+        // Записът прави черновата излишна (auto save, b5.276).
+        deleteNoteDraft(noteDraftKey(modalBodyElem.dataset.gdid, modalBodyElem.dataset.id));
+        delete modalBodyElem.dataset.draftRestored;
 
         // Мястото на редакцията за показването след записа (b5.231): съотношението на скрола
         // се хваща преди disableNoteEditing да махне редактора и се прилага върху прегледа
