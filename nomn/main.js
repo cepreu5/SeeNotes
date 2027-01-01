@@ -8696,8 +8696,8 @@ function initApp() {
     // Listen for user typing with Debounce
     let searchDebounceTimeout;
     searchBox.addEventListener('input', (event) => {
-        // Масовият избор (b2.36) се изчиства при търсене — иначе се трият невидими бележки.
-        if (selectionState.active && searchBox.value.trim() !== '') exitSelectionMode();
+        // Масовият избор не се прекъсва при търсене/превключване на борд: маркировката
+        // се събира от няколко борда, а лентата показва общия брой.
         // Immediate UI update for buttons (no debounce needed for visibility)
         const val = searchBox.value.trim();
         const hasText = val.length > 0;
@@ -20598,8 +20598,7 @@ async function filterNotesByBoard(boardId, shouldScroll = false, clickedElement 
         });
     }
     if (boardId === 'calendar' || boardId === 'calendar_monthly' || boardId === 'calendar_weekly') {
-        // Масовият избор (b2.36) не живее в календара — изчистваме го при отваряне.
-        if (selectionState.active) exitSelectionMode();
+        // Масовият избор не се прекъсва и от календара: лентата остава, маркировката се пази.
         /* Календарът заема целия екран, а прозорците на бележките живеят в #note-windows-layer
            над всичко останало — затова отворените бележки оставаха да плават върху календара.
            Затваряме ги преди рисуването, по същия път като „Затвори всички бележки": ако някоя
@@ -21726,6 +21725,14 @@ function ensureSelectionBar() {
     return bar;
 }
 
+/** Всички маркирани ли са в кошчето (тогава триенето е окончателно, споделяне няма).
+ *  Гледа се по самите бележки, не по борда на екрана: маркировката се събира от
+ *  няколко борда и превключването към кошчето не бива да прави триенето окончателно. */
+function selectionAllInTrash() {
+    const notes = getSelectedNotes();
+    return notes.length > 0 && notes.every(n => n.status === 1);
+}
+
 /** Обновява текстовете и видимостта на лентата. Показва се само при непразен избор. */
 function updateSelectionBar() {
     const bar = ensureSelectionBar();
@@ -21740,7 +21747,10 @@ function updateSelectionBar() {
     const allLabel = document.getElementById('selection-all-label');
     if (allLabel) allLabel.textContent = _('selectionAll') || 'All';
     const boardBox = document.getElementById('selection-all-board');
-    if (boardBox) boardBox.checked = selectionState.allScope === 'board';
+    // Отметката „В борда“ важи за борда, в който е сложена: на друг борд е свалена,
+    // за да може „Всички“ да добави и неговите бележки към вече маркираните.
+    if (boardBox) boardBox.checked = selectionState.allScope === 'board'
+        && String(selectionState.boardId) === String(currentBoardFilter);
     const boardBoxLabel = document.getElementById('selection-all-board-label');
     if (boardBoxLabel) boardBoxLabel.textContent = _('selectionAllInBoard') || 'In board';
     const notesBox = document.getElementById('selection-all-notes');
@@ -21755,12 +21765,13 @@ function updateSelectionBar() {
     if (shareBtn) {
         shareBtn.textContent = _('selectionShare') || 'Share';
         shareBtn.title = _('exportNoteFileTooltip') || '';
-        // В кошчето не се споделя, а и „Изтрий окончателно“ е дълъг надпис.
-        shareBtn.hidden = currentBoardFilter === 'trash' && selectionState.allScope !== 'notes';
+        // Споделяне няма само когато всички маркирани са в кошчето; маркирани от
+        // други бордове се споделят и докато на екрана е кошчето.
+        shareBtn.hidden = selectionAllInTrash();
     }
     const delBtn = document.getElementById('selection-delete-btn');
     if (delBtn) {
-        delBtn.textContent = (currentBoardFilter === 'trash')
+        delBtn.textContent = selectionAllInTrash()
             ? (_('selectionDeletePermanent') || 'Delete permanently')
             : (_('selectionDelete') || 'Delete');
     }
@@ -21829,13 +21840,9 @@ function applySelectionToDom() {
         if (notesContainer.classList.contains('selection-mode')) notesContainer.classList.remove('selection-mode');
         return;
     }
-    // Сменили сме борда или отворили календара → изборът се изчиства.
-    // Изключение: „Всички бележки“ обхваща цялата база и не зависи от борда на екрана.
-    if (selectionState.allScope !== 'notes'
-        && selectionState.boardId !== null && String(selectionState.boardId) !== String(currentBoardFilter)) {
-        exitSelectionMode();
-        return;
-    }
+    // Превключването на борда не затваря лентата и не прекъсва маркировката:
+    // бележки се събират от няколко борда. Картите на всички бордове стоят в DOM
+    // (скритите с display:none), затова ключовете от други бордове не падат по-долу.
     if (selectionState.allScope !== 'notes') {
         const present = new Set(getNoteCards(false).map(getNoteCardKey));
         Array.from(selectionState.keys).forEach(k => {
@@ -21944,14 +21951,14 @@ function extendSelectionTo(key) {
     updateSelectionBar();
 }
 
-/** Ctrl+A: избира всички показани карти на текущия борд (до лимита). */
+/** Ctrl+A / „Всички в борда“: добавя показаните карти на текущия борд към вече
+ *  маркираните (до лимита), без да трие маркировката от други бордове. */
 function selectAllVisibleNotes() {
     const cards = getNoteCards(true);
     if (!cards.length) return;
     selectionState.active = true;
     selectionState.boardId = currentBoardFilter;
     selectionState.allScope = 'board';
-    selectionState.keys.clear();
     if (cards.length > MASS_SELECTION_LIMIT) showToast((_('selectionTooMany') || '').replace('{max}', MASS_SELECTION_LIMIT), 3000);
     for (const card of cards) {
         if (selectionState.keys.size >= MASS_SELECTION_LIMIT) break;
@@ -22107,7 +22114,9 @@ async function bulkDeleteSelectedNotes() {
         return;
     }
     const count = targets.length;
-    const inTrash = currentBoardFilter === 'trash';
+    // Окончателно се трие само когато всички маркирани са в кошчето, независимо
+    // кой борд е на екрана в момента.
+    const inTrash = targets.every(n => n.status === 1);
     const confirmMsg = inTrash
         ? (_n('confirmBatchDelete', count) || _('confirmNoteDelete') || '')
         : (_n('confirmBatchMoveToTrash', count) || _('confirmNoteMoveToTrash') || '');
@@ -23541,7 +23550,9 @@ function cxAskImportBoardDestination(group, currentBoard) {
             resolve(result);
         };
         panel.footer.appendChild(cxImportPanelButton(_('cancel'), false, () => finish(null)));
-        panel.footer.appendChild(cxImportPanelButton(_('submitButton'), true, () => {
+        let confirmingExisting = false;
+        panel.footer.appendChild(cxImportPanelButton(_('submitButton'), true, async () => {
+            if (confirmingExisting) return;
             const chosen = options.find(radio => radio.checked);
             if (!chosen || chosen.value === 'current') {
                 finish({ kind: 'current', board: currentBoard });
@@ -23550,12 +23561,34 @@ function cxAskImportBoardDestination(group, currentBoard) {
             } else {
                 const title = nameInput.value.trim();
                 if (!title) { showToast(_('errorEmptyTitle'), 3000); nameInput.focus(); return; }
-                if (cxFindBoardByTitle(title)) {
-                    showToast(_('errorDuplicateBoardTitle'), 4000);
-                    nameInput.focus();
+                const found = cxFindBoardByTitle(title);
+                if (!found) {
+                    finish({ kind: 'new', title });
                     return;
                 }
-                finish({ kind: 'new', title });
+                // Име на съществуващ борд: не се отказва, а се пита за импорт в него.
+                // Потвърждението е с z-index 2000, панелът е 10100 — вдига се над него.
+                confirmingExisting = true;
+                const popup = document.getElementById('folderIdPromptPopup');
+                const prevZIndex = popup ? popup.style.zIndex : '';
+                if (popup) popup.style.zIndex = '10200';
+                let confirmed = false;
+                try {
+                    confirmed = await showConfirmation(
+                        _('importToExistingBoardConfirm')
+                            .replace('{board}', String(found.title || title)),
+                        { okText: _('submitButton'), noText: _('cancel') });
+                } finally {
+                    if (popup) popup.style.zIndex = prevZIndex;
+                    confirmingExisting = false;
+                }
+                if (confirmed === true) {
+                    finish({ kind: 'existing', board: found });
+                } else {
+                    // Отказ: оставаме в панела, за да се смени името или изборът.
+                    nameInput.focus();
+                    nameInput.select();
+                }
             }
         }));
     });
@@ -42201,22 +42234,25 @@ async function showNewBoardModal() {
     if (delBtn) {
         delBtn.onclick = async () => {
             if (!currentEditingBoard) return;
-            const confirmMsg = (_('confirmDeleteBoard')).replace('{boardTitle}', currentEditingBoard.title);
+            // Бележките на борда - същият филтър като при изтриването, за броя в съобщението
+            const notesToDelete = allNotesData.filter(n => {
+                const matchId = n.boardid == currentEditingBoard.id;
+                const matchGdid = currentEditingBoard.gdid && n.boardid == currentEditingBoard.gdid;
+                // Ако текущият борд има gdid, задължително искаме и той да съвпадне или бележката да няма gdid
+                if (currentEditingBoard.gdid) {
+                    return n.boardid == currentEditingBoard.gdid || (matchId && !n.gdid);
+                }
+                return matchId;
+            });
+            const confirmMsg = (_('confirmDeleteBoard'))
+                .replace('{boardTitle}', currentEditingBoard.title)
+                .replace('{count}', notesToDelete.length);
             const confirmed = await showConfirmation(confirmMsg);
             if (confirmed) {
                 try {
                     showToast(_('deletingInProgress'), 2000);
 
-                    // Първо изтриваме всички бележки от този борд - ПО-ПРЕЦИЗНО ФИЛТРИРАНЕ
-                    const notesToDelete = allNotesData.filter(n => {
-                        const matchId = n.boardid == currentEditingBoard.id;
-                        const matchGdid = currentEditingBoard.gdid && n.boardid == currentEditingBoard.gdid;
-                        // Ако текущият борд има gdid, задължително искаме и той да съвпадне или бележката да няма gdid
-                        if (currentEditingBoard.gdid) {
-                            return n.boardid == currentEditingBoard.gdid || (matchId && !n.gdid);
-                        }
-                        return matchId;
-                    });
+                    // Първо изтриваме всички бележки от този борд
                     for (const note of notesToDelete) {
                         await permanentlyDeleteNote(note.gdid, note.id, true); // skipUI=true за бързина
                     }
