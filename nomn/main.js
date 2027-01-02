@@ -6271,8 +6271,28 @@ function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
         const noteCount = allNotesData.filter(n => boardKeys.includes(String(n.boardid))
             && n.status !== 1 && !noteValidityExpired(n)).length;
         const title = boardData.title;
-        boardButton.textContent = (forceShowCount || (showCount && noteCount > 0))
-            ? `${title} (${noteCount})` : title;
+        if (forceShowCount && !showCount) {
+            // По време на импорт броячът трябва да се вижда (b5.301), но при дълго име
+            // бутонът става по-широк от лентата и броячът остава извън екрана: името се
+            // съкращава с „…“, докато целият надпис се събере в лентата (b5.307).
+            const suffix = ` (${noteCount})`;
+            const menu = boardButton.closest('.board-menu-container');
+            const available = (menu && menu.clientWidth) || window.innerWidth || 320;
+            const ctx = updateBoardCounterUI._ctx
+                || (updateBoardCounterUI._ctx = document.createElement('canvas').getContext('2d'));
+            try { ctx.font = getComputedStyle(boardButton).font; } catch (e) { ctx.font = 'bold 14px Arial'; }
+            // padding на бутона (8+8) + рамката на активния таб
+            const fits = (text) => ctx.measureText(text).width + 20 <= available;
+            let shown = String(title || '');
+            if (!fits(shown + suffix)) {
+                while (shown.length > 1 && !fits(shown + '…' + suffix)) shown = shown.slice(0, -1);
+                shown = shown.trimEnd() + '…';
+            }
+            boardButton.textContent = shown + suffix;
+        } else {
+            boardButton.textContent = (forceShowCount || (showCount && noteCount > 0))
+                ? `${title} (${noteCount})` : title;
+        }
     }
 }
 /**
@@ -17615,9 +17635,10 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
             let colorTarget = null;
             // A touch screen draws the selection handles and the copy/paste menu in a layer of the
             // browser's own, above every element - no z-index can put the popup over them. So while
-            // the popup is open the selection is taken out of the browser's hands instead: the field
-            // is blurred and its native selection collapsed (no handles, no menu), and the colours
-            // apply to the range captured here. Closing the popup hands the selection back.
+            // the popup is open the native selection is collapsed (no handles, no menu) and the
+            // colours apply to the range captured here; closing the popup hands the selection back.
+            // The field is NOT blurred (b5.307): blur hid the keyboard while editing and closing
+            // the popup raised it again - a flicker over the whole screen. Focus stays put.
             const paletteTouchPointer = typeof window.matchMedia === 'function'
                 && window.matchMedia('(pointer: coarse)').matches;
             let colorTargetReleased = false;
@@ -17632,7 +17653,6 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const t = colorTarget;
                 if (!paletteTouchPointer || !t || !t.field || !t.field.isConnected) return;
                 t.wasFocused = document.activeElement === t.field;
-                try { t.field.blur(); } catch (e) { /* the field is gone */ }
                 try { t.field.setSelectionRange(t.start, t.start); } catch (e) { /* some fields refuse it */ }
                 t.released = true;
                 colorTargetReleased = true;
@@ -17642,8 +17662,12 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 const t = colorTarget;
                 if (!t || !t.released || !t.field || !t.field.isConnected) return;
                 t.released = false;
+                // Focus never left the field (b5.307); it is only taken back if something
+                // else (the custom colour picker) moved it in the meantime.
+                if (t.wasFocused && document.activeElement !== t.field) {
+                    try { t.field.focus({ preventScroll: true }); } catch (e) { /* nothing to hand back */ }
+                }
                 try { t.field.setSelectionRange(t.start, t.end); } catch (e) { /* nothing to hand back */ }
-                if (t.wasFocused) { try { t.field.focus({ preventScroll: true }); } catch (e) { /* nothing to hand back */ } }
             };
             const closePaletteDropdown = () => {
                 if (typeof closeCustomColorPicker === 'function') closeCustomColorPicker(false);
@@ -17652,7 +17676,10 @@ function renderNoteWindow(options, noteElement = null, win = activeNoteWindow, f
                 restoreNativeSelection();
             };
             palette.addEventListener('pointerdown', () => snapColorTarget(), true);
-            palette.addEventListener('mousedown', () => snapColorTarget(), true);
+            // A press anywhere in the popup must not take the editor's focus (and with it
+            // the keyboard): the dots are plain divs, and mousedown on a non-focusable
+            // element blurs the field unless prevented (b5.307).
+            palette.addEventListener('mousedown', (e) => { snapColorTarget(); e.preventDefault(); }, true);
             const textGrids = {};
             const refreshTextColorMarks = () => {
                 const t = colorTarget && colorTarget.field && colorTarget.field.isConnected ? colorTarget : null;
@@ -18523,6 +18550,38 @@ function toggleModalSearch(modalContentBox, modalBody) {
         width: '100%'
     });
 
+    const countEl = document.createElement('span');
+    countEl.className = 'modal-search-count';
+    Object.assign(countEl.style, {
+        fontSize: '13px', color: '#555', whiteSpace: 'nowrap', padding: '0 2px',
+        minWidth: '34px', textAlign: 'center'
+    });
+
+    const prevBtn = document.createElement('button');
+    prevBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>`;
+    prevBtn.title = _('prevHighlight') || "Previous";
+    Object.assign(prevBtn.style, {
+        border: 'none',
+        background: 'transparent',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '0 8px',
+        color: '#333'
+    });
+    prevBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    prevBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (highlights.length > 0) {
+            currentIdx = (currentIdx - 1 + highlights.length) % highlights.length;
+            scrollToHighlight();
+        }
+    };
+
     const nextBtn = document.createElement('button');
     nextBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -18539,6 +18598,7 @@ function toggleModalSearch(modalContentBox, modalBody) {
         padding: '0 8px',
         color: '#333'
     });
+    nextBtn.addEventListener('mousedown', (e) => e.preventDefault());
     nextBtn.onclick = (e) => {
         e.stopPropagation();
         if (highlights.length > 0) {
@@ -18564,6 +18624,8 @@ function toggleModalSearch(modalContentBox, modalBody) {
     });
 
     searchBar.appendChild(input);
+    searchBar.appendChild(countEl);
+    searchBar.appendChild(prevBtn);
     searchBar.appendChild(nextBtn);
     searchBar.appendChild(closeBtn);
     // REMOVED redundant modalContentBox.appendChild(searchBar) which moved it to the bottom
@@ -18573,13 +18635,20 @@ function toggleModalSearch(modalContentBox, modalBody) {
     let highlights = [];
     let currentIdx = -1;
 
+    // „3/6“ - текущо намерено от общо (собственикът, b5.307); без заявка е празно.
+    const updateSearchCount = () => {
+        countEl.textContent = input.value.trim()
+            ? `${highlights.length ? currentIdx + 1 : 0}/${highlights.length}` : '';
+        countEl.style.display = countEl.textContent ? '' : 'none';
+    };
+
     const performSearch = () => {
         const query = input.value.trim();
         restoreContent(); // Винаги започваме от чисто съдържание
         highlights = [];
         currentIdx = -1;
 
-        if (query.length < 2) return;
+        if (query.length < 1) { updateSearchCount(); return; }
 
         const regex = new RegExp(`(${query.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi');
 
@@ -18619,6 +18688,8 @@ function toggleModalSearch(modalContentBox, modalBody) {
         if (highlights.length > 0) {
             currentIdx = 0;
             scrollToHighlight();
+        } else {
+            updateSearchCount();
         }
     };
 
@@ -18630,13 +18701,16 @@ function toggleModalSearch(modalContentBox, modalBody) {
         if (highlights[currentIdx]) {
             highlights[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
+        updateSearchCount();
     };
 
     input.addEventListener('input', performSearch);
     input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             if (highlights.length > 0) {
-                currentIdx = (currentIdx + 1) % highlights.length;
+                currentIdx = e.shiftKey
+                    ? (currentIdx - 1 + highlights.length) % highlights.length
+                    : (currentIdx + 1) % highlights.length;
                 scrollToHighlight();
             }
         }
@@ -23787,8 +23861,9 @@ async function importCxNoteFile(file, boardId) {
         return;
     }
     const importEntries = async (list, targetBoard) => {
-        const done = [];
+        const results = new Array(list.length).fill(null);
         let failed = 0;
+        let completed = 0;
         const targetBoardId = cxBoardTargetId(targetBoard);
         const menuBoardId = targetBoard.gdid || targetBoard.id;
         setRefreshBusy(true);
@@ -23799,18 +23874,34 @@ async function importCxNoteFile(file, boardId) {
         updateBoardCounterUI(targetBoardId, true);
         revealBoardInHeaderMenu(menuBoardId);
         try {
-            for (const entry of list) {
-                try {
-                    done.push(await importCxNoteEntry(entry, files, targetBoardId));
-                    if (done.length % 5 === 0) {
+            // Групово, по 10 бележки наведнъж (собственикът, b5.307): досега всяка бележка
+            // чакаше записа си в Google Drive (създаване + обновяване на note.txt) и
+            // импортът вървеше една по една. id/numord и имената на прикачените се
+            // раздават в синхронната част на importCxNoteEntry, преди първото чакане,
+            // затова паралелните записи не се сблъскват; редът на резултатите се пази.
+            if (useGoogleDb && !isOffline) {
+                // Папките се намират веднъж преди групата, не от всяка бележка поотделно.
+                try { await getFolderID(); } catch (e) { /* всяка бележка ще опита сама */ }
+            }
+            let nextIndex = 0;
+            const worker = async () => {
+                while (nextIndex < list.length) {
+                    const i = nextIndex++;
+                    try {
+                        results[i] = await importCxNoteEntry(list[i], files, targetBoardId);
+                    } catch (e) {
+                        failed++;
+                        console.error('[cxnote] Импортът се провали:', e);
+                    }
+                    completed++;
+                    if (completed % 5 === 0) {
                         updateBoardCounterUI(targetBoardId, true);
                         revealBoardInHeaderMenu(menuBoardId);
                     }
-                } catch (e) {
-                    failed++;
-                    console.error('[cxnote] Импортът се провали:', e);
                 }
-            }
+            };
+            await Promise.all(Array.from(
+                { length: Math.min(10, list.length) }, () => worker()));
         } finally {
             setRefreshBusy(false);
             // Край на импорта в този борд: броячът се връща според настройката —
@@ -23818,7 +23909,7 @@ async function importCxNoteFile(file, boardId) {
             updateBoardCounterUI(targetBoardId);
         }
         applyFilters();
-        return { done, failed };
+        return { done: results.filter(Boolean), failed };
     };
     // Една бележка общо влиза в текущия борд без въпроси; старите пакети — както досега.
     if (!groups || entries.length === 1) {
@@ -23886,6 +23977,34 @@ async function importCxNoteFile(file, boardId) {
     await cxShowImportStats(stats);
 }
 
+// Следващ id за media запис: при групов импорт (b5.307) няколко записа се правят
+// едновременно и „max + 1“ от mediaData би дал един и същ id на два записа.
+let cxMediaIdCounter = 0;
+function cxNextMediaId() {
+    const maxExisting = (Array.isArray(mediaData) ? mediaData : [])
+        .reduce((max, entry) => Math.max(max, +(entry.id || 0)), 0);
+    cxMediaIdCounter = Math.max(cxMediaIdCounter, maxExisting) + 1;
+    return cxMediaIdCounter;
+}
+// Създаването на папка за прикачени се споделя между паралелните бележки от групата,
+// иначе две бележки с прикачени от един тип биха създали две папки с едно име.
+const cxAttachmentFolderPromises = new Map();
+function cxEnsureAttachmentFolder(folderName, parentId) {
+    if (!cxAttachmentFolderPromises.has(folderName)) {
+        cxAttachmentFolderPromises.set(folderName,
+            createNewGDriveFolder(folderName, parentId)
+                .then(id => {
+                    if (id) {
+                        folderIds[folderName] = id;
+                        localStorage.setItem(`gdrive_folder_id_${folderName}`, id);
+                    }
+                    return id;
+                })
+                .finally(() => cxAttachmentFolderPromises.delete(folderName)));
+    }
+    return cxAttachmentFolderPromises.get(folderName);
+}
+
 /** Една бележка от пакета: нов запис в борда + прикачените ѝ файлове. */
 async function importCxNoteEntry(entry, files, targetBoardId) {
     const mediaList = (Array.isArray(entry.media) ? entry.media : [])
@@ -23950,11 +24069,7 @@ async function importCxNoteEntry(entry, files, targetBoardId) {
                 const folderId = await getFolderID();
                 let targetFolderId = folderIds[folderName] || localStorage.getItem(`gdrive_folder_id_${folderName}`);
                 if (!targetFolderId && folderId) {
-                    targetFolderId = await createNewGDriveFolder(folderName, folderId);
-                    if (targetFolderId) {
-                        folderIds[folderName] = targetFolderId;
-                        localStorage.setItem(`gdrive_folder_id_${folderName}`, targetFolderId);
-                    }
+                    targetFolderId = await cxEnsureAttachmentFolder(folderName, folderId);
                 }
                 if (folderId && targetFolderId) {
                     const imageGdid = await uploadBlobToGDrive(targetFolderId, m.newName, attachFile, attachFile.type);
@@ -23988,12 +24103,11 @@ async function importCxNoteEntry(entry, files, targetBoardId) {
             } catch (e) {
                 console.warn('[cxnote] Локалният запис на прикачен файл се провали:', m.newName, e);
             }
-            const maxMediaId = mediaData.reduce((max, entry) => Math.max(max, +(entry.id || 0)), 0);
             const mediaEntry = {
                 datemod: Date.now(),
                 description: m.description || '',
                 gdid: '',
-                id: maxMediaId + 1,
+                id: cxNextMediaId(),
                 noteid: note.gdid,
                 path: m.newName,
                 pathGD: '',
@@ -27934,9 +28048,11 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
         }
         // Заглавието (преди '|') се показва с малко по-тъмен оттенък на основния цвят на
         // бележката (собственикът, 02.01.2027) - полупрозрачно черно върху фона, затова
-        // оттенъкът следва всеки цвят. <br> остава: брои се за разделителя при клик за редакция.
+        // оттенъкът следва всеки цвят. Целият блок на редовете му носи оттенъка, не само
+        // текстът (b5.307). <br> след него остава в DOM: брои се за разделителя при клик
+        // за редакция, а CSS го крие, защото блокът сам слиза на нов ред.
         const titleHtml = titlePart.trim()
-            ? '<span class="nm-note-title">' + formattedTitle + '</span>'
+            ? '<div class="nm-note-title">' + formattedTitle + '</div>'
             : formattedTitle;
         return titleHtml + '<br>' + nmWithLeadingEmptyLines(formattedBody, bodyPart);
     }
@@ -35352,14 +35468,13 @@ async function linkPendingAttachmentInBackground(targetNoteId, file, fileType, i
             return;
         }
 
-        const maxMediaId = mediaData.reduce((max, m) => Math.max(max, +(m.id || 0)), 0);
         const mediaTypeNum = [1, 2, 3, 4].includes(Number(mediaTypeOverride)) ? Number(mediaTypeOverride)
             : (fileType === 'Images' ? 1 : (fileType === 'Sound' ? 2 : (fileType === 'Video' ? 4 : 5)));
         const mediaEntry = {
             datemod: Date.now(),
             description: '',
             gdid: '',
-            id: maxMediaId + 1,
+            id: cxNextMediaId(),
             noteid: noteGdid,
             path: fileName,
             pathGD: imageGdid,
@@ -42524,6 +42639,12 @@ async function showNewBoardModal() {
                 .replace('{count}', notesToDelete.length);
             const confirmed = await showConfirmation(confirmMsg);
             if (confirmed) {
+                // Същият стандартен спинър като при създаване на борд (b5.300): изтриването
+                // на борд с много бележки е бавна операция и бутонът трябва да го показва.
+                const originalDelHtml = delBtn.innerHTML;
+                delBtn.disabled = true;
+                if (saveBtn) saveBtn.disabled = true;
+                delBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; vertical-align:-5px; animation: spin 0.8s linear infinite;"> ` + _('deletingInProgress');
                 try {
                     showToast(_('deletingInProgress'), 2000);
 
@@ -42576,6 +42697,10 @@ async function showNewBoardModal() {
                 } catch (error) {
                     console.error("Board deletion failed:", error);
                     showToast("Error: " + error.message, 5000);
+                } finally {
+                    delBtn.innerHTML = originalDelHtml;
+                    delBtn.disabled = false;
+                    if (saveBtn) saveBtn.disabled = false;
                 }
             }
         };

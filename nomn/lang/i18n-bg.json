@@ -837,5 +837,7 @@
   "selectionAllInBoard": "В борда",
   "selectionAllNotes": "Бележки",
   "exportNoteDone.one": "1 бележка във файл {name}, записан в {folder}.",
-  "exportNoteFolder": "папката за изтегляния"
+  "exportNoteFolder": "папката за изтегляния",
+  "prevHighlight": "Предишно намерено",
+  "nextHighlight": "Следващо намерено"
 }

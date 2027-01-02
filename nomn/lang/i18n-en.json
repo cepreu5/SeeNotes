@@ -837,5 +837,7 @@
   "selectionAllInBoard": "In board",
   "selectionAllNotes": "Notes",
   "exportNoteDone.one": "1 note in file {name}, saved in {folder}.",
-  "exportNoteFolder": "the downloads folder"
+  "exportNoteFolder": "the downloads folder",
+  "prevHighlight": "Previous match",
+  "nextHighlight": "Next match"
 }
