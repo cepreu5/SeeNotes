@@ -2145,6 +2145,7 @@ code {
    полето за заглавие в редактора (inline в createEditor). */
 .nm-note-title {
     display: block;
+    font-weight: 700;
     background: rgba(0, 0, 0, 0.07);
     padding: 0 0.15em;
     border-radius: 3px;

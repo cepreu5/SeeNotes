@@ -6260,7 +6260,8 @@ function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
     const boardData = boardsData.find(b => b.gdid == boardIdOrGdid || b.id == boardIdOrGdid);
     if (!boardData) return;
     const key = boardData.gdid || boardData.id;
-    const boardButton = document.querySelector(`.board-filter-link[data-boardid="${key}"]`);
+    const boardButton = document.querySelector(`header .board-filter-link[data-boardid="${key}"]`)
+        || document.querySelector(`.board-filter-link[data-boardid="${key}"]`);
     if (boardButton) {
         // Изтекла бележка не се показва в борда си, значи не бива да влиза и в броя му (b3.54) -
         // иначе броят на борда не съвпада с картите, които той показва. Бележките сочат борда
@@ -6273,14 +6274,20 @@ function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
         const title = boardData.title;
         if (forceShowCount && !showCount) {
             // По време на импорт броячът трябва да се вижда (b5.301), но при дълго име
-            // бутонът става по-широк от лентата и броячът остава извън екрана: името се
-            // съкращава с „…“, докато целият надпис се събере в лентата (b5.307).
+            // бутонът става по-широк от видимата част на лентата и броячът остава извън
+            // екрана: името временно се съкращава с „…“, докато целият надпис с брояча
+            // се събере с място около него (b5.307, стеснено b5.308 - събиране в цялата
+            // ширина на лентата не стигаше, съседните табове пак закриваха брояча).
             const suffix = ` (${noteCount})`;
             const menu = boardButton.closest('.board-menu-container');
-            const available = (menu && menu.clientWidth) || window.innerWidth || 320;
+            const menuWidth = (menu && menu.clientWidth) || window.innerWidth || 320;
+            const available = Math.max(120, Math.min(menuWidth - 8, 220));
             const ctx = updateBoardCounterUI._ctx
                 || (updateBoardCounterUI._ctx = document.createElement('canvas').getContext('2d'));
-            try { ctx.font = getComputedStyle(boardButton).font; } catch (e) { ctx.font = 'bold 14px Arial'; }
+            try {
+                const cs = getComputedStyle(boardButton);
+                ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            } catch (e) { ctx.font = 'bold 14px Arial'; }
             // padding на бутона (8+8) + рамката на активния таб
             const fits = (text) => ctx.measureText(text).width + 20 <= available;
             let shown = String(title || '');
@@ -13744,8 +13751,19 @@ function restoreOpenNotesFromLocal() {
         clearTimeout(timer);
         // Докато се чакаше, потребителят вече е отворил бележка - подредбата не се налага отгоре.
         if (getOpenNoteWindows().length) return;
-        if (drive !== null) openRestoredNoteEntries(drive.entries, drive.blur);
-        else openRestoredNoteEntries(localEntries);
+        if (drive !== null) {
+            // Drive списъкът е водещ за кои бележки и в какъв ред, но минимизираното
+            // състояние от локалния списък на ТОВА устройство се налага върху него
+            // (b5.308): локалният списък огледалва последното състояние тук, а Drive
+            // списъкът се записва само с дискетата - без това минимизираните бележки
+            // се максимизираха при връщане, когато Android е изхвърлил страницата и
+            // тя се зарежда наново (b5.306 пазеше hidden само в локалния запис).
+            const localHidden = new Set(localEntries.filter(e => e.hidden === true)
+                .flatMap(e => [e.gdid, e.id].filter(Boolean).map(String)));
+            const entries = drive.entries.map(e => (localHidden.has(String(e.gdid))
+                || localHidden.has(String(e.id))) ? { ...e, hidden: true } : e);
+            openRestoredNoteEntries(entries, drive.blur);
+        } else openRestoredNoteEntries(localEntries);
     }).catch(() => { clearTimeout(timer); useLocal(); });
 }
 
@@ -15588,9 +15606,22 @@ function refreshNoteWindowsAfterSync(changedNotes) {
     (changedNotes || []).forEach(note => {
         const win = findNoteWindow(note.id, note.gdid);
         if (!win) return;
-        const kind = withNoteWindow(win, () => getNoteUnsavedKind());
-        if (kind === 'edit') showNoteWindowChangedElsewhere(win, note);
-        else refreshNoteWindowContent(win, note, true);
+        // Минимизирана бележка не се максимизира от проверката при връщане в
+        // приложението (b5.308): withNoteWindow активира прозореца, а активирането
+        // показва скрития, затова състоянието се връща накрая.
+        const wasHidden = !!win.hidden;
+        try {
+            const kind = withNoteWindow(win, () => getNoteUnsavedKind());
+            if (kind === 'edit') showNoteWindowChangedElsewhere(win, note);
+            else refreshNoteWindowContent(win, note, true);
+        } finally {
+            if (wasHidden && win.open && !win.hidden) {
+                hideNoteWindow(win);
+                const topVisible = getTopVisibleNoteWindow();
+                if (topVisible && topVisible !== activeNoteWindow) activateNoteWindow(topVisible, false);
+                updateSingleNoteOverlay();
+            }
+        }
     });
 }
 
@@ -20667,7 +20698,7 @@ function markBoardMenuSelection(activeId, links) {
     });
 }
 
-function revealBoardInHeaderMenu(boardId) {
+function revealBoardInHeaderMenu(boardId, instant = false) {
     if (boardId === undefined || boardId === null) return;
     const menu = document.querySelector('header .board-menu-container');
     if (!menu) return;
@@ -20683,7 +20714,7 @@ function revealBoardInHeaderMenu(boardId) {
     if (!box.width || !item.width) return; // още скрит: няма какво да се скролира
     if (item.left >= box.left - 1 && item.right <= box.right + 1) return; // вече се вижда
     const target = menu.scrollLeft + (item.left - box.left) - (box.width - item.width) / 2;
-    menu.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+    menu.scrollTo({ left: Math.max(0, target), behavior: instant ? 'auto' : 'smooth' });
 }
 
 let boardFilterRenderSeq = 0;
@@ -23872,7 +23903,7 @@ async function importCxNoteFile(file, boardId) {
         // началото и се обновява на всеки пет импортнати бележки; бутонът се
         // докарва във видимата част на лентата, за да се вижда напредъкът.
         updateBoardCounterUI(targetBoardId, true);
-        revealBoardInHeaderMenu(menuBoardId);
+        revealBoardInHeaderMenu(menuBoardId, true);
         try {
             // Групово, по 10 бележки наведнъж (собственикът, b5.307): досега всяка бележка
             // чакаше записа си в Google Drive (създаване + обновяване на note.txt) и
@@ -23896,7 +23927,7 @@ async function importCxNoteFile(file, boardId) {
                     completed++;
                     if (completed % 5 === 0) {
                         updateBoardCounterUI(targetBoardId, true);
-                        revealBoardInHeaderMenu(menuBoardId);
+                        revealBoardInHeaderMenu(menuBoardId, true);
                     }
                 }
             };
@@ -42337,6 +42368,14 @@ async function showNewBoardModal() {
             hasIndividualOrderCheckbox.checked = selectedBoardStatus >= 10;
         }
         if (delBtn) delBtn.style.display = board ? 'flex' : 'none';
+        // Спинър от предишно изтриване не остава в бутона при ново отваряне на панела
+        // (b5.308), освен ако изтриването още тече - тогава бутонът стои забранен.
+        if (delBtn && delBtn.dataset.deleting !== '1') {
+            delBtn.disabled = false;
+            if (delBtn.querySelector('img')) {
+                delBtn.innerHTML = '<span data-key="delBoard">' + _('delBoard') + '</span>';
+            }
+        }
         renderColorOptions(selectedColor);
         renderFontColorOptions(selectedFontColor);
         renderBackgroundOptions(selectedBackground);
@@ -42642,6 +42681,7 @@ async function showNewBoardModal() {
                 // Същият стандартен спинър като при създаване на борд (b5.300): изтриването
                 // на борд с много бележки е бавна операция и бутонът трябва да го показва.
                 const originalDelHtml = delBtn.innerHTML;
+                delBtn.dataset.deleting = '1';
                 delBtn.disabled = true;
                 if (saveBtn) saveBtn.disabled = true;
                 delBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; vertical-align:-5px; animation: spin 0.8s linear infinite;"> ` + _('deletingInProgress');
@@ -42688,6 +42728,11 @@ async function showNewBoardModal() {
                         boardBeforeSearch = currentBoardFilter;
                     }
 
+                    // Спинърът спира с края на самото изтриване (b5.308), не чак след
+                    // прерисуването на интерфейса - то може да е бавно и при повторно
+                    // отваряне на панела бутонът още въртеше спинъра.
+                    delBtn.innerHTML = originalDelHtml;
+                    if (saveBtn) saveBtn.disabled = false;
                     modal.classList.remove('visible');
                     resetInputs(null);
                     populateEditSelect('');
@@ -42699,6 +42744,7 @@ async function showNewBoardModal() {
                     showToast("Error: " + error.message, 5000);
                 } finally {
                     delBtn.innerHTML = originalDelHtml;
+                    delete delBtn.dataset.deleting;
                     delBtn.disabled = false;
                     if (saveBtn) saveBtn.disabled = false;
                 }
