@@ -842,5 +842,6 @@
   "widgetModuleLabel": "Widgets module:",
   "widgetModuleOffInfo": "You have widget notes, but the Widgets module is off. Turn it on in Settings for them to work.",
   "widgetToPanel": "To panel",
-  "widgetRemovedToPanel": "Widget moved back to the panel."
+  "widgetRemovedToPanel": "Widget moved back to the panel.",
+  "widgetClipboardEmpty": "The clipboard is empty or cannot be read."
 }

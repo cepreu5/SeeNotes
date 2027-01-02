@@ -43151,6 +43151,44 @@ window.cxTtsApi = Object.assign(window.cxTtsApi || {}, {
             return win;
         }
     });
+    // Widget може да поиска нова бележка от клипборда (Сергей, 2027-01-02:
+    // възможност, не риск). Заявката идва с postMessage от iframe-а; bridge-ът
+    // чете клипборда, създава бележката в текущия борд с автоматично
+    // изговаряне (uiState.sp) и я отваря, за да започне да говори сама.
+    window.addEventListener('message', async (event) => {
+        const data = event && event.data;
+        if (!data || data.cxWidgetAction !== 'clipboard-note') return;
+        let text = '';
+        try { text = await navigator.clipboard.readText(); } catch (e) { /* отказан достъп */ }
+        text = String(text || '').trim();
+        if (!text) { showToast(_('widgetClipboardEmpty')); return; }
+        const board = (typeof boardsData !== 'undefined' ? boardsData : [])
+            .find(b => String(b.gdid || b.id) === String(currentBoardFilter) ||
+                String(b.id) === String(currentBoardFilter));
+        if (!board) { showToast(_('widgetChooseBoardFirst')); return; }
+        const now = Date.now();
+        let maxId = Number(noteId) || 0;
+        let maxOrd = Number(noteNumord) || 0;
+        for (const n of allNotesData) {
+            maxId = Math.max(maxId, Number(n.id) || 0);
+            maxOrd = Math.max(maxOrd, Number(n.numord) || 0);
+        }
+        noteId = maxId + 1;
+        noteNumord = maxOrd + 1;
+        const note = {
+            alarm_type: -1, boardid: board.gdid || board.id, calendarDate: 0,
+            color: hexToColorInt(DEFAULT_WIDGET_COLOR), date: now, datemod: now,
+            eventId: 0, gdid: String(noteId), id: noteId, notetxt: text,
+            numord: noteNumord, pass: false, sellist: 0, status: 0,
+            text_span: '', title_span: '', timer: 0, timer_type: -1,
+            timer_val: 1, type: 0, version: 1, uiState: { sp: 1 }
+        };
+        allNotesData.push(note);
+        writeNoteToSources(note, null).catch(e => console.warn('[Widgets] clipboard note save', e));
+        await refreshNoteCard(note);
+        applyFilters();
+        openNoteByData(note);
+    });
     // Панелът се зарежда чак когато модулът е включен от Настройки.
     const widgetsScript = document.createElement('script');
     widgetsScript.src = 'widgets.js';

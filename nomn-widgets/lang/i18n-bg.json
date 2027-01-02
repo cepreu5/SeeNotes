@@ -842,5 +842,6 @@
   "widgetModuleLabel": "Widgets модул:",
   "widgetModuleOffInfo": "Имаш widget бележки, но Widgets модулът е изключен. Включи го от Настройки, за да работят.",
   "widgetToPanel": "В панела",
-  "widgetRemovedToPanel": "Widget-ът е прибран в панела."
+  "widgetRemovedToPanel": "Widget-ът е прибран в панела.",
+  "widgetClipboardEmpty": "Клипбордът е празен или няма достъп до него."
 }
