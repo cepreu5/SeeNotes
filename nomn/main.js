@@ -6208,9 +6208,10 @@ async function emptyTrash() {
 }
 /**
  * Актуализира брояча на бележките в заглавието на борда в менюто.
- * forceShowCount (само за реален борд): броят в скоби се показва и при изключена
- * настройка „Покажи броя на бележките“ — ползва се по време на импорт (b5.301),
- * а след него обикновеното извикване връща надписа според настройката.
+ * forceShowCount (само за реален борд): броят се показва и при изключена настройка
+ * „Покажи броя на бележките“ — ползва се по време на импорт (b5.301); тогава името
+ * временно се скрива и остава само броячът (b5.309), а след импорта обикновеното
+ * извикване връща надписа според настройката.
  */
 function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
     if (boardIdOrGdid === undefined || boardIdOrGdid === null) return;
@@ -6273,29 +6274,12 @@ function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
             && n.status !== 1 && !noteValidityExpired(n)).length;
         const title = boardData.title;
         if (forceShowCount && !showCount) {
-            // По време на импорт броячът трябва да се вижда (b5.301), но при дълго име
-            // бутонът става по-широк от видимата част на лентата и броячът остава извън
-            // екрана: името временно се съкращава с „…“, докато целият надпис с брояча
-            // се събере с място около него (b5.307, стеснено b5.308 - събиране в цялата
-            // ширина на лентата не стигаше, съседните табове пак закриваха брояча).
-            const suffix = ` (${noteCount})`;
-            const menu = boardButton.closest('.board-menu-container');
-            const menuWidth = (menu && menu.clientWidth) || window.innerWidth || 320;
-            const available = Math.max(120, Math.min(menuWidth - 8, 220));
-            const ctx = updateBoardCounterUI._ctx
-                || (updateBoardCounterUI._ctx = document.createElement('canvas').getContext('2d'));
-            try {
-                const cs = getComputedStyle(boardButton);
-                ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-            } catch (e) { ctx.font = 'bold 14px Arial'; }
-            // padding на бутона (8+8) + рамката на активния таб
-            const fits = (text) => ctx.measureText(text).width + 20 <= available;
-            let shown = String(title || '');
-            if (!fits(shown + suffix)) {
-                while (shown.length > 1 && !fits(shown + '…' + suffix)) shown = shown.slice(0, -1);
-                shown = shown.trimEnd() + '…';
-            }
-            boardButton.textContent = shown + suffix;
+            // По време на импорт броячът трябва да се вижда (b5.301), но за него няма
+            // място до името — и съкращаването на името (b5.307/b5.308) не стигна:
+            // името временно се скрива и остава само броячът (собственикът, b5.309).
+            // След края на импорта обикновеното извикване връща името според
+            // настройката (клонът долу).
+            boardButton.textContent = `(${noteCount})`;
         } else {
             boardButton.textContent = (forceShowCount || (showCount && noteCount > 0))
                 ? `${title} (${noteCount})` : title;
@@ -13884,10 +13868,9 @@ function showAllNoteWindows() {
  *  бележки, а лентата, единственият път да върнеш скрита бележка, не се показва. Пита се, ако някоя
  *  има незаписани промени - същото правило като при „затвори всички". */
 async function closeHiddenNoteWindows() {
-    // Списъкът се помни ПРЕДИ проверката за незаписани промени: withNoteWindow прави прозореца
-    // временно активен, а активният прозорец се показва (activateNoteWindow вика showNoteWindow) -
-    // тоест след проверката вече няма скрити и въпросът „кои да затворя" трябва да има отговор
-    // отпреди нея. Затварянето е в същия такт, значи показаното за проверката не се вижда.
+    // Списъкът се помни преди проверката за незаписани промени, защото затварянето долу го
+    // обхожда, докато прозорците се затварят един по един. Самата проверка през withNoteWindow
+    // вече не показва скритите (b5.310 връща скритото състояние накрая).
     const hidden = getHiddenNoteWindows();
     if (!hidden.length) return;
     const dirty = hidden.filter(w => withNoteWindow(w, () => !!getNoteUnsavedKind()));
@@ -13895,7 +13878,7 @@ async function closeHiddenNoteWindows() {
         const msg = (_('closeAllNotesConfirm') || 'Unsaved changes in {count} notes. Save them before closing?').replace('{count}', dirty.length);
         const answer = await showConfirmation(msg, { showCancel: true });
         if (answer === 'cancel') {
-            // Отказ: скритите си остават скрити, както са били - проверката ги беше показала.
+            // Отказ: скритите си остават скрити, както са били.
             hidden.forEach(w => { if (w.open) hideNoteWindow(w); });
             updateSingleNoteOverlay();
             return;
@@ -15078,15 +15061,28 @@ window.addEventListener('resize', () => {
 });
 
 // Runs fn with win as "the" modal (ids and globals), then hands them back. Only the synchronous
-// part of fn sees win.
+// part of fn sees win. Вътрешното временно активиране НЕ показва минимизирана бележка за постоянно
+// (b5.310): activateNoteWindow показва скрития прозорец, защото е потребителското активиране
+// (клик на плочка), затова скритото състояние на двата прозореца се помни и се връща накрая.
+// Иначе всяка вътрешна операция през този път (таймерът за чернова, фоново преизчертаване)
+// максимизираше минимизираните бележки, а опресняването на лентата при активирането презаписваше
+// и локалния списък без hidden: true, така че състоянието се губеше и за презареждане.
 function withNoteWindow(win, fn) {
     const prev = activeNoteWindow;
     if (!win || win === prev) return fn();
+    const winWasHidden = !!win.hidden;
+    const prevWasHidden = !!(prev && prev.hidden);
     activateNoteWindow(win, false);
     try {
         return fn();
     } finally {
         if (prev && noteWindows.includes(prev) && activeNoteWindow === win) activateNoteWindow(prev, false);
+        let restoredHidden = false;
+        if (winWasHidden && win.open && !win.hidden) { hideNoteWindow(win); restoredHidden = true; }
+        if (prevWasHidden && prev.open && !prev.hidden) { hideNoteWindow(prev); restoredHidden = true; }
+        // Лентата се опреснява пак, за да се презапише локалният списък с върнатото hidden: true
+        // (активирането горе го беше записало без него) и плочките да показват скритите приглушени.
+        if (restoredHidden) updateSingleNoteOverlay();
     }
 }
 
@@ -15607,8 +15603,9 @@ function refreshNoteWindowsAfterSync(changedNotes) {
         const win = findNoteWindow(note.id, note.gdid);
         if (!win) return;
         // Минимизирана бележка не се максимизира от проверката при връщане в
-        // приложението (b5.308): withNoteWindow активира прозореца, а активирането
-        // показва скрития, затова състоянието се връща накрая.
+        // приложението (b5.308): състоянието се връща накрая. withNoteWindow вече го
+        // пази само (b5.310), но refreshNoteWindowContent минава и през showModal, а
+        // скритата АКТИВНА бележка там се активира потребителски и се показва.
         const wasHidden = !!win.hidden;
         try {
             const kind = withNoteWindow(win, () => getNoteUnsavedKind());
@@ -23899,9 +23896,10 @@ async function importCxNoteFile(file, boardId) {
         const menuBoardId = targetBoard.gdid || targetBoard.id;
         setRefreshBusy(true);
         // По време на импорта броячът на борда, в който записваме, се вижда и при
-        // изключено показване на броя (b5.301): слага се в скоби след името още в
-        // началото и се обновява на всеки пет импортнати бележки; бутонът се
-        // докарва във видимата част на лентата, за да се вижда напредъкът.
+        // изключено показване на броя (b5.301): името временно се скрива и остава
+        // само броячът (b5.309), слага се още в началото и се обновява на всеки пет
+        // импортнати бележки; бутонът се докарва във видимата част на лентата, за
+        // да се вижда напредъкът.
         updateBoardCounterUI(targetBoardId, true);
         revealBoardInHeaderMenu(menuBoardId, true);
         try {
@@ -23935,8 +23933,9 @@ async function importCxNoteFile(file, boardId) {
                 { length: Math.min(10, list.length) }, () => worker()));
         } finally {
             setRefreshBusy(false);
-            // Край на импорта в този борд: броячът се връща според настройката —
-            // при изключено показване скобите падат, при включено остава крайният брой.
+            // Край на импорта в този борд: надписът се връща според настройката —
+            // при изключено показване името се възстановява без брояч, при включено
+            // остава името с крайния брой.
             updateBoardCounterUI(targetBoardId);
         }
         applyFilters();
@@ -39828,9 +39827,10 @@ async function resolveLoadedConflicts(duplicates) {
 // --- Auto save чернова (Beta 5.276) ---
 // Незаписаният текст се пази локално, за да не се губи при срив/затваряне: при промяна се
 // пуска таймер 1.5 s (рестартира се при продължаващо писане) и при пауза черновата се записва
-// веднъж; допълнително се записва при скриване/затваряне на страницата. При запис на бележката
-// черновата се изтрива. При отваряне, ако черновата се различава от записаното, тя и
-// записаната версия се показват в конфликтния модал и потребителят избира (b5.282). Пази се в localStorage (синхронен запис - pagehide не чака IndexedDB),
+// веднъж; при скриване/затваряне на страницата НЕ се записва (b5.310 - виж по-долу при
+// слушателите). При запис на бележката черновата се изтрива, едва след завършен запис.
+// При отваряне, ако черновата се различава от записаното, тя и
+// записаната версия се показват в конфликтния модал и потребителят избира (b5.282). Пази се в localStorage,
 // по бележка (gdid, иначе id), с текста и форматите на редактора и борда на бележката
 // (boardid/boardTitle, b5.284). И нови, още незаписани бележки се черновят (b5.284) - под
 // свой уникален ключ, с борда и цвета им; при пускане се предлагат в конфликтния модал
@@ -39888,8 +39888,7 @@ function deleteNoteDraftIfOlder(key, ts) {
     const drafts = readNoteDrafts();
     if (drafts[key] && (drafts[key].ts || 0) <= ts) { delete drafts[key]; writeNoteDrafts(drafts); }
 }
-// Чернова, равна на записаното, е излишна, когато и да е записана (напр. от pagehide
-// по време на записа на бележката, b5.278).
+// Чернова, равна на записаното, е излишна, когато и да е записана (b5.278).
 function deleteNoteDraftIfMatchesStored(key, noteObj) {
     if (!key || !noteObj) return;
     const draft = readNoteDrafts()[key];
@@ -39952,15 +39951,15 @@ function snapshotNoteDraft() {
 function flushNoteDraft(win, force) {
     if (!win || !win.open) return;
     // По време на запис на бележката таймерът не бива да връща черновата, която записът
-    // току-що е направил излишна (b5.278); при скриване/затваряне на страницата (force)
-    // пак се записва, защото записът може да не завърши.
+    // току-що е направил излишна (b5.278); force е изричен незабавен запис (избраната версия
+    // от конфликтния модал се презаписва в черновата веднага).
     if (!force && noteDraftSavingWindows.has(win)) return;
     withNoteWindow(win, () => {
         const snap = snapshotNoteDraft();
         if (!snap) return;
         const modalBodyElem = document.getElementById('modal-body');
         // Чернова, за която потребителят още не е избрал (затворил е конфликтния модал с
-        // хикса, b5.282), не пада от клик/скриване на страницата: пада едва когато текстът
+        // хикса, b5.282), не пада от клик: пада едва когато текстът
         // в прозореца стане друг (редакция) и черновата се презапише с него.
         const pendingChoice = !!(modalBodyElem && modalBodyElem.dataset.noteDraftPendingChoice === 'true');
         if (getNoteUnsavedKind() !== 'edit') { if (!pendingChoice) deleteNoteDraft(snap.key); return; }
@@ -39986,9 +39985,6 @@ function scheduleNoteDraft(win) {
     clearTimeout(noteDraftTimers.get(win));
     noteDraftTimers.set(win, setTimeout(() => { noteDraftTimers.delete(win); flushNoteDraft(win); }, NOTE_DRAFT_DELAY_MS));
 }
-function flushAllNoteDrafts() {
-    getOpenNoteWindows().forEach(win => { cancelNoteDraftTimer(win); flushNoteDraft(win, true); });
-}
 document.addEventListener('input', (e) => {
     if (!e.target || (e.target.id !== 'note-edit-textarea' && e.target.id !== 'note-edit-title-textarea')) return;
     const win = noteWindows.find(w => w.el && w.el.contains(e.target));
@@ -40003,14 +39999,19 @@ document.addEventListener('click', (e) => {
     const win = noteWindows.find(w => w.open && w.el && w.el.contains(e.target));
     if (win) scheduleNoteDraft(win);
 }, true);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAllNoteDrafts(); });
-window.addEventListener('pagehide', flushAllNoteDrafts);
+// При скриване/затваряне на страницата чернови НЕ се записват (b5.310, собственикът): записът за
+// всички отворени прозорци пазеше само опашката от последните 1.5 s преди таймера - загуба, която
+// не е съществена, - а проверката за незаписана промяна работи само за активния прозорец, затова
+// всеки прозорец се активираше през withNoteWindow и минимизираните бележки се максимизираха при
+// всяко излизане към друго приложение (и локалният списък се презаписваше без hidden: true).
+// Бележката, която в момента се записва, вече има чернова и тя пада едва след завършен запис,
+// така че и за нея няма нужда от запис при скриване.
 
 // При отваряне: чернова, различна от записаното, се показва в готовия конфликтен модал
 // срещу записаната версия (b5.282) - потребителят вижда двата текста и избира; избраната
 // версия влиза в прозореца като незаписана промяна, записаната бележка не се пипа до „Запис".
 // Затваряне с хикса не избира нищо: черновата остава и модалът ще се покаже при следващо
-// отваряне (noteDraftPendingChoice пази черновата от кликове/скриване междувременно).
+// отваряне (noteDraftPendingChoice пази черновата от кликове междувременно).
 async function offerNoteDraftRestore(win, noteObj) {
     if (!win || !noteObj || noteObj.pass === true) return;
     const key = noteDraftKey(noteObj.gdid, noteObj.id);
