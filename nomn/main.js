@@ -6208,8 +6208,11 @@ async function emptyTrash() {
 }
 /**
  * Актуализира брояча на бележките в заглавието на борда в менюто.
+ * forceShowCount (само за реален борд): броят в скоби се показва и при изключена
+ * настройка „Покажи броя на бележките“ — ползва се по време на импорт (b5.301),
+ * а след него обикновеното извикване връща надписа според настройката.
  */
-function updateBoardCounterUI(boardIdOrGdid) {
+function updateBoardCounterUI(boardIdOrGdid, forceShowCount = false) {
     if (boardIdOrGdid === undefined || boardIdOrGdid === null) return;
     const showCount = localStorage.getItem('showBoardNoteCount') === 'true';
     if (boardIdOrGdid === 'reminder') {
@@ -6260,10 +6263,16 @@ function updateBoardCounterUI(boardIdOrGdid) {
     const boardButton = document.querySelector(`.board-filter-link[data-boardid="${key}"]`);
     if (boardButton) {
         // Изтекла бележка не се показва в борда си, значи не бива да влиза и в броя му (b3.54) -
-        // иначе броят на борда не съвпада с картите, които той показва.
-        const noteCount = allNotesData.filter(n => String(n.boardid) === String(key) && n.status !== 1 && !noteValidityExpired(n)).length;
+        // иначе броят на борда не съвпада с картите, които той показва. Бележките сочат борда
+        // по gdid, а в режим „Архив“ по id (cxBoardTargetId), затова се сверяват и двата ключа —
+        // иначе броячът при импорт в архивен режим нямаше да мърда.
+        const boardKeys = [boardData.gdid, boardData.id]
+            .filter(v => v !== undefined && v !== null && v !== '').map(String);
+        const noteCount = allNotesData.filter(n => boardKeys.includes(String(n.boardid))
+            && n.status !== 1 && !noteValidityExpired(n)).length;
         const title = boardData.title;
-        boardButton.textContent = (showCount && noteCount > 0) ? `${title} (${noteCount})` : title;
+        boardButton.textContent = (forceShowCount || (showCount && noteCount > 0))
+            ? `${title} (${noteCount})` : title;
     }
 }
 /**
@@ -13230,7 +13239,11 @@ function commitOpenNotesBarOrderFromStrip(strip) {
 // лентата. При стартиране на приложението, ако има такъв списък в локалната памет, бележките от
 // него се отварят."
 // Списъкът е [{id, gdid}] в РЕДА НА ЛЕНТАТА - скритите бележки също са в него, защото те са отворени
-// (скритата бележка се връща от плочката си, значи се помни като отворена). Пише се и се трие на ЕДНО
+// (скритата бележка се връща от плочката си, значи се помни като отворена). Минимизираната носи и
+// hidden: true (b5.306, собственикът 02.01.2027) - липсата му значи видима, значи старите записи
+// работят без промяна; при възстановяване маркираните остават минимизирани, вместо да се
+// максимизират. Същото поле носи и записът в Drive списъка (дискетата, както блурът b5.268).
+// Пише се и се трие на ЕДНО
 // място - в refreshOpenNotesBar, там където се решава дали лентата се вижда, за да няма разминаване
 // между „лентата се вижда" и „има списък".
 const OPEN_NOTES_LIST_STORE = 'cx_open_notes_list';
@@ -13261,21 +13274,34 @@ function openNotesEntriesSig(entries) {
     return (entries || []).map(e => `${e.id || ''}|${e.gdid || ''}`).sort().join('\n');
 }
 
-/** Прочетеният списък от локалната памет: [{id, gdid}] като низове, или null при липса/повреда. */
+/** Запис на отворена бележка от прочетен списък (локален или Drive): {id, gdid} като низове,
+ *  плюс hidden: true само когато бележката е била минимизирана при записа (b5.306). */
+function openNotesEntryFromRecord(entry) {
+    if (!entry || typeof entry !== 'object') return null;
+    const id = (entry.id === undefined || entry.id === null) ? '' : String(entry.id);
+    const gdid = (entry.gdid === undefined || entry.gdid === null) ? '' : String(entry.gdid);
+    if (!id && !gdid) return null;
+    return entry.hidden === true ? { id, gdid, hidden: true } : { id, gdid };
+}
+
+/** Запис на отворена бележка от прозореца ѝ: {id, gdid}, плюс hidden: true, когато е
+ *  минимизирана (b5.306). null за прозорец без бележка (празен модал). */
+function openNotesEntryFromWindow(win) {
+    if (!win || !win.body) return null;
+    const id = (win.body.dataset.id || '').toString();
+    const gdid = (win.body.dataset.gdid || '').toString();
+    if (!id && !gdid) return null;
+    return win.hidden ? { id, gdid, hidden: true } : { id, gdid };
+}
+
+/** Прочетеният списък от локалната памет: [{id, gdid, hidden?}], или null при липса/повреда. */
 function readOpenNotesLocalList() {
     try {
         const raw = localStorage.getItem(OPEN_NOTES_LIST_STORE);
         if (!raw) return null;
         const list = JSON.parse(raw);
         if (!Array.isArray(list)) return null;
-        const out = [];
-        list.forEach(entry => {
-            if (!entry || typeof entry !== 'object') return;
-            const id = (entry.id === undefined || entry.id === null) ? '' : String(entry.id);
-            const gdid = (entry.gdid === undefined || entry.gdid === null) ? '' : String(entry.gdid);
-            if (id || gdid) out.push({ id, gdid });
-        });
-        return out;
+        return list.map(openNotesEntryFromRecord).filter(Boolean);
     } catch (e) { return null; }
 }
 
@@ -13283,10 +13309,7 @@ function readOpenNotesLocalList() {
 function saveOpenNotesLocalList(openNotes) {
     if (openNotesRestoreRunning) return;
     try {
-        const list = (openNotes || []).map(win => ({
-            id: (win.body.dataset.id || '').toString(),
-            gdid: (win.body.dataset.gdid || '').toString()
-        })).filter(entry => entry.id || entry.gdid);
+        const list = (openNotes || []).map(openNotesEntryFromWindow).filter(Boolean);
         // Изтрит списък за точно този набор бележки: локалният не се записва наново (виж
         // openNotesLocalSuppressedSig). Друг набор значи потребителят е отворил/затворил бележка
         // след изтриването - потискането пада и огледалването продължава.
@@ -13391,7 +13414,7 @@ function clearOpenNoteSingleRecord() {
 // бутон дискета в лентата - запис САМО при натискане, не при всяко отваряне/затваряне. Записът е
 // собствен файл open-notes.json в същата папка като settings.json/dictionary.json (AppSettings в
 // appDataFolder), независим от записването на настройките. Вътре: {version, devices:{<ключ>:
-// {label, updated, notes:[{id,gdid}]}}} - всеки пише само своя ключ, за да не си презаписват
+// {label, updated, notes:[{id,gdid,hidden?}]}}} - всеки пише само своя ключ, за да не си презаписват
 // подредбата телефонът, таблетът и лаптопът. Ключът е името на профила от Настройки
 // (profile:<име>, b5.250): профилът пътува със settings.json в Drive, значи след изчистване на
 // паметта на браузъра изборът на същия профил връща и подредбата. Без именуван профил (липсва
@@ -13527,10 +13550,7 @@ async function loadOpenNotesFromGDrive() {
         }
         if (!mine || !Array.isArray(mine.notes)) return null;
         return {
-            entries: mine.notes.map(entry => ({
-                id: (entry && entry.id !== undefined && entry.id !== null) ? String(entry.id) : '',
-                gdid: (entry && entry.gdid !== undefined && entry.gdid !== null) ? String(entry.gdid) : ''
-            })).filter(entry => entry.id || entry.gdid),
+            entries: mine.notes.map(openNotesEntryFromRecord).filter(Boolean),
             blur: typeof mine.blur === 'boolean' ? mine.blur : undefined
         };
     } catch (e) {
@@ -13545,10 +13565,7 @@ async function saveOpenNotesBarToGDrive(btn) {
     if (btn && btn.dataset.saving === '1') return;
     if (isOffline || navigator.onLine === false) { showToast(_('openNotesNoConnection'), 6000, true); return; }
     const ordered = orderOpenNoteWindows(getOpenNoteWindows());
-    const notes = ordered.map(win => ({
-        id: (win.body.dataset.id || '').toString(),
-        gdid: (win.body.dataset.gdid || '').toString()
-    })).filter(entry => entry.id || entry.gdid);
+    const notes = ordered.map(openNotesEntryFromWindow).filter(Boolean);
     if (btn) btn.dataset.saving = '1';
     showToast(_('openNotesSaving'), 10000, true);
     try {
@@ -13665,10 +13682,8 @@ async function applyOpenNotesBoardList(boardId) {
     const seq = ++openNotesBoardSwitchSeq;
     if (getOpenNoteWindows().length && !(await closeAllNoteWindows())) return false;
     if (seq !== openNotesBoardSwitchSeq) return true;
-    openRestoredNoteEntries(entry.notes.map(e => ({
-        id: (e && e.id !== undefined && e.id !== null) ? String(e.id) : '',
-        gdid: (e && e.gdid !== undefined && e.gdid !== null) ? String(e.gdid) : ''
-    })).filter(e => e.id || e.gdid), typeof entry.blur === 'boolean' ? entry.blur : undefined);
+    openRestoredNoteEntries(entry.notes.map(openNotesEntryFromRecord).filter(Boolean),
+        typeof entry.blur === 'boolean' ? entry.blur : undefined);
     return true;
 }
 
@@ -13714,21 +13729,28 @@ function restoreOpenNotesFromLocal() {
     }).catch(() => { clearTimeout(timer); useLocal(); });
 }
 
-/** Отваря бележките от списък [{id,gdid}] в неговия ред и възстановява записания блур
+/** Отваря бележките от списък [{id,gdid,hidden?}] в неговия ред и възстановява записания блур
  *  (true/false; undefined - стар запис, текущият блур не се пипа). Блурът се прилага СЛЕД
- *  отварянето: при нула отворени бележки лентата го сваля сама. Празен списък не отваря нищо. */
+ *  отварянето: при нула отворени бележки лентата го сваля сама. Празен списък не отваря нищо.
+ *  Запис с hidden: true (b5.306) се отваря и после се скрива, за да остане минимизиран, както е
+ *  бил при записа; активна става най-горната ВИДИМА бележка. */
 function openRestoredNoteEntries(entries, blur) {
     if (!entries || !entries.length) {
         if (blur === false) setNoteShadeOn(false);
         return; // няма какво да се отваря
     }
     openNotesRestoreRunning = true; // флагът се вдига ПРЕДИ първото отваряне - виж обяснението при него
+    const hiddenWins = [];
     try {
         entries.forEach(entry => {
             const note = allNotesData.find(n => n && ((entry.gdid && String(n.gdid) === entry.gdid) || (entry.id && String(n.id) === entry.id)));
             if (!note || note.status === 1) return; // бележката вече я няма или е в кошчето - прескача се
             // Вече отворена бележка не се отваря втори път: списъкът не бива да прави дублиран прозорец.
-            if (findNoteWindow(note.id, note.gdid)) return;
+            const existing = findNoteWindow(note.id, note.gdid);
+            if (existing) {
+                if (entry.hidden === true) hiddenWins.push(existing);
+                return;
+            }
             // Точно пътят на камбанката на календара: клик по картата на борда, ако я има, иначе showModal.
             if (!openNoteByData(note)) {
                 showModal({
@@ -13743,11 +13765,27 @@ function openRestoredNoteEntries(entries, blur) {
                     originalNote: note
                 });
             }
+            if (entry.hidden === true) {
+                const win = findNoteWindow(note.id, note.gdid);
+                if (win) hiddenWins.push(win);
+            }
         });
     } catch (e) {
         console.warn('open notes restore failed:', e);
     } finally {
         openNotesRestoreRunning = false;
+    }
+    // Минимизираните при записа остават минимизирани (b5.306): скриват се чак след отварянето на
+    // всички, защото всяко отваряне вдига и активира прозореца си. Активността минава към
+    // най-горната ВИДИМА бележка, без да я вдига отпред - активна, но скрита, при видими други би
+    // поемала клавиатурата. Ако всички са минимизирани, остават така и лентата се показва заради
+    // скритите, както при „скрий всички"; activateNoteWindow НЕ се вика за скрита бележка, защото
+    // то я показва.
+    if (hiddenWins.length) {
+        hiddenWins.forEach(win => { if (win.open) hideNoteWindow(win); });
+        const topVisible = getTopVisibleNoteWindow();
+        if (topVisible && topVisible !== activeNoteWindow) activateNoteWindow(topVisible, false);
+        updateSingleNoteOverlay();
     }
     // По-малко от прага за лентата: тя няма да се покаже, значи и списъкът не бива да остане.
     if (getOpenNoteWindows().length < OPEN_NOTES_BAR_MIN) clearOpenNotesLocalList();
@@ -15651,6 +15689,20 @@ function noteKeyboardWideApplies() {
 // Класът (виж style.css) отменя само инлайн top и слага таван на височината, значи запомненото
 // място на бележката не се пипа: щом фокусът излезе, бележката се връща точно там, където е била.
 let noteKeyboardRecheckTimer = null;
+// Моментът на последното връщане в приложението по време на редакция (b5.304, поправено
+// b5.305 по собственика: „бележката не трябва да слиза, трябва да остане отворена и да се
+// покаже клавиатурата, за да продължим да я редактираме"). Докато е сложен, бележката с
+// запомненото поле остава вдигната на височината си отпреди излизането и клавиатурата се
+// иска активно с повторни опити (restoreNoteKeyboardOnReturn) - проверките за „клавиатура
+// няма" по-долу не я свалят. Чисти се, щом клавиатурата заеме място, и при докосване в
+// страницата: оттам нататък важи обичайният път.
+let noteKeyboardReturnedAt = 0;
+let noteKeyboardReturnField = null;
+let noteKeyboardReturnSel = null;
+let noteKeyboardReturnHeldHeight = 0;
+let noteKeyboardReturnRefocusing = false;
+let noteKeyboardReturnRetryTimer = null;
+let noteKeyboardWasAway = false;
 
 function setNoteKeyboardDock(win, on) {
     const el = win && win.el;
@@ -15659,6 +15711,7 @@ function setNoteKeyboardDock(win, on) {
     if (on && !el.classList.contains('note-window-kb-top')) {
         win.kbInsetSeen = false;
         win.kbVisibleMin = 0;
+        win.kbNoKeyboardSince = 0;
     }
     if (on) applyNoteKeyboardVisibleHeight(el);
     el.classList.toggle('note-window-kb-top', !!on);
@@ -15698,6 +15751,7 @@ function setNoteKeyboardDock(win, on) {
         win.kbInsetSeen = false;
         win.kbVisibleLast = 0;
         win.kbVisibleMin = 0;
+        win.kbNoKeyboardSince = 0;
         // Свалена бележка не бива да стига под лентата на отворените бележки (собственик,
         // 26.12.2026: „Бележката не трябва да се разтяга под лентата"): запазеният размер може
         // да е по-висок от мястото над лентата, а clampNoteWindowAboveBar пропуска бележка с
@@ -15803,10 +15857,28 @@ function syncNoteKeyboardDock() {
         noteWindows.forEach(w => setNoteKeyboardDock(w, false));
         return;
     }
-    const takes = noteKeyboardTakesSpace();
     const visible = noteKeyboardVisibleHeight();
+    const inset = noteKeyboardTrackFullHeight() - visible;
+    const takes = inset >= NOTE_KB_MIN_INSET;
+    // Връщане по време на редакция (b5.305): бележката със запомненото поле НЕ слиза, докато
+    // клавиатурата се иска активно - остава вдигната на задържаната си височина отпреди
+    // излизането (не на цял екран: докато приложението е било на заден план, видимата площ е
+    // пораснала до цялата и геометрията я е следвала). Щом клавиатурата заеме място,
+    // връщането приключва и важи обичайният път.
+    const returnWin = noteKeyboardReturnedAt && noteKeyboardReturnField
+        ? noteWindows.find(w => w.el && w.el.contains(noteKeyboardReturnField)) : null;
+    if (returnWin && inset >= 140) noteKeyboardReturnedAt = 0;
     noteWindows.forEach(w => {
         const el = w.el;
+        if (w === returnWin && noteKeyboardReturnedAt) {
+            if (!el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, true);
+            w.kbNoKeyboardSince = 0;
+            w.kbInsetSeen = false;
+            w.kbVisibleMin = visible;
+            applyNoteKeyboardReturnHeight(el);
+            w.kbVisibleLast = visible;
+            return;
+        }
         if (!el.classList.contains('note-window-kb-top')) {
             // Скриване с стрелката и после пак натискане в полето: фокусът не е мърдал, значи няма
             // focusin, който да вдигне бележката - вдига я новата клавиатура.
@@ -15872,41 +15944,62 @@ function syncNoteKeyboardDock() {
         noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
     }
 }
-// Връщане към приложението след screenshot (b5.171, собственик, 26.12.2026: „само когато
-// направя screenshot и се върна към приложението се появява този ефект" - бележката остава
-// разтегната на цяла височина, лентата я няма). Докато приложението е на заден план,
-// клавиатурата се затваря без resize/scroll събития към страницата, а повторната проверка
-// на 600ms е спряна заедно с таймерите - класът note-window-kb-top остава и с него
-// скриването на лентата. Затова при връщане геометрията се пресинхронизира изрично: ако
-// клавиатурата вече не заема място, вдигнатата бележка слиза веднага, без да се чака
-// следващото разместване на изгледа. Ако клавиатурата всъщност се отваря отново,
-// отложената проверка я вдига пак през обичайния път в syncNoteKeyboardDock.
-// Връщане в приложението по време на редакция (b5.246, собственик, 28.12.2026: „Най-добре
-// е да се покаже клавиатурата, за да се възстанови състоянието"). Полето, което е било на
-// фокус при излизане (друго приложение, екран за обновяване на access token), се запомня
-// при скриване/blur на прозореца, а при връщане клавиатурата се иска активно: повторно
-// фокусиране (blur + focus, с пазена карета/маркировка) и, където браузърът го има,
-// navigator.virtualKeyboard.show() с временно virtualkeyboardpolicy="manual" на полето -
-// show() иска точно тази политика и sticky activation (потребителят вече е взаимодействал
-// с страницата, значи второто е налице). Политиката се маха след проверката, за да не
-// пречи на обичайното отваряне при докосване. Ограничение: без жест част от браузърите
-// пак може да не покажат клавиатурата - тогава след 700ms бележката слиза на точния си
-// размер и място (курсорът остава в полето), вместо да стои вдигната със задържана
-// височина в неясно състояние; докосване в полето отваря клавиатурата и я вдига пак.
-let noteKeyboardReturnField = null;
-let noteKeyboardReturnSel = null;
-let noteKeyboardReturnAttemptAt = 0;
-let noteKeyboardReturnCheckTimer = null;
+// Връщане към приложението по време на редакция (b5.171 screenshot; b5.246 собственик,
+// 28.12.2026: „Най-добре е да се покаже клавиатурата, за да се възстанови състоянието";
+// b5.305 собственик, 02.01.2027: бележката не трябва да слиза - остава отворена/вдигната и
+// клавиатурата се показва, за да се продължи редакцията). Докато приложението е на заден
+// план, клавиатурата се затваря без resize/scroll събития към страницата, а видимата площ
+// пораства до цялата - без задържане бележката се разпъва на цял екран без клавиатура.
+// Затова при излизане се запомнят полето, каретата и височината на вдигнатата бележка, а
+// при връщане тя остава вдигната на тази височина и клавиатурата се иска активно:
+// virtualkeyboardpolicy="manual" се слага ПРЕДИ фокуса (иначе show() няма право), после
+// blur + focus с пазена карета и navigator.virtualKeyboard.show() (иска sticky activation -
+// потребителят вече е взаимодействал със страницата, значи е налице). Опитът се повтаря
+// няколко пъти: първият може да дойде на visibilitychange, преди прозорецът да е активен,
+// и тогава клавиатурата не се показва, а еднократният опит с 900ms защита срещу
+// visibilitychange/pageshow/focus заедно блокираше следващите събития (b5.304). Политиката
+// се маха, щом клавиатурата заеме място или опитите свършат, за да не пречи на обичайното
+// отваряне при докосване. Ако браузърът пак откаже без жест, бележката остава вдигната на
+// задържаната височина с фокус в полето - докосване в полето отваря клавиатурата.
+// Задържаната височина отпреди излизането: бележката стои вдигната на нея, докато
+// клавиатурата се върне, вместо да следва порасналата видима площ до цял екран.
+function applyNoteKeyboardReturnHeight(el) {
+    const vv = window.visualViewport;
+    el.style.setProperty('--nw-kb-top', (vv ? Math.round(vv.offsetTop || 0) : 0) + 'px');
+    if (noteKeyboardReturnHeldHeight > 0) {
+        el.style.setProperty('--nw-kb-visible', noteKeyboardReturnHeldHeight + 'px');
+    } else applyNoteKeyboardVisibleHeight(el);
+}
 
-function rememberNoteKeyboardField() {
-    const a = document.activeElement;
-    if (!a || !isNoteKeyboardField(a)) return;
-    if (!noteWindows.some(w => w.el && w.el.contains(a))) return;
-    noteKeyboardReturnField = a;
+function rememberNoteKeyboardField(field) {
+    // Полето се запомня и още при фокуса (b5.304, виж focusin в wireNoteWindow): при
+    // превключване към друго приложение activeElement при скриването/blur-а може вече да е
+    // body - фокусът е свален преди събитието - и тогава при връщане нямаше запомнено поле
+    // и опит за показване на клавиатурата изобщо не се правеше.
+    const a = field || document.activeElement;
+    const target = (a && isNoteKeyboardField(a)) ? a : noteKeyboardReturnField;
+    if (!target) return;
+    const win = noteWindows.find(w => w.el && w.el.contains(target));
+    if (!win) return;
+    noteKeyboardReturnField = target;
     try {
-        noteKeyboardReturnSel = (typeof a.selectionStart === 'number')
-            ? { start: a.selectionStart, end: a.selectionEnd } : null;
+        noteKeyboardReturnSel = (typeof target.selectionStart === 'number')
+            ? { start: target.selectionStart, end: target.selectionEnd } : null;
     } catch (_) { noteKeyboardReturnSel = null; }
+    // Височината се пази само докато бележката е вдигната (клавиатурата е тук): при фокуса
+    // тя още се отваря и кутията може да е на запазения си размер, затова при скриване/blur
+    // стойността се презаписва с вдигнатата.
+    if (win.el.classList.contains('note-window-kb-top')) {
+        const box = win.el.querySelector('.modal-content-box');
+        const h = box ? Math.round(box.getBoundingClientRect().height) : 0;
+        if (h > 0) noteKeyboardReturnHeldHeight = h;
+    }
+}
+
+function noteKeyboardIsHere() {
+    // Клавиатурата е тук само ако липсващото място е колкото клавиатура: по-малко е
+    // лентите на браузъра/системата спрямо еталона за пълна височина (b5.304).
+    return noteKeyboardTrackFullHeight() - noteKeyboardVisibleHeight() >= 140;
 }
 
 function restoreNoteKeyboardOnReturn() {
@@ -15917,63 +16010,90 @@ function restoreNoteKeyboardOnReturn() {
     if (!win || !field.isConnected || win.el.classList.contains('note-window-hidden')
         || !win.el.classList.contains('visible')) {
         noteKeyboardReturnField = null;
+        noteKeyboardReturnedAt = 0;
         return;
     }
-    if (noteKeyboardTakesSpace()) return; // клавиатурата вече е тук
-    const now = Date.now();
-    // visibilitychange/pageshow/focus идват заедно при едно връщане - един опит стига.
-    if (now - noteKeyboardReturnAttemptAt < 900) return;
-    noteKeyboardReturnAttemptAt = now;
-    try {
-        if (document.activeElement === field) field.blur();
-        field.focus({ preventScroll: true });
-    } catch (_) {
-        try { field.focus(); } catch (__) {}
-    }
-    if (noteKeyboardReturnSel && typeof field.setSelectionRange === 'function') {
-        try { field.setSelectionRange(noteKeyboardReturnSel.start, noteKeyboardReturnSel.end); } catch (_) {}
-    }
-    let vkPolicySet = false;
-    try {
-        if (navigator.virtualKeyboard && typeof navigator.virtualKeyboard.show === 'function') {
-            field.setAttribute('virtualkeyboardpolicy', 'manual');
-            vkPolicySet = true;
-            navigator.virtualKeyboard.show();
+    // Бележката остава вдигната на задържаната височина още преди първия опит.
+    if (!win.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(win, true);
+    applyNoteKeyboardReturnHeight(win.el);
+    if (noteKeyboardIsHere()) { noteKeyboardReturnedAt = 0; syncNoteKeyboardDock(); return; }
+    if (noteKeyboardReturnRetryTimer) return; // опитите за това връщане вече вървят
+    const delays = [0, 200, 500, 1000, 1800];
+    let attempt = 0;
+    const tryShow = () => {
+        noteKeyboardReturnRetryTimer = null;
+        if (document.visibilityState === 'hidden' || !field.isConnected) return;
+        if (noteKeyboardIsHere()) {
+            try { field.removeAttribute('virtualkeyboardpolicy'); } catch (_) {}
+            noteKeyboardReturnedAt = 0;
+            syncNoteKeyboardDock();
+            return;
         }
-    } catch (_) {}
-    clearTimeout(noteKeyboardReturnCheckTimer);
-    noteKeyboardReturnCheckTimer = setTimeout(() => {
-        if (vkPolicySet) { try { field.removeAttribute('virtualkeyboardpolicy'); } catch (_) {} }
-        if (noteKeyboardTakesSpace()) { syncNoteKeyboardDock(); return; }
-        // Клавиатурата не дойде без жест: бележката слиза на точния си размер/място.
-        // Ако клавиатурата все пак дойде по-късно, syncNoteKeyboardDock я вдига пак.
-        noteWindows.forEach(w => {
-            if (w.el && w.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, false);
-        });
-    }, 700);
+        // Докосване в страницата е прекратило връщането: опитите не крадат фокуса обратно.
+        if (!noteKeyboardReturnedAt || win.el.classList.contains('note-window-hidden')
+            || !win.el.classList.contains('visible')) {
+            try { field.removeAttribute('virtualkeyboardpolicy'); } catch (_) {}
+            return;
+        }
+        let vkPolicySet = false;
+        try {
+            if (navigator.virtualKeyboard && typeof navigator.virtualKeyboard.show === 'function') {
+                field.setAttribute('virtualkeyboardpolicy', 'manual');
+                vkPolicySet = true;
+            }
+        } catch (_) {}
+        noteKeyboardReturnRefocusing = true;
+        try {
+            if (document.activeElement === field) field.blur();
+            field.focus({ preventScroll: true });
+        } catch (_) {
+            try { field.focus(); } catch (__) {}
+        }
+        noteKeyboardReturnRefocusing = false;
+        if (noteKeyboardReturnSel && typeof field.setSelectionRange === 'function') {
+            try { field.setSelectionRange(noteKeyboardReturnSel.start, noteKeyboardReturnSel.end); } catch (_) {}
+        }
+        if (vkPolicySet) { try { navigator.virtualKeyboard.show(); } catch (_) {} }
+        attempt += 1;
+        if (attempt < delays.length) {
+            noteKeyboardReturnRetryTimer = setTimeout(tryShow, delays[attempt] - delays[attempt - 1]);
+        } else {
+            // Опитите свършиха: политиката пада, за да отваря докосване в полето клавиатурата
+            // както обикновено. Бележката НЕ слиза (b5.305) - остава вдигната с фокус в полето.
+            noteKeyboardReturnRetryTimer = setTimeout(() => {
+                noteKeyboardReturnRetryTimer = null;
+                try { field.removeAttribute('virtualkeyboardpolicy'); } catch (_) {}
+                if (noteKeyboardIsHere()) { noteKeyboardReturnedAt = 0; syncNoteKeyboardDock(); }
+            }, 700);
+        }
+    };
+    noteKeyboardReturnRetryTimer = setTimeout(tryShow, 0);
 }
 
 function resyncNoteKeyboardDockOnReturn() {
-    if (document.visibilityState === 'hidden') { rememberNoteKeyboardField(); return; }
-    restoreNoteKeyboardOnReturn();
-    if (!noteWindows.some(w => w.el && w.el.classList.contains('note-window-kb-top'))) return;
-    // Веднага след опит за показване на клавиатурата бележката не се сваля тук - чака се
-    // проверката на опита (700ms), иначе тя би слязла и пак се вдигнала при отварянето.
-    if (!noteKeyboardTakesSpace() && Date.now() - noteKeyboardReturnAttemptAt > 900) {
-        noteWindows.forEach(w => {
-            if (w.el && w.el.classList.contains('note-window-kb-top')) setNoteKeyboardDock(w, false);
-        });
+    if (document.visibilityState === 'hidden') {
+        noteKeyboardWasAway = true;
+        rememberNoteKeyboardField();
+        return;
+    }
+    // visibilitychange/pageshow/focus идват заедно при едно връщане: само първото след
+    // излизане започва възстановяването, останалите не рестартират опитите.
+    if (!noteKeyboardWasAway) { syncNoteKeyboardDock(); return; }
+    noteKeyboardWasAway = false;
+    if (noteKeyboardReturnField && noteKeyboardDockApplies()) {
+        noteKeyboardReturnedAt = Date.now();
+        restoreNoteKeyboardOnReturn();
     }
     syncNoteKeyboardDock();
-    clearTimeout(noteKeyboardRecheckTimer);
-    noteKeyboardRecheckTimer = setTimeout(syncNoteKeyboardDock, 600);
 }
 document.addEventListener('visibilitychange', resyncNoteKeyboardDockOnReturn);
 window.addEventListener('pageshow', resyncNoteKeyboardDockOnReturn);
 window.addEventListener('focus', resyncNoteKeyboardDockOnReturn);
 // Екранът за обновяване на токена може да е отделен прозорец без скриване на страницата:
 // полето се запомня и при blur на прозореца, за да го има при връщането с focus.
-window.addEventListener('blur', rememberNoteKeyboardField);
+window.addEventListener('blur', () => { noteKeyboardWasAway = true; rememberNoteKeyboardField(); });
+// Докосване в страницата след връщането: оттам нататък важи обичайният път (b5.305).
+document.addEventListener('pointerdown', () => { noteKeyboardReturnedAt = 0; }, true);
 
 // Завъртане на телефона или разширяване на прозореца, докато полето е на фокус: ако мястото вече не
 // е мобилно, бележката слиза от горния ръб. Ако още е мобилно, височината се преизчислява: клавиатурата
@@ -16220,10 +16340,14 @@ function wireNoteWindow(win) {
     el.addEventListener('focusin', (e) => {
         if (!isNoteKeyboardField(e.target)) return;
         if (dockReleasePending) cancelDockRelease(); // фокусът се върна в поле: отлагането пада
+        rememberNoteKeyboardField(e.target);
         setNoteKeyboardDock(win, true);
     });
     el.addEventListener('focusout', (e) => {
         if (!isNoteKeyboardField(e.target)) return;
+        // Програмният blur при връщане в приложението (b5.305) не сваля бележката: фокусът
+        // се връща в същото поле веднага след него, за да се покаже клавиатурата.
+        if (noteKeyboardReturnRefocusing) return;
         const to = e.relatedTarget;
         if (to && el.contains(to)) return;
         // Натискането в бележката още трае: тя остава на мястото си до неговия край, иначе елементът
@@ -23665,11 +23789,23 @@ async function importCxNoteFile(file, boardId) {
     const importEntries = async (list, targetBoard) => {
         const done = [];
         let failed = 0;
+        const targetBoardId = cxBoardTargetId(targetBoard);
+        const menuBoardId = targetBoard.gdid || targetBoard.id;
         setRefreshBusy(true);
+        // По време на импорта броячът на борда, в който записваме, се вижда и при
+        // изключено показване на броя (b5.301): слага се в скоби след името още в
+        // началото и се обновява на всеки пет импортнати бележки; бутонът се
+        // докарва във видимата част на лентата, за да се вижда напредъкът.
+        updateBoardCounterUI(targetBoardId, true);
+        revealBoardInHeaderMenu(menuBoardId);
         try {
             for (const entry of list) {
                 try {
-                    done.push(await importCxNoteEntry(entry, files, cxBoardTargetId(targetBoard)));
+                    done.push(await importCxNoteEntry(entry, files, targetBoardId));
+                    if (done.length % 5 === 0) {
+                        updateBoardCounterUI(targetBoardId, true);
+                        revealBoardInHeaderMenu(menuBoardId);
+                    }
                 } catch (e) {
                     failed++;
                     console.error('[cxnote] Импортът се провали:', e);
@@ -23677,8 +23813,10 @@ async function importCxNoteFile(file, boardId) {
             }
         } finally {
             setRefreshBusy(false);
+            // Край на импорта в този борд: броячът се връща според настройката —
+            // при изключено показване скобите падат, при включено остава крайният брой.
+            updateBoardCounterUI(targetBoardId);
         }
-        updateBoardCounterUI(cxBoardTargetId(targetBoard));
         applyFilters();
         return { done, failed };
     };
@@ -23723,6 +23861,13 @@ async function importCxNoteFile(file, boardId) {
             if (!targetBoard) {
                 stats.failed += group.notes.length;
                 continue;
+            }
+            // Новият борд влиза в менюто веднага, а не чак след всички групи:
+            // иначе по време на импорта няма бутон, чийто брояч да се обновява (b5.301).
+            try {
+                await renderUI({ boardParseError: false, rerenderOnlyMenu: true });
+            } catch (e) {
+                console.warn('[cxnote] Менюто с бордовете не се обнови:', e);
             }
         }
         const { done, failed } = await importEntries(group.notes, targetBoard);
@@ -27787,7 +27932,13 @@ function getFormattedNoteHtmlBase(rawContent, formatString = null, titleFormatSt
         } else {
             formattedBody = processNoteContent(bodyPart, isForModal, false, listIndentMeasureEl);
         }
-        return formattedTitle + '<br>' + nmWithLeadingEmptyLines(formattedBody, bodyPart);
+        // Заглавието (преди '|') се показва с малко по-тъмен оттенък на основния цвят на
+        // бележката (собственикът, 02.01.2027) - полупрозрачно черно върху фона, затова
+        // оттенъкът следва всеки цвят. <br> остава: брои се за разделителя при клик за редакция.
+        const titleHtml = titlePart.trim()
+            ? '<span class="nm-note-title">' + formattedTitle + '</span>'
+            : formattedTitle;
+        return titleHtml + '<br>' + nmWithLeadingEmptyLines(formattedBody, bodyPart);
     }
     ({ text: rawContent, formatString } = stripLinkMarkersForDisplay(rawContent, formatString));
     if (!rawContent) return '';
@@ -35396,7 +35547,7 @@ function enableNoteEditing(modalBodyElem, charIndex = -1, clickAnchor = null) {
 
     const createEditor = (id, value, isTitle = false) => {
         const container = document.createElement('div');
-        container.style.cssText = `position:relative; width:100%; display:flex; flex-direction:column; overflow:hidden; min-height:0; flex:${isTitle ? '0 0 auto' : '1 1 auto'}; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};`;
+        container.style.cssText = `position:relative; width:100%; display:flex; flex-direction:column; overflow:hidden; min-height:0; flex:${isTitle ? '0 0 auto' : '1 1 auto'}; border-bottom: ${isTitle ? '1px solid #ccc' : 'none'};${isTitle ? ' background: rgba(0, 0, 0, 0.07);' : ''}`;
 
         const textarea = document.createElement('textarea');
         textarea.id = id;
@@ -36602,16 +36753,67 @@ function showDictList(field, pos) {
         overlay = document.createElement('div');
         overlay.id = 'cx-dict-overlay';
         overlay.className = 'cx-dict-overlay';
+        // Дефиниция и от панела: кодът се пише в отделно поле и се записва с бутон,
+        // без разделител след него, така че автокорекцията на клавиатурата няма кога
+        // да го замени (!ка -> !са при интервала в бележката).
         overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
-            '<button type="button" class="cx-dict-close">×</button></div><div class="cx-dict-list"></div></div>';
+            '<button type="button" class="cx-dict-close">×</button></div>' +
+            '<div class="cx-dict-add"><input type="text" class="cx-dict-code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+            '<input type="text" class="cx-dict-phrase" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+            '<button type="button" class="cx-dict-add-btn"></button></div>' +
+            '<div class="cx-dict-list"></div></div>';
         document.body.appendChild(overlay);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDictList(); });
         overlay.querySelector('.cx-dict-close').addEventListener('click', closeDictList);
+        overlay.querySelectorAll('.cx-dict-add input').forEach(input => {
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); overlay.querySelector('.cx-dict-add-btn').click(); }
+            });
+        });
     }
     overlay.querySelector('.cx-dict-title').textContent = _('dictListTitle');
     overlay.querySelector('.cx-dict-close').title = _('closeButton');
+    const codeInput = overlay.querySelector('.cx-dict-code');
+    const phraseInput = overlay.querySelector('.cx-dict-phrase');
+    const addBtn = overlay.querySelector('.cx-dict-add-btn');
+    codeInput.placeholder = _('dictCodePlaceholder');
+    phraseInput.placeholder = _('dictPhrasePlaceholder');
+    addBtn.textContent = _('dictAdd');
+    codeInput.value = '';
+    phraseInput.value = '';
     const list = overlay.querySelector('.cx-dict-list');
-    const render = () => {
+    let editingCode = null;
+    let editingDraft = null; // написаното в реда се пази при прерисуване на списъка
+    // Запис от формата горе (originalCode === null) и от редактирането на ред с
+    // моливчето: една и съща проверка, потвърждение при презаписване и запис в Drive.
+    const saveDictEntry = async (originalCode, codeRaw, phraseRaw) => {
+        const code = codeRaw.trim().replace(/^!+/, '').toLowerCase();
+        const phrase = phraseRaw.trim();
+        if (!/^[\p{L}\p{N}]+$/u.test(code) || !phrase) { showToast(_('dictAddInvalid'), 6000); return false; }
+        if (originalCode === code && cxDictionary[code] === phrase) return true;
+        if (!cxDictHasConnection() || !(await loadDictionaryFromGDrive())) {
+            showToast(_('dictNoConnection'), 6000);
+            return false;
+        }
+        const old = cxDictionary[code];
+        if (code !== originalCode && old !== undefined && old !== phrase) {
+            const msg = _('dictOverwriteConfirm')
+                .replace('{code}', code).replace('{old}', old).replace('{new}', phrase);
+            const confirmed = await showConfirmation(msg, { okText: _('dictReplace'), noText: _('cancelButton') });
+            if (!confirmed) return false;
+        }
+        const before = { ...cxDictionary };
+        if (originalCode !== null && originalCode !== code) delete cxDictionary[originalCode];
+        cxDictionary[code] = phrase;
+        showToast(_('dictSaved').replace('{code}', code), 3000);
+        if (!(await saveDictionaryToGDrive())) {
+            if (originalCode !== null) { cxDictionary = before; render(); }
+            showToast(_('dictSaveFailed'), 6000);
+            return false;
+        }
+        return true;
+    };
+    const render = (focusEdit = true) => {
         list.innerHTML = '';
         const codes = Object.keys(cxDictionary).sort((a, b) => a.localeCompare(b));
         if (!codes.length) {
@@ -36624,6 +36826,57 @@ function showDictList(field, pos) {
         codes.forEach(code => {
             const row = document.createElement('div');
             row.className = 'cx-dict-row';
+            if (code === editingCode) {
+                row.classList.add('cx-dict-edit-row');
+                const editCode = document.createElement('input');
+                editCode.type = 'text';
+                editCode.className = 'cx-dict-code';
+                editCode.setAttribute('autocorrect', 'off');
+                editCode.setAttribute('autocomplete', 'off');
+                editCode.setAttribute('autocapitalize', 'off');
+                editCode.spellcheck = false;
+                editCode.placeholder = _('dictCodePlaceholder');
+                editCode.value = editingDraft.code;
+                const editPhrase = document.createElement('input');
+                editPhrase.type = 'text';
+                editPhrase.className = 'cx-dict-phrase';
+                editPhrase.setAttribute('autocorrect', 'off');
+                editPhrase.setAttribute('autocomplete', 'off');
+                editPhrase.setAttribute('autocapitalize', 'off');
+                editPhrase.spellcheck = false;
+                editPhrase.placeholder = _('dictPhrasePlaceholder');
+                editPhrase.value = editingDraft.phrase;
+                const save = document.createElement('button');
+                save.type = 'button';
+                save.className = 'cx-dict-add-btn';
+                save.textContent = _('saveSettingsLabel');
+                save.addEventListener('click', async () => {
+                    save.disabled = true;
+                    if (await saveDictEntry(code, editCode.value, editPhrase.value)) {
+                        editingCode = null;
+                        editingDraft = null;
+                        if (document.activeElement) document.activeElement.blur();
+                        render();
+                    } else save.disabled = false;
+                });
+                editCode.addEventListener('input', () => { editingDraft.code = editCode.value; });
+                editPhrase.addEventListener('input', () => { editingDraft.phrase = editPhrase.value; });
+                [editCode, editPhrase].forEach(input => {
+                    input.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); save.click(); }
+                        else if (e.key === 'Escape') { editingCode = null; editingDraft = null; render(); }
+                    });
+                });
+                row.appendChild(editCode);
+                row.appendChild(editPhrase);
+                row.appendChild(save);
+                list.appendChild(row);
+                if (focusEdit) {
+                    editPhrase.focus();
+                    editPhrase.setSelectionRange(editPhrase.value.length, editPhrase.value.length);
+                }
+                return;
+            }
             const pick = document.createElement('button');
             pick.type = 'button';
             pick.className = 'cx-dict-pick';
@@ -36639,6 +36892,12 @@ function showDictList(field, pos) {
                     else noteEditReplace(field, pos, pos + 2, phrase + ' ');
                 }
             });
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'cx-dict-edit';
+            edit.innerHTML = pencilIconSvg;
+            edit.title = _('dictEdit');
+            edit.addEventListener('click', () => { editingCode = code; editingDraft = { code: '!' + code, phrase: cxDictionary[code] }; render(); });
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'cx-dict-del';
@@ -36648,17 +36907,29 @@ function showDictList(field, pos) {
                 if (!cxDictHasConnection()) { showToast(_('dictSaveFailed'), 6000); return; }
                 const phrase = cxDictionary[code];
                 delete cxDictionary[code];
-                render();
+                render(false);
                 if (!(await saveDictionaryToGDrive())) {
                     cxDictionary[code] = phrase;
-                    render();
+                    render(false);
                     showToast(_('dictSaveFailed'), 6000);
                 }
             });
             row.appendChild(pick);
+            row.appendChild(edit);
             row.appendChild(del);
             list.appendChild(row);
         });
+    };
+    addBtn.onclick = async () => {
+        addBtn.disabled = true;
+        const saved = await saveDictEntry(null, codeInput.value, phraseInput.value);
+        addBtn.disabled = false;
+        if (saved) {
+            codeInput.value = '';
+            phraseInput.value = '';
+            if (document.activeElement) document.activeElement.blur();
+        }
+        render(false);
     };
     render();
     overlay.classList.add('show');
@@ -36685,8 +36956,12 @@ function cxDictPendingMatches(field, codeEnd) {
         : /^![\p{L}\p{N}]+$/u.test(slice);
 }
 function cxDictCapture(field) {
-    if (!field || field.selectionStart !== field.selectionEnd) return;
-    const caret = field.selectionStart;
+    if (!field) return;
+    // По време на съставяне (клавиатурата на телефона) селекцията може да покрива
+    // съставяната дума вместо да е свита в курсор след нея; краят ѝ пак е мястото,
+    // до което е написано. Изискването за свита селекция губеше написания код
+    // (!ка) и при интервала в полето вече стоеше автокорекцията (!са).
+    const caret = field.selectionEnd;
     // Разделителят току-що е влязъл след кода: пазим захванатата стойност.
     if (/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(field.value[caret - 1] || '') &&
         cxDictPendingMatches(field, caret - 1)) return;
@@ -36727,10 +37002,10 @@ document.addEventListener('beforeinput', (e) => {
     if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
     if (!/[\s.,;:?!)»”"'\]}\/\\|…–—-]/.test(e.data)) return;
     const field = e.target;
-    if (field.selectionStart !== field.selectionEnd) return;
     // Ако кодът е захванат както е написан, не го презаписваме с текста в полето:
     // автокорекцията може вече да го е заменила. Иначе хващаме от полето (десктоп).
-    if (cxDictPendingMatches(field, field.selectionStart)) return;
+    // Краят на селекцията е краят на кода и при съставяне (селекцията покрива думата).
+    if (cxDictPendingMatches(field, field.selectionEnd)) return;
     cxDictCapture(field);
 });
 
@@ -42335,6 +42610,15 @@ async function showNewBoardModal() {
         const now = Date.now();
         isBoardSaveInProgress = true;
         saveBtn.disabled = true;
+        // Стандартният спинър (skin/Refresh.png + spin, като при Refresh/синхронизация)
+        // за цялата операция: досега при обикновен борд спинър нямаше, а при „Мой фон“
+        // се слагаше spinner-border с недефинирана анимация и се махаше преди записа.
+        const originalBtnHtml = saveBtn.innerHTML;
+        const originalBtnLabel = saveBtn.textContent;
+        const setSaveBtnBusy = (label) => {
+            saveBtn.innerHTML = `<img src="skin/Refresh.png" style="width:22px; height:22px; vertical-align:-5px; animation: spin 0.8s linear infinite;"> ` + label;
+        };
+        setSaveBtnBusy(originalBtnLabel);
         let boardToSave;
         const prevSystemStyle = isSystemSave ? getSystemBoardStyle(currentSystemBoardId) : null;
         if (isSystemSave) {
@@ -42353,9 +42637,7 @@ async function showNewBoardModal() {
         try {
             // --- NEW LOGIC FOR CUSTOM BG ---
             if (selectedBackground === -1 && customBgBlob) {
-                const originalBtnHtml = saveBtn.innerHTML;
-                saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" style="display:inline-block;width:1rem;height:1rem;border:0.2em solid currentColor;border-right-color:transparent;border-radius:50%;animation:spinner-border .75s linear infinite;"></span> ' + (_('uploadingBackground'));
-                saveBtn.disabled = true;
+                setSaveBtnBusy(_('uploadingBackground'));
                 try {
                     const arrayBuffer = await customBgBlob.arrayBuffer();
                     const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
@@ -42401,8 +42683,8 @@ async function showNewBoardModal() {
                     console.error("Failed to upload custom background:", err);
                     showToast("Failed to upload background", 3000);
                 }
-                saveBtn.innerHTML = originalBtnHtml;
-                saveBtn.disabled = false;
+                // Спинърът остава до края на записа, само надписът се връща.
+                setSaveBtnBusy(originalBtnLabel);
             } else if (selectedBackground !== -1) {
                 // Not a custom background, clear any existing custom paths
                 boardToSave.backpath = "";
@@ -42507,7 +42789,10 @@ async function showNewBoardModal() {
 
             modal.classList.remove('visible');
             await renderUI({ boardParseError: false });
-            filterNotesByBoard((boardToSave.gdid || boardToSave.id).toString());
+            // shouldScroll: renderUI позиционира менюто към досегашния активен борд
+            // (currentBoardFilter се сменя чак тук), затова новият борд оставаше извън
+            // видимата част на лентата.
+            filterNotesByBoard((boardToSave.gdid || boardToSave.id).toString(), true);
             showToast((currentEditingBoard ? (_('updatingBoard')) : (_('savingBoard'))), 2000);
             showToast(_('settingsSavedSuccess'));
 
@@ -42516,6 +42801,7 @@ async function showNewBoardModal() {
             showToast("Error: " + error.message, 5000);
         } finally {
             isBoardSaveInProgress = false;
+            saveBtn.innerHTML = originalBtnHtml;
             saveBtn.disabled = false;
         }
     };

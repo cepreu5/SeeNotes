@@ -2140,6 +2140,17 @@ code {
     text-overflow: ellipsis;
 }
 
+/* Заглавието на бележката (преди '|') в преглед: малко по-тъмен оттенък на основния цвят
+   (полупрозрачно черно върху фона на бележката, следва всеки цвят). Същият оттенък носи и
+   полето за заглавие в редактора (inline в createEditor). */
+.nm-note-title {
+    background: rgba(0, 0, 0, 0.07);
+    padding: 0 0.15em;
+    border-radius: 3px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
 /* Бутон заглавие+текст (b5.212): бележка със заглавие - тъмен фон и светла икона. */
 .modal-header-buttons button.nw-title-toggle-btn.nw-title-on {
     background-color: #333;
@@ -7483,7 +7494,7 @@ header.title-hidden>div:first-child {
     margin-bottom: 10px;
 }
 .cx-dict-title { font-weight: bold; font-size: 1.05em; }
-.cx-dict-close, .cx-dict-del {
+.cx-dict-close, .cx-dict-del, .cx-dict-edit {
     border: none;
     background: transparent;
     font-size: 20px;
@@ -7492,14 +7503,42 @@ header.title-hidden>div:first-child {
     color: #555;
     padding: 4px 8px;
 }
-.cx-dict-del {
+.cx-dict-del, .cx-dict-edit {
     width: 34px;
     height: 34px;
     padding: 7px;
     box-sizing: border-box;
     flex: none;
 }
-.cx-dict-del svg { display: block; }
+.cx-dict-del svg, .cx-dict-edit svg { display: block; width: 100%; height: 100%; }
+.cx-dict-add {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.cx-dict-add input, .cx-dict-edit-row input {
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 1em;
+    color: inherit;
+    background: transparent;
+    box-sizing: border-box;
+}
+.cx-dict-code { flex: 0 1 30%; }
+.cx-dict-phrase { flex: 1 1 auto; }
+.cx-dict-add-btn {
+    flex: none;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 1em;
+    cursor: pointer;
+    background: #e8f0fe;
+    color: inherit;
+}
+.cx-dict-edit-row { gap: 6px; padding: 6px 0; }
 .cx-dict-list { overflow-y: auto; }
 .cx-dict-row {
     display: flex;
