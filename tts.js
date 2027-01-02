@@ -15,7 +15,17 @@
 // показва и на двата езика. В панела има и select за езика на четене
 // (като в Настройки, без етикет): сменя двигателя временно само за
 // текущата бележка, без да пипа интерфейса и без запис в бележката;
-// автоматичният говор (sp) остава по езика на интерфейса. Долният ред на
+// автоматичният говор (sp) остава по езика на интерфейса. Таг в началото
+// на текста от вида [en_US] / [bg_BG] (идентификатори като в езиковия
+// панел, Сергей 2027-01-01) задава езика на изговаряне за тази бележка:
+// маха се от произнасяния текст, [bg_BG] чете българският модел, всеки
+// друг таг - гласът на устройството с този език. Важи и за ръчното
+// четене от панела, и за автоматичното (sp); без таг - както досега.
+// Българският таг приема и глас: [bg_BG_m3], [bg_BG_w2]; без глас се
+// подразбира [bg_BG_w1] (Сергей, 2027-01-01). При български таг панелът
+// не се показва за зареждане на модела: моделът се зарежда сам и
+// говорът тръгва без участие на потребителя (без потвърждение).
+// Долният ред на
 // панела е Спри · Пауза/Продължи · език: паузата спира звуковия поток
 // (български: AudioContext.suspend(), синтезът и опашката от парчета
 // продължават и се насрочват във замразеното аудио време; английски:
@@ -74,6 +84,8 @@
   let enSeq = 0; // пази от късни onend/onerror на отменено четене
   let enVoiceWaitTimer = null; // кратко изчакване гласовете да се напълнят
   let loadConfirmShown = false;
+  let pendingLocale = null; // език от таг [en_US] в началото на pendingText (BCP 47, напр. 'en-US'); null = без таг
+  let pendingVoice = null; // глас от български таг [bg_BG_m3] (id от VOICES); без глас в тага - 'woman' (w1)
   let pendingRecord = false; // „Запис“ е натиснат преди моделът да е готов: при ready се синтезира за WAV, без пускане
   let panelMinimized = false; // панелът е свит в квадратче долу вдясно; четенето продължава
   let miniBtn = null; // квадратчето с 🔊 при минимизиран панел // потвърждението за първо зареждане е показано; следващият клик на бутона зарежда
@@ -90,6 +102,39 @@
   }
   function isBulgarianUi() {
     return uiLang() === 'bg';
+  }
+  // Таг за език в началото на текста: [en_US], [bg_BG], [de_DE]...
+  // Изисква се регионът с долна черта, за да не се бърка с обикновен
+  // текст в скоби като [OK]. Българският таг приема и глас след втори
+  // разделител: [bg_BG_m3], [bg_BG_w2] (m = мъжки, w = женски, номер
+  // 1-3 като гласовете на модела); без глас се подразбира w1. Връща
+  // { locale, voice, text } - locale е BCP 47 ('en-US') или null без
+  // таг, voice е id от VOICES само за български таг, text е без тага.
+  const TAG_VOICES = {
+    w1: 'woman', w2: 'woman2', w3: 'woman3',
+    m1: 'man', m2: 'man2', m3: 'man3',
+  };
+  function extractLangTag(text) {
+    const m = /^\s*\[([A-Za-z]{2,3})[_-]([A-Za-z]{2})(?:[_-]([mwMW][123]))?\]\s*/.exec(
+      String(text || '')
+    );
+    if (!m) return { locale: null, voice: null, text: String(text || '') };
+    const locale = m[1].toLowerCase() + '-' + m[2].toUpperCase();
+    return {
+      locale,
+      voice: localePrimary(locale) === 'bg'
+        ? TAG_VOICES[(m[3] || 'w1').toLowerCase()]
+        : null,
+      text: String(text).slice(m[0].length),
+    };
+  }
+  function localePrimary(locale) {
+    return String(locale || '').split('-')[0].toLowerCase();
+  }
+  // Двигател за таг: българският модел само за bg, иначе устройството
+  // (панелът му е 'en' независимо от конкретния език на тага).
+  function tagEngine(locale) {
+    return localePrimary(locale) === 'bg' ? 'bg' : 'en';
   }
   // Текстове на английския панел и общите съобщения за sp: от езиковите
   // файлове през _() на main.js (правилото за твърдо кодираните текстове;
@@ -212,7 +257,11 @@
   function bindLangSelect() {
     const sel = panel.querySelector('#tts-lang');
     if (sel)
-      sel.addEventListener('change', () => switchPanelLang(sel.value));
+      sel.addEventListener('change', () => {
+        pendingLocale = null; // ръчният избор от select-а отменя тага
+        pendingVoice = null;
+        switchPanelLang(sel.value);
+      });
   }
   // Пауза/Продължи в долния ред на панела (и двата двигателя). Бутонът е
   // активен само докато има четене (вкл. подготовка/синтез преди първия
@@ -320,14 +369,33 @@
   }
   // Ръчно четене от бутона в панела: по избрания език на четене.
   function playPending() {
-    const text = stripLinks(String(pendingText || '')).trim();
+    const tagged = extractLangTag(String(pendingText || ''));
+    if (tagged.locale) { pendingLocale = tagged.locale; pendingVoice = tagged.voice; }
+    const text = stripLinks(tagged.text).trim();
     if (!text) {
       setStatus(panelLang === 'bg' ? 'Бележката е празна.' : t('ttsEnEmptyNote', 'en'), null);
       return;
     }
     pendingText = text;
+    // Тагът избира двигателя: панелът се пренастройва, ако е за другия.
+    if (pendingLocale && tagEngine(pendingLocale) !== panelLang)
+      switchPanelLang(tagEngine(pendingLocale));
+    pendingText = text; // switchPanelLang пази стария текст с тага
     if (panelLang === 'en') {
-      startReadingEn(text);
+      startReadingEn(text, pendingLocale || 'en-US');
+    } else if (pendingLocale && tagEngine(pendingLocale) === 'bg' && !ready) {
+      // Български таг, моделът още не е зареден: панелът се маха,
+      // моделът се зарежда сам и говорът тръгва при ready, без
+      // потвърждение и без участие на потребителя.
+      const winEl = panelNoteWindow;
+      closePanel();
+      pendingText = text;
+      pendingLocale = tagged.locale;
+      pendingVoice = tagged.voice;
+      primeAudio();
+      startAutoUi(winEl);
+      startReading(text, pendingRecord);
+      pendingRecord = false;
     } else if (!worker && loadConfirmShown) {
       // Потвърждението вече е показано („Зареди гласа и прочети“):
       // този клик е самото потвърждение - зареждаме и после четем.
@@ -356,7 +424,15 @@
       setStatus(t('ttsRecordUnavailable', panelLang), null);
       return;
     }
-    const text = stripLinks(String(pendingText || '')).trim();
+    const tagged = extractLangTag(String(pendingText || ''));
+    if (tagged.locale) { pendingLocale = tagged.locale; pendingVoice = tagged.voice; }
+    if (pendingLocale && tagEngine(pendingLocale) !== 'bg') {
+      // Таг за друг език: гласът на устройството не се записва.
+      pendingText = stripLinks(tagged.text).trim();
+      setStatus(t('ttsRecordUnavailable', 'bg'), null);
+      return;
+    }
+    const text = stripLinks(tagged.text).trim();
     if (!text) {
       setStatus('Бележката е празна.', null);
       return;
@@ -656,6 +732,8 @@
     stopPlaybackOnly();
     endAuto();
     pendingText = '';
+    pendingLocale = null;
+    pendingVoice = null;
     if (panelNoteObserver) panelNoteObserver.disconnect();
     panelNoteObserver = null;
     panelNoteWindow = null;
@@ -724,6 +802,8 @@
   }
   function stopAuto() {
     pendingText = '';
+    pendingLocale = null;
+    pendingVoice = null;
     stopPlaybackOnly();
     endAuto();
   }
@@ -815,9 +895,10 @@
     });
     const savedVoice = localStorage.getItem('ttsVoice');
     sel.value = VOICES.some(([id]) => id === savedVoice) ? savedVoice : 'woman';
-    sel.addEventListener('change', () =>
-      localStorage.setItem('ttsVoice', sel.value)
-    );
+    sel.addEventListener('change', () => {
+      pendingVoice = null; // ръчният избор на глас отменя гласа от тага
+      localStorage.setItem('ttsVoice', sel.value);
+    });
     const bufferCb = panel.querySelector('#tts-buffer');
     bufferCb.checked = bufferEnabled();
     bufferCb.addEventListener('change', () =>
@@ -881,17 +962,32 @@
     updatePauseBtn();
     return panel;
   }
-  function enVoices() {
+  // Езикът на устройството за текущото четене: тагът, ако има, иначе
+  // английски (панелът 'en' обслужва всички езици освен българския).
+  function deviceLocale() {
+    return pendingLocale && tagEngine(pendingLocale) === 'en'
+      ? pendingLocale
+      : 'en-US';
+  }
+  function voiceStorageKey(locale) {
+    return localePrimary(locale) === 'en'
+      ? 'ttsEnVoice'
+      : 'ttsVoice_' + locale;
+  }
+  function enVoices(locale) {
     if (!('speechSynthesis' in window)) return [];
-    return speechSynthesis.getVoices().filter((v) =>
-      (v.lang || '').toLowerCase().startsWith('en'));
+    const primary = localePrimary(locale || deviceLocale());
+    return speechSynthesis.getVoices().filter(
+      (v) => localePrimary((v.lang || '').replace('_', '-')) === primary
+    );
   }
   function fillEnVoices() {
     if (!panel || panelLang !== 'en') return;
     const sel = panel.querySelector('#tts-voice');
     if (!sel) return;
-    const voices = enVoices();
-    const saved = localStorage.getItem('ttsEnVoice');
+    const locale = deviceLocale();
+    const voices = enVoices(locale);
+    const saved = localStorage.getItem(voiceStorageKey(locale));
     sel.innerHTML = '';
     voices.forEach((v) => {
       const o = document.createElement('option');
@@ -899,13 +995,18 @@
       o.textContent = v.name + ' (' + v.lang + ')';
       sel.appendChild(o);
     });
+    // Точният регион от тага (en_US) е пред запазения глас от друг регион.
+    const exact = voices.filter(
+      (v) => (v.lang || '').replace('_', '-').toLowerCase() === locale.toLowerCase()
+    );
+    const pool = exact.length ? exact : voices;
     const chosen =
-      voices.find((v) => v.voiceURI === saved) ||
-      voices.find((v) => v.default) ||
-      voices[0];
+      pool.find((v) => v.voiceURI === saved) ||
+      pool.find((v) => v.default) ||
+      pool[0];
     if (chosen) sel.value = chosen.voiceURI;
     sel.style.display = voices.length ? 'block' : 'none';
-    sel.onchange = () => localStorage.setItem('ttsEnVoice', sel.value);
+    sel.onchange = () => localStorage.setItem(voiceStorageKey(locale), sel.value);
     const play = panel.querySelector('#tts-play');
     const rate = panel.querySelector('#tts-rate');
     if (voices.length) {
@@ -933,8 +1034,8 @@
   // списъка асинхронно и първият getVoices() е празен). Връща гласовете
   // или празен списък след кратък срок - тогава четенето е недостъпно,
   // а не „грешка при четене“.
-  function waitEnVoices(timeoutMs) {
-    const now = enVoices();
+  function waitEnVoices(timeoutMs, locale) {
+    const now = enVoices(locale);
     if (now.length || !('speechSynthesis' in window))
       return Promise.resolve(now);
     return new Promise((resolve) => {
@@ -944,24 +1045,29 @@
         done = true;
         speechSynthesis.removeEventListener('voiceschanged', onChange);
         clearTimeout(timer);
-        resolve(enVoices());
+        resolve(enVoices(locale));
       };
       const onChange = () => {
-        if (enVoices().length) finish();
+        if (enVoices(locale).length) finish();
       };
       const timer = setTimeout(finish, timeoutMs || 1500);
       speechSynthesis.addEventListener('voiceschanged', onChange);
     });
   }
-  function chosenEnVoice() {
-    const voices = enVoices();
+  function chosenEnVoice(locale) {
+    locale = locale || deviceLocale();
+    const voices = enVoices(locale);
     const fromPanel = panel && panelLang === 'en'
       ? panel.querySelector('#tts-voice').value
-      : localStorage.getItem('ttsEnVoice');
+      : localStorage.getItem(voiceStorageKey(locale));
+    const exact = voices.filter(
+      (v) => (v.lang || '').replace('_', '-').toLowerCase() === locale.toLowerCase()
+    );
+    const pool = exact.length ? exact : voices;
     return (
-      voices.find((v) => v.voiceURI === fromPanel) ||
-      voices.find((v) => v.default) ||
-      voices[0] ||
+      pool.find((v) => v.voiceURI === fromPanel) ||
+      pool.find((v) => v.default) ||
+      pool[0] ||
       null
     );
   }
@@ -986,7 +1092,9 @@
     });
     return chunks;
   }
-  async function startReadingEn(text) {
+  async function startReadingEn(text, locale) {
+    locale = locale || deviceLocale();
+    pendingLocale = locale;
     pendingText = text;
     const unavailable = () => {
       const wasAuto = !!autoBtn;
@@ -1013,7 +1121,7 @@
     const id = ++enSeq;
     enSpeaking = true;
     updatePauseBtn(); // паузата е възможна и докато се чакат гласовете
-    const voices = await waitEnVoices(1500);
+    const voices = await waitEnVoices(1500, locale);
     if (id !== enSeq) return; // отменено, докато чакахме гласовете
     if (!voices.length) {
       unavailable();
@@ -1021,7 +1129,7 @@
     }
     fillEnVoices();
     setStatus(paused ? t('ttsPaused', 'en') : t('ttsEnReading', 'en'), null);
-    const voice = chosenEnVoice();
+    const voice = chosenEnVoice(locale);
     const rate = parseFloat(
       (panel && panelLang === 'en'
         ? panel.querySelector('#tts-rate').value
@@ -1029,7 +1137,7 @@
     ) || 1;
     chunks.forEach((chunk, i) => {
       const u = new SpeechSynthesisUtterance(chunk);
-      u.lang = voice ? voice.lang : 'en-US';
+      u.lang = voice ? voice.lang : locale;
       if (voice) u.voice = voice;
       u.rate = rate;
       if (i === chunks.length - 1) {
@@ -1313,7 +1421,7 @@
       speed: 1,
       useStress: true,
       noLex: false,
-      voice: panel ? panel.querySelector('#tts-voice').value : localStorage.getItem('ttsVoice') || 'woman',
+      voice: pendingVoice || (panel && panelLang === 'bg' ? panel.querySelector('#tts-voice').value : localStorage.getItem('ttsVoice') || 'woman'),
     });
   }
 
@@ -1446,9 +1554,14 @@
   // на гласа: потвърждението за ~65 MB и persist проверката не се прескачат
   // мълчаливо, затова тогава се показва панелът и четенето тръгва от него.
   function readText(text, noteWindowEl, auto) {
+    // Таг [en_US]/[bg_BG] в началото задава езика на изговаряне и се маха
+    // от текста; важи и ръчно, и автоматично (sp).
+    const tagged = extractLangTag(String(text || ''));
+    pendingLocale = tagged.locale;
+    pendingVoice = tagged.voice;
     // Линковете не се четат; бележка само от линк става празна и получава
     // съобщението за празна бележка по-долу.
-    text = stripLinks(String(text || '')).trim();
+    text = stripLinks(tagged.text).trim();
     // Език на четене: автоматичният говор винаги е по интерфейса;
     // ръчният пази временния избор от select-а, докато панелът е за
     // същата бележка. Панел за друга бележка се затваря и изборът се
@@ -1456,14 +1569,18 @@
     if (!auto && panel && panelNoteWindow && noteWindowEl &&
         panelNoteWindow !== noteWindowEl)
       closePanel();
-    const lang = auto
-      ? uiLang()
-      : panel && panelLang
-        ? panelLang
-        : uiLang();
+    const lang = pendingLocale
+      ? tagEngine(pendingLocale)
+      : auto
+        ? uiLang()
+        : panel && panelLang
+          ? panelLang
+          : uiLang();
     if (!text) {
       if (auto) return; // празна бележка при отваряне: нищо, без панел
       ensurePanel(lang);
+      pendingLocale = tagged.locale; // ensurePanel може да е затворил стария панел
+      pendingVoice = tagged.voice;
       bindPanelToNoteWindow(noteWindowEl);
       setStatus(lang === 'bg' ? 'Бележката е празна.' : t('ttsEnEmptyNote', 'en'), null);
       return;
@@ -1474,17 +1591,24 @@
       if (!auto) {
         endAuto();
         ensurePanel(lang);
+        pendingText = text; // ensurePanel може да е затворил панела за другия двигател
+        pendingLocale = tagged.locale;
+        pendingVoice = tagged.voice;
         bindPanelToNoteWindow(noteWindowEl);
-        startReadingEn(text);
+        startReadingEn(text, tagged.locale || 'en-US');
         return;
       }
       if (panel) closePanel();
       pendingText = text; // closePanel го изчиства
+      pendingLocale = tagged.locale;
+      pendingVoice = tagged.voice;
       if (document.visibilityState !== 'visible') {
         // Аларма на заден фон: не говорим на празно; докосването на
         // системното известие изкарва приложението отпред и задейства
         // изговарянето отново - както при българския модел.
         pendingText = '';
+        pendingLocale = null;
+        pendingVoice = null;
         return;
       }
       startAutoUi(noteWindowEl);
@@ -1492,9 +1616,26 @@
       return;
     }
     pendingText = text;
+    if (!auto && tagged.locale && !ready) {
+      // Български таг, моделът още не е зареден: без панел и без
+      // потвърждение - моделът се зарежда сам и говорът тръгва при
+      // ready; бутонът в хедъра е ■ за спиране, както при sp.
+      endAuto();
+      if (panel) closePanel();
+      pendingText = text; // closePanel го изчиства
+      pendingLocale = tagged.locale;
+      pendingVoice = tagged.voice;
+      primeAudio();
+      startAutoUi(noteWindowEl);
+      startReading(text);
+      return;
+    }
     if (!auto) {
       endAuto(); // ръчното четене заменя евентуален автоматичен говор
       ensurePanel(lang);
+      pendingText = text; // ensurePanel може да е затворил панела за другия двигател
+      pendingLocale = tagged.locale;
+      pendingVoice = tagged.voice;
       bindPanelToNoteWindow(noteWindowEl);
       primeAudio();
       if (!worker) {
@@ -1509,9 +1650,18 @@
     // Автоматично: панел от предишно ръчно четене не остава на екрана.
     if (panel) closePanel();
     pendingText = text; // closePanel го изчиства
+    pendingLocale = tagged.locale;
+    pendingVoice = tagged.voice;
     primeAudio();
+    if (!worker && tagged.locale) {
+      // Български таг: без панел и без потвърждение - моделът се
+      // зарежда сам и говорът тръгва при ready.
+      startAutoUi(noteWindowEl);
+      startReading(text);
+      return;
+    }
     if (!worker) {
-      ensurePanel();
+      ensurePanel('bg');
       bindPanelToNoteWindow(noteWindowEl);
       firstUseConfirm();
       return;
@@ -1573,6 +1723,9 @@
     }
     btn.classList.toggle('nw-tts-sp-on', on);
     pendingText = (body.innerText || '').trim();
+    const taggedSp = extractLangTag(pendingText);
+    pendingLocale = taggedSp.locale;
+    pendingVoice = taggedSp.voice;
     if (navigator.vibrate) navigator.vibrate(30);
     panel.querySelector('#tts-play').textContent =
       panelLang === 'bg' ? '▶ Прочети' : t('ttsEnRead', 'en');
