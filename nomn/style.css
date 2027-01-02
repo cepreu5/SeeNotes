@@ -7517,12 +7517,7 @@ header.title-hidden>div:first-child {
     flex: none;
 }
 .cx-dict-del svg, .cx-dict-edit svg { display: block; width: 100%; height: 100%; }
-.cx-dict-add {
-    display: flex;
-    gap: 6px;
-    margin-bottom: 10px;
-}
-.cx-dict-add input, .cx-dict-edit-row input {
+.cx-dict-edit-row input {
     min-width: 0;
     padding: 8px;
     border: 1px solid #ccc;
@@ -7534,7 +7529,7 @@ header.title-hidden>div:first-child {
 }
 .cx-dict-code { flex: 0 1 30%; }
 .cx-dict-phrase { flex: 1 1 auto; }
-.cx-dict-add-btn {
+.cx-dict-save-btn {
     flex: none;
     border: none;
     border-radius: 6px;

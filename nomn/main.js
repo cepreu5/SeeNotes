@@ -36898,43 +36898,26 @@ function showDictList(field, pos) {
         overlay = document.createElement('div');
         overlay.id = 'cx-dict-overlay';
         overlay.className = 'cx-dict-overlay';
-        // Дефиниция и от панела: кодът се пише в отделно поле и се записва с бутон,
-        // без разделител след него, така че автокорекцията на клавиатурата няма кога
-        // да го замени (!ка -> !са при интервала в бележката).
         overlay.innerHTML = '<div class="cx-dict-box"><div class="cx-dict-head"><span class="cx-dict-title"></span>' +
             '<button type="button" class="cx-dict-close">×</button></div>' +
-            '<div class="cx-dict-add"><input type="text" class="cx-dict-code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false">' +
-            '<input type="text" class="cx-dict-phrase" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false">' +
-            '<button type="button" class="cx-dict-add-btn"></button></div>' +
             '<div class="cx-dict-list"></div></div>';
         document.body.appendChild(overlay);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDictList(); });
         overlay.querySelector('.cx-dict-close').addEventListener('click', closeDictList);
-        overlay.querySelectorAll('.cx-dict-add input').forEach(input => {
-            input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); overlay.querySelector('.cx-dict-add-btn').click(); }
-            });
-        });
     }
     overlay.querySelector('.cx-dict-title').textContent = _('dictListTitle');
     overlay.querySelector('.cx-dict-close').title = _('closeButton');
-    const codeInput = overlay.querySelector('.cx-dict-code');
-    const phraseInput = overlay.querySelector('.cx-dict-phrase');
-    const addBtn = overlay.querySelector('.cx-dict-add-btn');
-    codeInput.placeholder = _('dictCodePlaceholder');
-    phraseInput.placeholder = _('dictPhrasePlaceholder');
-    addBtn.textContent = _('dictAdd');
-    codeInput.value = '';
-    phraseInput.value = '';
     const list = overlay.querySelector('.cx-dict-list');
     let editingCode = null;
     let editingDraft = null; // написаното в реда се пази при прерисуване на списъка
-    // Запис от формата горе (originalCode === null) и от редактирането на ред с
-    // моливчето: една и съща проверка, потвърждение при презаписване и запис в Drive.
+    // Запис от редактирането на ред с моливчето: проверка, потвърждение при
+    // презаписване на друг код и запис в Drive. Кодът се пише в отделно поле и се
+    // записва с бутон, без разделител след него, така че автокорекцията на
+    // клавиатурата няма кога да го замени (!ка -> !са при интервала в бележката).
     const saveDictEntry = async (originalCode, codeRaw, phraseRaw) => {
         const code = codeRaw.trim().replace(/^!+/, '').toLowerCase();
         const phrase = phraseRaw.trim();
-        if (!/^[\p{L}\p{N}]+$/u.test(code) || !phrase) { showToast(_('dictAddInvalid'), 6000); return false; }
+        if (!/^[\p{L}\p{N}]+$/u.test(code) || !phrase) { showToast(_('dictEditInvalid'), 6000); return false; }
         if (originalCode === code && cxDictionary[code] === phrase) return true;
         if (!cxDictHasConnection() || !(await loadDictionaryFromGDrive())) {
             showToast(_('dictNoConnection'), 6000);
@@ -36948,11 +36931,11 @@ function showDictList(field, pos) {
             if (!confirmed) return false;
         }
         const before = { ...cxDictionary };
-        if (originalCode !== null && originalCode !== code) delete cxDictionary[originalCode];
+        if (originalCode !== code) delete cxDictionary[originalCode];
         cxDictionary[code] = phrase;
         showToast(_('dictSaved').replace('{code}', code), 3000);
         if (!(await saveDictionaryToGDrive())) {
-            if (originalCode !== null) { cxDictionary = before; render(); }
+            cxDictionary = before; render();
             showToast(_('dictSaveFailed'), 6000);
             return false;
         }
@@ -36993,7 +36976,7 @@ function showDictList(field, pos) {
                 editPhrase.value = editingDraft.phrase;
                 const save = document.createElement('button');
                 save.type = 'button';
-                save.className = 'cx-dict-add-btn';
+                save.className = 'cx-dict-save-btn';
                 save.textContent = _('saveSettingsLabel');
                 save.addEventListener('click', async () => {
                     save.disabled = true;
@@ -37064,17 +37047,6 @@ function showDictList(field, pos) {
             row.appendChild(del);
             list.appendChild(row);
         });
-    };
-    addBtn.onclick = async () => {
-        addBtn.disabled = true;
-        const saved = await saveDictEntry(null, codeInput.value, phraseInput.value);
-        addBtn.disabled = false;
-        if (saved) {
-            codeInput.value = '';
-            phraseInput.value = '';
-            if (document.activeElement) document.activeElement.blur();
-        }
-        render(false);
     };
     render();
     overlay.classList.add('show');
